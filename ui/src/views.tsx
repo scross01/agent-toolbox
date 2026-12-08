@@ -975,6 +975,13 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         </div>
       </div>
 
+      {usage.sessions_detail ? (
+        <p className="faint" style={{ fontSize: 11.5, marginTop: 10 }}>
+          Session counts are unknown: Agents View {usage.sessions_detail}. Rows without a count show
+          a dash, and so does the session total.
+        </p>
+      ) : null}
+
       <p className="provenance-line">
         Read-only from Agents View's API at <span className="mono">{usage.endpoint}</span>. Its
         database was not opened. <span className="mono">{withUsage.length}</span> agents reported

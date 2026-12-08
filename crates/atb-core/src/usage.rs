@@ -59,6 +59,7 @@ pub fn fetch() -> UsageState {
             by_agent: BTreeMap::new(),
             unmapped: Vec::new(),
             monitored: None,
+            sessions_detail: None,
         };
     };
 
@@ -152,17 +153,22 @@ pub fn fetch() -> UsageState {
     //
     // Only a body that actually carried the list can turn a summary-only
     // agent's omission into a zero: a failure, a timeout, or a shape this
-    // build cannot parse leaves that count unknown.
-    let agents_read = match http_get(&addr, "/api/v1/agents?include_one_shot=1", token.as_deref()) {
-        Ok((200, body)) => absorb_agents(&body, &mut by_agent, &mut unmapped),
-        Ok((401, _)) | Ok((403, _)) => {
+    // build cannot parse leaves that count unknown. `read_agents` asks once
+    // more before it gives up on the list.
+    let (agents_read, sessions_detail) = match read_agents(
+        || http_get(&addr, "/api/v1/agents?include_one_shot=1", token.as_deref()),
+        &mut by_agent,
+        &mut unmapped,
+    ) {
+        AgentsOutcome::Read => (true, None),
+        AgentsOutcome::TokenRejected => {
             return unavailable(
                 UsageCause::TokenRejected,
                 &endpoint,
                 Some("Agents View rejected the token.".into()),
             );
         }
-        _ => false,
+        AgentsOutcome::Unread(reason) => (false, Some(reason)),
     };
 
     // Tokens and cost are the one thing `/api/v1/agents` does not carry. The
@@ -217,6 +223,7 @@ pub fn fetch() -> UsageState {
         by_agent,
         unmapped,
         monitored,
+        sessions_detail,
     }
 }
 
@@ -231,6 +238,7 @@ fn unavailable(cause: UsageCause, endpoint: &str, detail: Option<String>) -> Usa
         by_agent: BTreeMap::new(),
         unmapped: Vec::new(),
         monitored: None,
+        sessions_detail: None,
     }
 }
 
@@ -246,6 +254,42 @@ fn unmapped_entry<'a>(
             sessions: 0,
             tokens: None,
         })
+}
+
+/// What the agents request (and its one retry) produced.
+enum AgentsOutcome {
+    Read,
+    /// Nothing to trust; the string says what the last attempt saw.
+    Unread(String),
+    TokenRejected,
+}
+
+/// Read the agents list, retrying a failure once: one failed request does not
+/// prove the daemon is down. The last attempt's failure is kept only when both
+/// fail, so a count left unknown can say why instead of showing a silent dash.
+fn read_agents<F>(
+    mut get: F,
+    by_agent: &mut BTreeMap<String, AgentUsage>,
+    unmapped: &mut BTreeMap<String, UnmappedHarness>,
+) -> AgentsOutcome
+where
+    F: FnMut() -> Result<(u16, Value), String>,
+{
+    let mut reason = String::new();
+    for _ in 0..2 {
+        match get() {
+            Ok((200, body)) => {
+                if absorb_agents(&body, by_agent, unmapped) {
+                    return AgentsOutcome::Read;
+                }
+                reason = "returned a body without an agents list".into();
+            }
+            Ok((401, _)) | Ok((403, _)) => return AgentsOutcome::TokenRejected,
+            Ok((status, _)) => reason = format!("answered HTTP {status}"),
+            Err(err) => reason = format!("did not answer: {err}"),
+        }
+    }
+    AgentsOutcome::Unread(reason)
 }
 
 /// `/api/v1/agents`: the session count that matches `/api/v1/sessions` when both
@@ -622,6 +666,70 @@ mod tests {
         assert_eq!(by_agent["freebuff-cli"].sessions, Some(70));
         assert!(!by_agent.contains_key("freebuff"));
         assert_eq!(unmapped["deepseek-tui"].sessions, 4);
+    }
+
+    #[test]
+    fn a_failed_agents_read_is_retried_once() {
+        let mut attempts = 0;
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        let outcome = read_agents(
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err("timed out".to_string())
+                } else {
+                    Ok((
+                        200,
+                        serde_json::json!({ "agents": [{ "name": "codex", "session_count": 3 }] }),
+                    ))
+                }
+            },
+            &mut by_agent,
+            &mut unmapped,
+        );
+        assert!(matches!(outcome, AgentsOutcome::Read));
+        assert_eq!(attempts, 2, "one retry is enough");
+        assert_eq!(by_agent["codex"].sessions, Some(3));
+    }
+
+    #[test]
+    fn two_failed_agents_reads_keep_the_reason() {
+        let mut attempts = 0;
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        let outcome = read_agents(
+            || {
+                attempts += 1;
+                Ok((503, Value::Null))
+            },
+            &mut by_agent,
+            &mut unmapped,
+        );
+        assert_eq!(attempts, 2);
+        match outcome {
+            AgentsOutcome::Unread(reason) => {
+                assert_eq!(reason, "answered HTTP 503");
+            }
+            _ => panic!("an unread list must say why"),
+        }
+    }
+
+    #[test]
+    fn a_rejected_token_is_not_retried() {
+        let mut attempts = 0;
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        let outcome = read_agents(
+            || {
+                attempts += 1;
+                Ok((401, Value::Null))
+            },
+            &mut by_agent,
+            &mut unmapped,
+        );
+        assert_eq!(attempts, 1, "credentials do not improve on a retry");
+        assert!(matches!(outcome, AgentsOutcome::TokenRejected));
     }
 
     #[test]

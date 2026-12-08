@@ -190,6 +190,8 @@ export interface UsageState {
   endpoint?: string;
   path?: string;
   detail?: string;
+  /** Why session counts are unknown; absent when the agents list was read. */
+  sessions_detail?: string;
   by_agent: Record<string, AgentUsage>;
   unmapped?: UnmappedHarness[];
   /** Registry ids Agents View parses; absent when the daemon did not say. */

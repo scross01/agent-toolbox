@@ -933,6 +933,12 @@ fn cmd_usage(start_daemon: bool, json: bool, p: &Paint) -> i32 {
             ))
         );
     }
+    if let Some(detail) = usage.sessions_detail.as_deref() {
+        println!(
+            "{}",
+            p.dim(&format!("session counts unknown: Agents View {detail}"))
+        );
+    }
     0
 }
 

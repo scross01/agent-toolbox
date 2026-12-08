@@ -403,6 +403,11 @@ pub struct UsageState {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Why session counts are unknown when Agents View's summary answered but
+    /// its agents list could not be read after a retry. Absent when the list
+    /// was read; `detail` is for a usage response that failed outright.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions_detail: Option<String>,
     /// Per-agent usage keyed by our agent id, when it can be mapped.
     pub by_agent: BTreeMap<String, AgentUsage>,
     /// Harnesses Agents View names that match no registry row. Reported rather

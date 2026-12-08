@@ -405,6 +405,7 @@ colour-only status.
 | Drift | `⚠ Drift` lamp plus the two file paths and a byte-level diff affordance. |
 | Skill switched off in an app | The row keeps its state lamp; that agent's mark in Reach turns muted grey and its title says `switched off in the app`. The inspector's copy line repeats it in words. The copy stays in the inventory, in the counts and in the size totals — only that app skips it. |
 | Config key in an unknown shape | The row's source reports `unreadable` when nothing could be read, or `found` with the same detail when some entries were read; a `shape` blocker names the file and key. The table never shows `0 servers` for it. |
+| Session counts unknown | The usage summary answered but the agents list failed on both attempts (one retry). Tokens, cost and last used still render; every session cell and the Sessions total show `—`, and the reason — e.g. `Agents View answered HTTP 503` — is named under the counters. |
 | Delegated command running | StreamConsole replaces the inspector's action area, not the page. |
 | Delegated failure | StreamConsole stays open with stderr, exit code and a copyable report. |
 | Usage unavailable | The Usage destination names which of four causes applies — Agents View not installed, its daemon not running, its token rejected, or an API version this build does not understand — with the path probed and the endpoint called, then the one matching action. Every other destination stays intact. See *Usage unavailable*, below. |
@@ -440,6 +441,9 @@ improvised. It has exactly four causes and each one names itself:
 - **Four causes are never merged into one message.** "Usage unavailable" alone is
   not a design; the user's next action differs completely between an install and
   a rejected token.
+- **A half answer still names itself.** The agents list can fail while the
+  summary answers; the retry happens inside the same load — never a new process,
+  never a click — and the panel keeps every token it already has.
 
 ### Usage is a separate resource
 
