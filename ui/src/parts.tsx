@@ -899,21 +899,25 @@ export function Inspector({
     selection?.kind === "finding" ? snapshot.findings[selection.index] : undefined;
   const appDatabase = finding ? appDatabaseFor(snapshot, finding.evidence.file) : null;
   const agentName = (id: string) => snapshot.agents.find((entry) => entry.id === id)?.name ?? id;
-  // Own configuration first, then what the agent merely also reads.
+  // Own configuration first, then what the agent merely also reads. A row that
+  // is not installed reads nothing: the shared lists name files it would load
+  // if it were there, so they must not make an absent agent look wired.
   const agentMcp = agent
     ? snapshot.mcp.filter((server) => server.agent === agent.id && !server.shared)
     : [];
-  const agentMcpShared = agent
-    ? snapshot.mcp.filter((server) => server.agent === agent.id && server.shared)
-    : [];
+  const agentMcpShared =
+    agent && agent.state !== "not_found"
+      ? snapshot.mcp.filter((server) => server.agent === agent.id && server.shared)
+      : [];
   const agentSkills = agent
     ? snapshot.skills.filter((entry) => entry.owners.includes(agent.id))
     : [];
-  const agentSkillsShared = agent
-    ? snapshot.skills.filter(
-        (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
-      )
-    : [];
+  const agentSkillsShared =
+    agent && agent.state !== "not_found"
+      ? snapshot.skills.filter(
+          (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
+        )
+      : [];
 
   if (!selection) {
     return (
@@ -1030,8 +1034,8 @@ export function Inspector({
             <div className="field">
               <span className="micro">Wiring</span>
               <span className="value plain">
-                {agent.mcp_servers} own MCP · {agent.mcp_shared} read in · {agent.skills} own skills ·{" "}
-                {agent.skills_shared} read in
+                {agentMcp.length} own MCP · {agentMcpShared.length} read in · {agentSkills.length} own
+                skills · {agentSkillsShared.length} read in
               </span>
             </div>
 
