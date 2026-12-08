@@ -335,6 +335,18 @@ pub const AGENTS: &[AgentDef] = &[
         app: "",
         linux_app: "",
     },
+    // Forge keeps everything in one dot-directory: its SQLite conversation
+    // store, `.forge.toml` settings and a skills folder that links into the
+    // shared hub. It has no MCP configuration to read.
+    AgentDef {
+        id: "forge",
+        name: "Forge",
+        kind: AgentKind::Cli,
+        bins: &["forge"],
+        roots: &[common(".forge")],
+        app: "",
+        linux_app: "",
+    },
     AgentDef {
         id: "kimi",
         name: "Kimi",
@@ -698,6 +710,17 @@ pub const AGENTS: &[AgentDef] = &[
         kind: AgentKind::Cli,
         bins: &["codebuff"],
         roots: &[],
+        app: "",
+        linux_app: "",
+    },
+    // DeepSeek's harness (`dsh`) writes its sessions under `$DSH_HOME`, which
+    // defaults to `~/.dsh`; it keeps no MCP or skill configuration to read.
+    AgentDef {
+        id: "deepseek-harness",
+        name: "DeepSeek Harness",
+        kind: AgentKind::Cli,
+        bins: &["dsh"],
+        roots: &[common(".dsh")],
         app: "",
         linux_app: "",
     },
@@ -1557,6 +1580,13 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["jan"],
         label: "Jan",
     },
+    // Forge keeps its skill library at the top of its own state directory, and
+    // installs links into the shared hub there.
+    SkillSource {
+        path: common("~/.forge/skills"),
+        owners: &["forge"],
+        label: "Forge",
+    },
 ];
 
 /// Agents that load a file they do not own. The file belongs to one vendor (or
@@ -1969,6 +1999,9 @@ mod tests {
         // The IDE harnesses are the same product as the agent binary's row.
         assert_eq!(usage_agent_id("vscode-copilot"), Some("vscode"));
         assert_eq!(usage_agent_id("cursor-ide"), Some("cursor"));
+        // These harness names are the registry ids themselves.
+        assert_eq!(usage_agent_id("forge"), Some("forge"));
+        assert_eq!(usage_agent_id("deepseek-harness"), Some("deepseek-harness"));
     }
 
     /// Augure's CLI and desktop app are different engines and different config
@@ -2358,9 +2391,9 @@ mod tests {
 
     #[test]
     fn unknown_harnesses_stay_unmapped() {
-        // Visual Studio is not VS Code, and DeepSeek Harness has no registry
-        // row; neither may be guessed onto a neighbour.
+        // Visual Studio is not VS Code, and DeepSeek TUI is not the harness;
+        // neither may be guessed onto a neighbour.
         assert_eq!(usage_agent_id("visualstudio-copilot"), None);
-        assert_eq!(usage_agent_id("deepseek-harness"), None);
+        assert_eq!(usage_agent_id("deepseek-tui"), None);
     }
 }

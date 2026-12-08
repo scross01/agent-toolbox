@@ -575,7 +575,7 @@ mod tests {
         serde_json::json!({
             "agentTotals": [
                 { "agent": "codex", "outputTokens": 10, "cost": { "microdollars": 500_000 } },
-                { "agent": "forge", "outputTokens": 7, "cost": { "microdollars": 0 } }
+                { "agent": "deepseek-tui", "outputTokens": 7, "cost": { "microdollars": 0 } }
             ],
             "totals": { "outputTokens": 17 },
             "daily": [
@@ -591,7 +591,7 @@ mod tests {
         let body = serde_json::json!({ "agents": [
             { "name": "codex", "session_count": 3 },
             { "name": "freebuff", "session_count": 70 },
-            { "name": "forge", "session_count": 4 }
+            { "name": "deepseek-tui", "session_count": 4 }
         ]});
         let mut by_agent = BTreeMap::new();
         let mut unmapped = BTreeMap::new();
@@ -600,7 +600,7 @@ mod tests {
         // Agents View's `freebuff` is the CLI, not the desktop app.
         assert_eq!(by_agent["freebuff-cli"].sessions, 70);
         assert!(!by_agent.contains_key("freebuff"));
-        assert_eq!(unmapped["forge"].sessions, 4);
+        assert_eq!(unmapped["deepseek-tui"].sessions, 4);
     }
 
     #[test]
@@ -688,6 +688,6 @@ mod tests {
         assert_eq!(codex.cost_usd, Some(0.5));
         assert_eq!(codex.last_used.as_deref(), Some("2026-12-05"));
         assert_eq!(total, Some(17));
-        assert_eq!(unmapped["forge"].tokens, Some(7));
+        assert_eq!(unmapped["deepseek-tui"].tokens, Some(7));
     }
 }
