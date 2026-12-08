@@ -184,9 +184,9 @@ a command covers the query. Agent Toolbox never opens
 **Harness names.** Agents View names harnesses its own way, and a name that
 matches no registry id would otherwise be dropped on the floor.
 `registry::USAGE_ALIASES` declares the labels that mean an existing agent
-(`kilo-legacy` → `kilo`, `augure-code`/`augure-desktop` → `augure`,
-`freebuff` → `freebuff-cli`, `freebuff-desktop` → `freebuff`), so their sessions
-attach to the right row. An alias is consulted before the registry id, because
+(`kilo-legacy` → `kilo`, `augure-code` → `augure-cli`, `freebuff` →
+`freebuff-cli`, `freebuff-desktop` → `freebuff`), so their sessions attach to
+the right row. An alias is consulted before the registry id, because
 Agents View's `freebuff` is the CLI while the registry id `freebuff` is the
 desktop app. A harness with no registry row (`forge`, `zed`, `deepseek-harness`,
 `vscode-copilot`) is left unmapped rather than guessed onto an unrelated agent,

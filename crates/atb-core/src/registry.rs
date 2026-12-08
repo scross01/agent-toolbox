@@ -569,12 +569,25 @@ pub const AGENTS: &[AgentDef] = &[
         app: "",
         linux_app: "",
     },
+    // Augure ships two harnesses with separate engines: the CLI is derived from
+    // Codex and keeps its Codex-style state in ~/.augure, while the desktop app
+    // runs a Hermes Agent engine and keeps its own data under Application
+    // Support. They are separate agents, not two surfaces of one install.
     AgentDef {
-        id: "augure",
-        name: "Augure",
+        id: "augure-cli",
+        name: "Augure CLI",
         kind: AgentKind::Cli,
-        bins: &["augure"],
-        roots: &[".config/augure"],
+        bins: &["augure", "~/.local/bin/augure"],
+        roots: &[".augure"],
+        app: "",
+        linux_app: "",
+    },
+    AgentDef {
+        id: "augure-desktop",
+        name: "Augure Desktop",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &["Library/Application Support/Augure"],
         app: "Augure",
         linux_app: "",
     },
@@ -638,7 +651,6 @@ const DESKTOP_ROOTS: &[(&str, &[&str])] = &[
     ),
     ("kilo", &["Library/Application Support/Kilo Desktop"]),
     ("commandcode", &["Library/Application Support/Command Code"]),
-    ("augure", &["Library/Application Support/Augure"]),
     (
         "unsloth",
         &["Library/Application Support/ai.unsloth.studio"],
@@ -1011,6 +1023,12 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["poolside"],
         label: "Poolside",
     },
+    // The Codex-derived CLI keeps its skills inside its own state directory.
+    SkillSource {
+        path: "~/.augure/skills",
+        owners: &["augure-cli"],
+        label: "Augure CLI",
+    },
     SkillSource {
         path: "~/.hermes/skills",
         owners: &["hermes"],
@@ -1210,8 +1228,7 @@ pub fn agent(id: &str) -> Option<&'static AgentDef> {
 pub const USAGE_ALIASES: &[(&str, &str)] = &[
     ("kilo-legacy", "kilo"),
     ("open-code-review", "opencode"),
-    ("augure-code", "augure"),
-    ("augure-desktop", "augure"),
+    ("augure-code", "augure-cli"),
     // Agents View's `freebuff` is the CLI; `freebuff` here is the desktop app.
     ("freebuff", "freebuff-cli"),
     ("freebuff-desktop", "freebuff"),
@@ -1297,8 +1314,26 @@ mod tests {
     fn usage_names_resolve_to_registry_rows() {
         assert_eq!(usage_agent_id("codex"), Some("codex"));
         assert_eq!(usage_agent_id("kilo-legacy"), Some("kilo"));
-        assert_eq!(usage_agent_id("augure-desktop"), Some("augure"));
+        assert_eq!(usage_agent_id("augure-code"), Some("augure-cli"));
+        assert_eq!(usage_agent_id("augure-desktop"), Some("augure-desktop"));
         assert_eq!(usage_agent_id("freebuff-desktop"), Some("freebuff"));
+    }
+
+    /// Augure's CLI and desktop app are different engines and different config
+    /// trees, so one row cannot describe both: the CLI keeps a binary and the
+    /// Codex-style state, the app keeps a bundle and its Application Support
+    /// data, and neither inherits the other's surface.
+    #[test]
+    fn augure_is_two_agents_with_their_own_surfaces() {
+        let cli = agent("augure-cli").expect("the CLI is a registry agent");
+        assert!(cli.bins.contains(&"augure"));
+        assert!(cli.roots.contains(&".augure"));
+        assert!(cli.app.is_empty(), "the CLI declares no desktop bundle");
+
+        let desktop = agent("augure-desktop").expect("the desktop app is a registry agent");
+        assert_eq!(desktop.app, "Augure");
+        assert!(desktop.bins.is_empty(), "the app is not a CLI surface");
+        assert!(!desktop.roots.contains(&".augure"));
     }
 
     #[test]
