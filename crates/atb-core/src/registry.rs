@@ -97,6 +97,17 @@ pub const AGENTS: &[AgentDef] = &[
         linux_app: "OpenCode",
     },
     AgentDef {
+        id: "zot",
+        name: "Zot",
+        kind: AgentKind::Cli,
+        bins: &["zot"],
+        // Zot's state directory is `$ZOT_HOME`, which is Application Support
+        // on macOS and `$XDG_STATE_HOME/zot` where that is set.
+        roots: &["Library/Application Support/zot"],
+        app: "",
+        linux_app: "",
+    },
+    AgentDef {
         id: "kilo",
         name: "Kilo",
         kind: AgentKind::Cli,
@@ -732,6 +743,13 @@ pub const MCP_SOURCES: &[McpSource] = &[
     },
     // Kilo's current CLI, VS Code and JetBrains clients all read these files.
     McpSource {
+        path: "~/Library/Application Support/zot/mcp.json",
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
         path: "~/.config/kilo/kilo.jsonc",
         format: McpFormat::Jsonc,
         key: "mcp",
@@ -937,6 +955,11 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         path: "~/.config/opencode/skills",
         owners: &["opencode"],
         label: "OpenCode",
+    },
+    SkillSource {
+        path: "~/Library/Application Support/zot/skills",
+        owners: &["zot"],
+        label: "Zot",
     },
     SkillSource {
         path: "~/.kilocode/skills",
@@ -1166,6 +1189,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "smallcode",
             "freebuff-cli",
             "qoder",
+            "zot",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -1178,6 +1202,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "amp",
             "unsloth",
             "freebuff-cli",
+            "zot",
         ],
     ),
     ("~/.agent/skills", &["factory", "omp"]),
@@ -1323,6 +1348,26 @@ mod tests {
     /// trees, so one row cannot describe both: the CLI keeps a binary and the
     /// Codex-style state, the app keeps a bundle and its Application Support
     /// data, and neither inherits the other's surface.
+    /// Zot keeps everything in one state directory, so its MCP list and skills
+    /// are declared there rather than under a dot-directory in `$HOME`.
+    #[test]
+    fn zot_declares_its_state_directory_sources() {
+        let def = agent("zot").expect("zot is a registry agent");
+        assert_eq!(def.roots, &["Library/Application Support/zot"]);
+
+        let mcp = super::MCP_SOURCES
+            .iter()
+            .find(|source| source.owners == ["zot"])
+            .expect("Zot declares an MCP source");
+        assert!(mcp.path.ends_with("zot/mcp.json"));
+
+        let skills = super::SKILL_SOURCES
+            .iter()
+            .find(|source| source.owners == ["zot"])
+            .expect("Zot declares a skill source");
+        assert!(skills.path.ends_with("zot/skills"));
+    }
+
     /// Both installs are called Freebuff, so the labels have to carry the
     /// surface; otherwise two rows in the list read as the same product twice.
     #[test]
