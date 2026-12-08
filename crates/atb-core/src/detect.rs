@@ -1,7 +1,8 @@
 //! Agent detection.
 //!
 //! Each installation surface is judged on its own signals. A CLI is installed
-//! when its binary is on `$PATH`; a desktop app is installed when its bundle
+//! when its binary is in a known install directory — `$PATH`, Homebrew's `bin`,
+//! or the vendor's own bin directory; a desktop app is installed when its bundle
 //! exists on macOS or its verified desktop entry exists on Linux; either is
 //! config-only when only a config directory does. The two are
 //! reported separately because a vendor can ship both, and because a desktop
@@ -62,7 +63,9 @@ pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
 }
 
 fn detect_in(agent: &AgentDef, usage: Option<&UsageState>, catalog: &desktop::Catalog) -> Agent {
-    let binary = agent.bins.iter().find_map(|b| paths::which(b));
+    // A CLI installed outside `$PATH` — Homebrew's `bin`, or a vendor's own
+    // install directory — is still installed; `paths::binary` holds the rule.
+    let binary = agent.bins.iter().find_map(|b| paths::binary(b));
     // macOS names a desktop application as a bundle; Linux names it as a
     // desktop entry. Either is the surface's install signal, and neither is
     // guessed: a directory that only happens to exist is not an installation.
@@ -252,6 +255,39 @@ mod tests {
             surface.binary, None,
             "an absent Exec target names no binary"
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// OpenCode ships a desktop AppImage beside its CLI, and its entry is the
+    /// only signal for that surface: without `linux_app` the row looked like a
+    /// CLI-only install while the app was running.
+    #[test]
+    fn opencode_desktop_app_is_detected_from_its_entry() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-opencode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("appimagekit_opencode.desktop"),
+            "[Desktop Entry]\nName=OpenCode\n\
+             Exec=\"/nowhere/appimaged\" wrap \"/nowhere/opencode-desktop.AppImage\" %U\n",
+        )
+        .unwrap();
+
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        let def = registry::agent("opencode").expect("opencode is a registry agent");
+        let agent = detect_in(def, None, &catalog);
+
+        let surface = agent
+            .surfaces
+            .iter()
+            .find(|surface| surface.surface == Surface::Desktop)
+            .expect("a desktop surface");
+        assert_eq!(surface.state, InstallState::Installed);
+        assert!(surface
+            .app
+            .as_deref()
+            .is_some_and(|path| path.ends_with("appimagekit_opencode.desktop")));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

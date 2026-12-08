@@ -144,7 +144,11 @@ pub fn fetch() -> UsageState {
     let mut by_agent: BTreeMap<String, AgentUsage> = BTreeMap::new();
     let mut unmapped: BTreeMap<String, UnmappedHarness> = BTreeMap::new();
 
-    match http_get(&addr, "/api/v1/agents", token.as_deref()) {
+    // `include_one_shot=1` because Agents View hides the sessions it classifies
+    // as one-shot unless asked, and a hidden session still spent tokens: with the
+    // flag off, a harness whose whole history is one-shot has no row at all and
+    // every other count is short by its own one-shot sessions.
+    match http_get(&addr, "/api/v1/agents?include_one_shot=1", token.as_deref()) {
         Ok((200, body)) => absorb_agents(&body, &mut by_agent, &mut unmapped),
         Ok((401, _)) | Ok((403, _)) => {
             return unavailable(
@@ -226,7 +230,8 @@ fn unmapped_entry<'a>(
         })
 }
 
-/// `/api/v1/agents`: the session count that matches `/api/v1/sessions`.
+/// `/api/v1/agents`: the session count that matches `/api/v1/sessions` when both
+/// are asked to include one-shot sessions.
 fn absorb_agents(
     body: &Value,
     by_agent: &mut BTreeMap<String, AgentUsage>,
@@ -251,9 +256,13 @@ fn absorb_agents(
 }
 
 /// `/api/v1/usage/summary`: per-agent output tokens and microdollar cost, plus
-/// the fleet token total. Only agents already in `by_agent` are filled, so a
-/// harness with no session row never appears as a zero-session row. The summary's
-/// own `sessionCounts` counts usage records, not indexed sessions, and is ignored.
+/// the fleet token total. The summary's own `sessionCounts` counts usage records,
+/// not indexed sessions, and is ignored.
+///
+/// An agent named only here is added with the zero sessions `/api/v1/agents`
+/// means by omitting it, rather than dropped: usage can outlive its transcripts
+/// (a billing import, an archive purge), and dropping it left those tokens inside
+/// `totals.outputTokens` under no row.
 fn absorb_usage_summary(
     body: &Value,
     by_agent: &mut BTreeMap<String, AgentUsage>,
@@ -276,9 +285,7 @@ fn absorb_usage_summary(
             }
             continue;
         };
-        let Some(entry) = by_agent.get_mut(id) else {
-            continue;
-        };
+        let entry = by_agent.entry(id.to_string()).or_default();
         if let Some(tokens) = tokens {
             entry.tokens = Some(tokens);
         }
@@ -544,6 +551,26 @@ mod tests {
         assert_eq!(by_agent["freebuff-cli"].sessions, 70);
         assert!(!by_agent.contains_key("freebuff"));
         assert_eq!(unmapped["forge"].sessions, 4);
+    }
+
+    #[test]
+    fn a_summary_only_agent_keeps_its_usage() {
+        // Usage can outlive the transcripts, so the summary names an agent that
+        // `/api/v1/agents` has no row for; it must not vanish with them.
+        let body = serde_json::json!({
+            "agentTotals": [{ "agent": "commandcode", "outputTokens": 1200 }],
+            "totals": { "outputTokens": 1200 },
+            "daily": [{ "date": "2026-12-05", "agentBreakdowns": [{ "agent": "commandcode" }] }]
+        });
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        absorb_usage_summary(&body, &mut by_agent, &mut unmapped);
+        absorb_daily(&body, &mut by_agent);
+        let commandcode = &by_agent["commandcode"];
+        assert_eq!(commandcode.sessions, 0);
+        assert_eq!(commandcode.tokens, Some(1200));
+        assert_eq!(commandcode.last_used.as_deref(), Some("2026-12-05"));
+        assert!(unmapped.is_empty(), "a mapped name is not unmapped");
     }
 
     #[test]

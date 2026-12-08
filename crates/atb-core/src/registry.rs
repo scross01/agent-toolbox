@@ -15,6 +15,8 @@ pub struct AgentDef {
     pub id: &'static str,
     pub name: &'static str,
     pub kind: AgentKind,
+    /// Executable names to resolve on `$PATH` and in Homebrew's `bin`, or the
+    /// path a vendor installs its binary at (`~/…`).
     pub bins: &'static [&'static str],
     pub roots: &'static [&'static str],
     /// macOS application bundle name, without `.app`.
@@ -81,10 +83,15 @@ pub const AGENTS: &[AgentDef] = &[
         id: "opencode",
         name: "OpenCode",
         kind: AgentKind::Cli,
-        bins: &["opencode"],
+        // Its installer drops the binary in its own directory rather than a bin
+        // directory on `$PATH`, so the path is declared, never guessed.
+        bins: &["opencode", "~/.opencode/bin/opencode"],
         roots: &[".config/opencode", ".local/share/opencode"],
         app: "",
-        linux_app: "",
+        // The desktop build is an AppImage, exported by appimaged as `OpenCode`.
+        // It keeps no configuration of its own — `~/.config/ai.opencode.desktop`
+        // holds window state and onboarding — so it declares no desktop root.
+        linux_app: "OpenCode",
     },
     AgentDef {
         id: "kilo",
@@ -401,7 +408,9 @@ pub const AGENTS: &[AgentDef] = &[
         id: "commandcode",
         name: "Command Code",
         kind: AgentKind::Cli,
-        bins: &["commandcode"],
+        // Its package installs the same entry point under both names; `cmd` is
+        // the one Homebrew's `bin` carries.
+        bins: &["commandcode", "cmd"],
         roots: &[".commandcode"],
         app: "Command Code",
         linux_app: "",
@@ -897,6 +906,13 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &[],
         label: "Shared .agents",
     },
+    // CommandCode loads the shared hub and this directory, so either can hold a
+    // user skill; this one names a skill as CommandCode's own.
+    SkillSource {
+        path: "~/.commandcode/skills",
+        owners: &["commandcode"],
+        label: "Command Code",
+    },
     SkillSource {
         path: "~/.codex/skills",
         owners: &["codex"],
@@ -1074,6 +1090,19 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["cherry"],
         label: "Cherry Studio",
     },
+    // The same directory on Linux. The app's own `Data/Skills` is the library it
+    // mirrors into here, so declaring both would report every skill as a
+    // duplicated copy of itself; this is the one the agent runtime loads.
+    //
+    // Unverified on macOS: whether the app keeps the same library/mirror pair in
+    // `Library/Application Support/CherryStudio/Data` there, and whether the two
+    // trees hold identical bytes. Until that is checked on a Mac, the path above
+    // is the only Cherry source on either platform.
+    SkillSource {
+        path: "~/.config/CherryStudio/Data/Agents/.claude/skills",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
 ];
 
 /// Agents that load a file they do not own. The file belongs to one vendor (or
@@ -1089,6 +1118,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
         "~/.agents/skills",
         &[
             "codex",
+            "commandcode",
             "cursor",
             "gemini",
             "antigravity",
@@ -1131,14 +1161,11 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
     ),
     ("~/.agent/skills", &["factory", "omp"]),
     ("~/.config/agents/skills", &["amp", "crush", "kimi"]),
-    // MCP is rarely cross-read: Oh-My-Pi imports several vendors' files, the
-    // ChatGPT app shares Codex's, and Freebuff/ZCode read the shared file.
-    ("~/.codex/config.toml", &["chatgpt", "omp"]),
-    ("~/.gemini/settings.json", &["omp"]),
-    ("~/.cursor/mcp.json", &["omp"]),
-    ("~/.codeium/windsurf/mcp_config.json", &["omp"]),
-    ("~/.config/opencode/opencode.json", &["omp"]),
-    ("~/.config/opencode/opencode.jsonc", &["omp"]),
+    // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
+    // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
+    // reader here: since 19.3.0 it imports only project-level Claude, Codex and
+    // OpenCode MCP config, never another tool's home-directory file.
+    ("~/.codex/config.toml", &["chatgpt"]),
     (
         "~/.agents/mcp.json",
         &[

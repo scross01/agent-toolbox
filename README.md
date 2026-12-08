@@ -65,6 +65,27 @@ export PATH="/home/linuxbrew/.linuxbrew/opt/coreutils/libexec/gnubin:$PATH"
 npm run desktop:build -- --bundles deb,appimage
 ```
 
+The desktop app finds Homebrew-installed CLIs under `$HOMEBREW_PREFIX/bin`, which
+a session's `PATH` does not include, and `HOMEBREW_PREFIX` is the only source it
+reads. `brew shellenv` exports it for shells, so `atb` from a terminal already
+sees those CLIs; a GUI launch inherits the session environment instead, so give
+the session the variable once:
+
+```sh
+mkdir -p ~/.config/environment.d
+cat > ~/.config/environment.d/10-homebrew.conf <<'CONF'
+HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
+CONF
+
+# apply it to the running session, without waiting for the next login
+systemctl --user set-environment HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
+```
+
+On Ubuntu's GNOME session an application is started by the systemd user manager —
+the built app's parent process is `systemd --user` — so both take effect on the
+next launch, and an instance already running keeps the environment it started
+with.
+
 ## CLI (`atb`)
 
 The CLI is the engine the desktop app runs on; it scans this machine's agent directories and needs no config of its own.

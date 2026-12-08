@@ -80,10 +80,11 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 
 **Scan.** Known harness locations come from a declarative registry seeded from
 Agents View's 84-entry registry of agent roots, extended with each harness's
-MCP and skills paths. Detection combines three signals rather than one:
-binary-on-PATH, config-root presence, and desktop app presence — the bundle on
-macOS, the desktop entry on Linux. All three
-are reported separately, because a leftover `~/.cursor` is not an installation.
+MCP and skills paths. Detection combines three signals rather than one: the
+binary in a known install location — `$PATH`, Homebrew's `bin`, or the vendor's
+own bin directory — config-root presence, and desktop app presence (the bundle
+on macOS, the desktop entry on Linux). All three are reported separately, because
+a leftover `~/.cursor` is not an installation.
 Executables under `~/.cmuxterm` are skipped by name: cmux puts per-terminal
 wrapper scripts there, so one is never reported as an agent's binary and the real
 binary further down `PATH` is used instead. Products their vendor has retired
@@ -191,18 +192,26 @@ desktop app. A harness with no registry row (`forge`, `zed`, `deepseek-harness`,
 `vscode-copilot`) is left unmapped rather than guessed onto an unrelated agent,
 and is listed in the usage response so the gap is visible instead of silent.
 
-**Totals.** Session counts come from `/api/v1/agents`. Output tokens and cost
-only appear on the usage summary, which is read with `?from=1970-01-01` so it
-covers the archive rather than the default 30 days: `agentTotals[].outputTokens`
-and `cost.microdollars` per agent, and `totals.outputTokens` for the fleet, which
-is used instead of summing rows because agents can carry no token data. A daemon
-that lacks the usage endpoint falls back to the older analytics summary.
-`last_used` comes from the newest day an agent appears in that summary's
-`daily[].agentBreakdowns`, the only per-agent activity the API exposes.
+**Totals.** Session counts come from `/api/v1/agents?include_one_shot=1`. The
+flag is required: Agents View hides the sessions it classifies as one-shot
+unless asked, and they spent tokens like any other — on this machine that was
+Command Code's whole history and five of Pi's twelve sessions. Hidden, a harness
+loses its row while its tokens stay in the fleet total, and every other count is
+short. Output tokens and cost only appear on the usage summary, which is read
+with `?from=1970-01-01` so it covers the whole archive rather than the default
+30 days: `agentTotals[].outputTokens` and `cost.microdollars` per agent, and
+`totals.outputTokens` for the fleet, which is used instead of summing rows
+because agents can carry no token data. A daemon that lacks the usage endpoint
+falls back to the older analytics summary. `last_used` comes from the newest day
+an agent appears in that summary's `daily[].agentBreakdowns`, the only per-agent
+activity the API exposes. An agent the summary names but `/api/v1/agents` omits
+(usage that outlived its transcripts) is kept with zero sessions, so its tokens
+do not sit under no row.
 
 **Session counts.** The summary's `sessionCounts` is not used: it counts usage
 records, not indexed sessions (3,573 against 1,658 indexed sessions on this
-machine), and `/api/v1/agents` agrees with `/api/v1/sessions` per agent.
+machine). `/api/v1/agents?include_one_shot=1` agrees with
+`/api/v1/sessions?include_one_shot=1` per agent.
 
 **On demand.** A scan is a filesystem read and never calls the daemon. Usage is
 fetched when it is displayed — the Usage destination, `atb usage`, and
