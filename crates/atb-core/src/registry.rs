@@ -1734,16 +1734,16 @@ pub const USAGE_ALIASES: &[(&str, &str)] = &[
     // Agents View's `freebuff` is the CLI; `freebuff` here is the desktop app.
     ("freebuff", "freebuff-cli"),
     ("freebuff-desktop", "freebuff"),
+    // It names the IDE surfaces apart from the agent binaries, but they are
+    // sessions of the same product and belong on its one row.
+    ("vscode-copilot", "vscode"),
+    ("cursor-ide", "cursor"),
 ];
 
 /// Agents View parses more than one registry row under a single provider: the
-/// Codebuff archive holds Codebuff and Freebuff CLI sessions, and Copilot's VS
-/// Code transcripts belong to the VS Code install. This is coverage, not
-/// attribution: the sessions still land on the row their own name maps to.
-pub const USAGE_PROVIDER_ROWS: &[(&str, &[&str])] = &[
-    ("codebuff", &["freebuff-cli"]),
-    ("vscode-copilot", &["vscode"]),
-];
+/// Codebuff archive holds Codebuff and Freebuff CLI sessions. This is coverage,
+/// not attribution: the sessions still land on the row their own name maps to.
+pub const USAGE_PROVIDER_ROWS: &[(&str, &[&str])] = &[("codebuff", &["freebuff-cli"])];
 
 /// Registry ids the Agents View provider `name` also covers.
 pub fn usage_provider_rows(name: &str) -> &'static [&'static str] {
@@ -1966,6 +1966,9 @@ mod tests {
         assert_eq!(usage_agent_id("augure-code"), Some("augure-cli"));
         assert_eq!(usage_agent_id("augure-desktop"), Some("augure-desktop"));
         assert_eq!(usage_agent_id("freebuff-desktop"), Some("freebuff"));
+        // The IDE harnesses are the same product as the agent binary's row.
+        assert_eq!(usage_agent_id("vscode-copilot"), Some("vscode"));
+        assert_eq!(usage_agent_id("cursor-ide"), Some("cursor"));
     }
 
     /// Augure's CLI and desktop app are different engines and different config
@@ -2355,7 +2358,9 @@ mod tests {
 
     #[test]
     fn unknown_harnesses_stay_unmapped() {
-        assert_eq!(usage_agent_id("vscode-copilot"), None);
+        // Visual Studio is not VS Code, and DeepSeek Harness has no registry
+        // row; neither may be guessed onto a neighbour.
+        assert_eq!(usage_agent_id("visualstudio-copilot"), None);
         assert_eq!(usage_agent_id("deepseek-harness"), None);
     }
 }
