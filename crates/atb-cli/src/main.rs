@@ -896,7 +896,10 @@ fn cmd_usage(start_daemon: bool, json: bool, p: &Paint) -> i32 {
         .map(|(agent, entry)| {
             vec![
                 agent.name.to_string(),
-                entry.sessions.to_string(),
+                entry
+                    .sessions
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "—".into()),
                 entry
                     .tokens
                     .map(|t| t.to_string())

@@ -168,7 +168,8 @@ export type UsageCause =
   | "timeout";
 
 export interface AgentUsage {
-  sessions: number;
+  /** Absent when only the usage summary named the agent: the count is unknown. */
+  sessions?: number;
   tokens?: number;
   cost_usd?: number;
   last_used?: string;

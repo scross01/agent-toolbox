@@ -427,7 +427,12 @@ pub struct UnmappedHarness {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentUsage {
-    pub sessions: u64,
+    /// Sessions Agents View counted. `None` when the harness is known only from
+    /// the usage summary and the agents list was not read: a zero there would
+    /// be a count the daemon never gave, and would raise a false unused finding
+    /// for an installed agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<u64>,
     /// Unknown until the API reports it. Not reported is `None`, never `0`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens: Option<u64>,

@@ -908,14 +908,18 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
     );
   }
 
-  const withUsage = snapshot.agents.filter((agent) => agent.sessions !== undefined);
+  // Every agent the daemon reported usage for belongs in this table, even when
+  // its session count is unknown: a failed agents list still leaves tokens.
+  const withUsage = snapshot.agents.filter((agent) => usage.by_agent[agent.id] !== undefined);
   const withTokens = snapshot.agents.filter((agent) => agent.tokens !== undefined);
   // An unknown written as a zero is a lie: an agent without recorded usage is a
   // dash, not zero sessions. The fleet token total is the daemon's own figure
-  // when it sends one, because summing rows misses agents with no token data.
-  const totalSessions: number | null = withUsage.length
-    ? withUsage.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0)
-    : null;
+  // when it sends one, because summing rows misses agents with no token data;
+  // the session total is only summed when every row has a count to add.
+  const totalSessions: number | null =
+    withUsage.length > 0 && withUsage.every((agent) => agent.sessions !== undefined)
+      ? withUsage.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0)
+      : null;
   const summedTokens: number | null = withTokens.length
     ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;
@@ -974,7 +978,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <p className="provenance-line">
         Read-only from Agents View's API at <span className="mono">{usage.endpoint}</span>. Its
         database was not opened. <span className="mono">{withUsage.length}</span> agents reported
-        sessions, and tokens and cost cover every session in its archive.
+        usage, and tokens and cost cover every session in its archive.
       </p>
 
       <div className="tablewrap" style={{ marginTop: 20 }}>

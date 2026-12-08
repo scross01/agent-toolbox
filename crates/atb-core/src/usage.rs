@@ -149,7 +149,11 @@ pub fn fetch() -> UsageState {
     // as one-shot unless asked, and a hidden session still spent tokens: with the
     // flag off, a harness whose whole history is one-shot has no row at all and
     // every other count is short by its own one-shot sessions.
-    match http_get(&addr, "/api/v1/agents?include_one_shot=1", token.as_deref()) {
+    //
+    // Only a body that actually carried the list can turn a summary-only
+    // agent's omission into a zero: a failure, a timeout, or a shape this
+    // build cannot parse leaves that count unknown.
+    let agents_read = match http_get(&addr, "/api/v1/agents?include_one_shot=1", token.as_deref()) {
         Ok((200, body)) => absorb_agents(&body, &mut by_agent, &mut unmapped),
         Ok((401, _)) | Ok((403, _)) => {
             return unavailable(
@@ -158,8 +162,8 @@ pub fn fetch() -> UsageState {
                 Some("Agents View rejected the token.".into()),
             );
         }
-        _ => {}
-    }
+        _ => false,
+    };
 
     // Tokens and cost are the one thing `/api/v1/agents` does not carry. The
     // usage summary reports them per agent (and a fleet total) over a window, so
@@ -172,7 +176,7 @@ pub fn fetch() -> UsageState {
         token.as_deref(),
     ) {
         Ok((200, body)) => {
-            total_tokens = absorb_usage_summary(&body, &mut by_agent, &mut unmapped);
+            total_tokens = absorb_usage_summary(&body, &mut by_agent, &mut unmapped, agents_read);
             absorb_daily(&body, &mut by_agent);
         }
         // Daemons older than the usage endpoint still expose the analytics
@@ -246,13 +250,17 @@ fn unmapped_entry<'a>(
 
 /// `/api/v1/agents`: the session count that matches `/api/v1/sessions` when both
 /// are asked to include one-shot sessions.
+///
+/// Returns whether the body actually carried the list: an empty array is a read
+/// list (nothing has sessions), while a 200 with another shape is not, and
+/// callers must not read a zero out of it.
 fn absorb_agents(
     body: &Value,
     by_agent: &mut BTreeMap<String, AgentUsage>,
     unmapped: &mut BTreeMap<String, UnmappedHarness>,
-) {
+) -> bool {
     let Some(list) = body.get("agents").and_then(Value::as_array) else {
-        return;
+        return false;
     };
     for item in list {
         let Some(name) = item.get("name").and_then(Value::as_str) else {
@@ -263,10 +271,14 @@ fn absorb_agents(
             .and_then(Value::as_u64)
             .unwrap_or(0);
         match crate::registry::usage_agent_id(name) {
-            Some(id) => by_agent.entry(id.to_string()).or_default().sessions += sessions,
+            Some(id) => {
+                let entry = by_agent.entry(id.to_string()).or_default();
+                entry.sessions = Some(entry.sessions.unwrap_or(0) + sessions);
+            }
             None => unmapped_entry(unmapped, name).sessions += sessions,
         }
     }
+    true
 }
 
 /// `/api/v1/settings`: `session_providers` names every provider the daemon
@@ -309,14 +321,17 @@ fn absorb_providers(body: &Value, by_agent: &BTreeMap<String, AgentUsage>) -> Op
 /// the fleet token total. The summary's own `sessionCounts` counts usage records,
 /// not indexed sessions, and is ignored.
 ///
-/// An agent named only here is added with the zero sessions `/api/v1/agents`
-/// means by omitting it, rather than dropped: usage can outlive its transcripts
-/// (a billing import, an archive purge), and dropping it left those tokens inside
-/// `totals.outputTokens` under no row.
+/// An agent named only here is added rather than dropped: usage can outlive its
+/// transcripts (a billing import, an archive purge), and dropping it left those
+/// tokens inside `totals.outputTokens` under no row. Its session count is the
+/// zero `/api/v1/agents` means by omitting it only when that list was read; a
+/// failed or timed-out request leaves the count unknown, because a zero would
+/// both invent a number and raise a false unused finding.
 fn absorb_usage_summary(
     body: &Value,
     by_agent: &mut BTreeMap<String, AgentUsage>,
     unmapped: &mut BTreeMap<String, UnmappedHarness>,
+    agents_read: bool,
 ) -> Option<u64> {
     let Some(agents) = body.get("agentTotals").and_then(Value::as_array) else {
         return body
@@ -336,6 +351,9 @@ fn absorb_usage_summary(
             continue;
         };
         let entry = by_agent.entry(id.to_string()).or_default();
+        if agents_read {
+            entry.sessions.get_or_insert(0);
+        }
         if let Some(tokens) = tokens {
             entry.tokens = Some(tokens);
         }
@@ -595,12 +613,40 @@ mod tests {
         ]});
         let mut by_agent = BTreeMap::new();
         let mut unmapped = BTreeMap::new();
-        absorb_agents(&body, &mut by_agent, &mut unmapped);
-        assert_eq!(by_agent["codex"].sessions, 3);
+        assert!(
+            absorb_agents(&body, &mut by_agent, &mut unmapped),
+            "a body with the list was read"
+        );
+        assert_eq!(by_agent["codex"].sessions, Some(3));
         // Agents View's `freebuff` is the CLI, not the desktop app.
-        assert_eq!(by_agent["freebuff-cli"].sessions, 70);
+        assert_eq!(by_agent["freebuff-cli"].sessions, Some(70));
         assert!(!by_agent.contains_key("freebuff"));
         assert_eq!(unmapped["deepseek-tui"].sessions, 4);
+    }
+
+    #[test]
+    fn a_200_without_the_agents_list_was_not_read() {
+        // A shape this build does not recognise must not be mistaken for "no
+        // harness has sessions", or its summary-only agents get a false zero.
+        for body in [
+            serde_json::json!({}),
+            serde_json::json!({ "agents": { "codex": 3 } }),
+            serde_json::json!({ "agents": null }),
+        ] {
+            let mut by_agent = BTreeMap::new();
+            let mut unmapped = BTreeMap::new();
+            assert!(!absorb_agents(&body, &mut by_agent, &mut unmapped));
+            assert!(by_agent.is_empty() && unmapped.is_empty());
+        }
+        // An empty list is a real read: the daemon is saying nothing has run.
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        assert!(absorb_agents(
+            &serde_json::json!({ "agents": [] }),
+            &mut by_agent,
+            &mut unmapped
+        ));
+        assert!(by_agent.is_empty() && unmapped.is_empty());
     }
 
     #[test]
@@ -614,10 +660,10 @@ mod tests {
         });
         let mut by_agent = BTreeMap::new();
         let mut unmapped = BTreeMap::new();
-        absorb_usage_summary(&body, &mut by_agent, &mut unmapped);
+        absorb_usage_summary(&body, &mut by_agent, &mut unmapped, true);
         absorb_daily(&body, &mut by_agent);
         let commandcode = &by_agent["commandcode"];
-        assert_eq!(commandcode.sessions, 0);
+        assert_eq!(commandcode.sessions, Some(0));
         assert_eq!(commandcode.tokens, Some(1200));
         assert_eq!(commandcode.last_used.as_deref(), Some("2026-12-05"));
         assert!(unmapped.is_empty(), "a mapped name is not unmapped");
@@ -672,18 +718,40 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_agents_list_does_not_make_a_summary_only_agent_zero() {
+        // A timeout on `/api/v1/agents` says nothing about the session count,
+        // and writing 0 here showed 3 tokens beside "0 sessions" for Forge and
+        // raised a false unused-agent finding for an installed harness.
+        let body = serde_json::json!({
+            "agentTotals": [{ "agent": "forge", "outputTokens": 463 }],
+            "totals": { "outputTokens": 463 }
+        });
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        absorb_usage_summary(&body, &mut by_agent, &mut unmapped, false);
+        assert_eq!(by_agent["forge"].sessions, None, "unknown, not zero");
+        assert_eq!(by_agent["forge"].tokens, Some(463));
+
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        absorb_usage_summary(&body, &mut by_agent, &mut unmapped, true);
+        assert_eq!(by_agent["forge"].sessions, Some(0), "an omission is a zero");
+    }
+
+    #[test]
     fn summary_fills_tokens_cost_and_last_used() {
         let mut by_agent = BTreeMap::from([(
             "codex".to_string(),
             AgentUsage {
-                sessions: 3,
+                sessions: Some(3),
                 ..Default::default()
             },
         )]);
         let mut unmapped = BTreeMap::new();
-        let total = absorb_usage_summary(&summary(), &mut by_agent, &mut unmapped);
+        let total = absorb_usage_summary(&summary(), &mut by_agent, &mut unmapped, true);
         absorb_daily(&summary(), &mut by_agent);
         let codex = &by_agent["codex"];
+        assert_eq!(codex.sessions, Some(3), "the agents list's count is kept");
         assert_eq!(codex.tokens, Some(10));
         assert_eq!(codex.cost_usd, Some(0.5));
         assert_eq!(codex.last_used.as_deref(), Some("2026-12-05"));

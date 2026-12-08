@@ -202,7 +202,7 @@ fn detect_in(
         mcp_shared: 0,
         skills_shared: 0,
         last_used: usage_entry.and_then(|u| u.last_used.clone()),
-        sessions: usage_entry.map(|u| u.sessions),
+        sessions: usage_entry.and_then(|u| u.sessions),
         tokens: usage_entry.and_then(|u| u.tokens),
         cost_usd: usage_entry.and_then(|u| u.cost_usd),
     }
