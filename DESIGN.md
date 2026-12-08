@@ -271,6 +271,38 @@ the place in words; the colour is never the only signal.
   ink word and an amber glyph (see *Severity and state*), so an amber `SYMLINK`
   is never read as a state.
 
+A skill an app has switched off in its own settings is shown in the Reach
+column, not on the state: that agent's mark turns muted grey, and its title
+reads `switched off in the app`. The copy is installed, still counted, and may
+still be loaded by another agent, so nothing is added to the row's lamp, its
+copy count or its size. The core reads the setting from the app's own file —
+Augure Desktop lists the skill by name, Codex names the path of its `SKILL.md` —
+and reports it per copy, so the same skill in another agent's directory keeps
+its mark.
+
+Grey is never the only signal: the mark's title and accessible name say the
+fact, the inspector's copy line says `switched off in the app`, and `atb skills`
+appends `· off in Augure Desktop` to the state word. Off is not a sixth lamp and
+not a severity: a switched-off skill keeps whatever state its copies earn.
+
+### Edit states on an MCP row
+
+The `edit` column answers one question: can this row be toggled from here? The
+core decides and the surfaces only read the answer.
+
+| Word | Tint | Means |
+|---|---|---|
+| `file` | muted ink | this agent's own config file, in a format the editor writes (JSON, JSONC, TOML): editable here |
+| `shared` | muted ink | read in from another agent's file: only that owner can toggle it |
+| `read` | `--lamp-attention` | a file in a format Agent Toolbox reads but does not write yet (YAML) |
+| `app` | `--lamp-attention` | stored in the application's own database: change it inside the app |
+
+Double-click toggles only a `file` row. The inspector shows the toggle for those
+and states the reason for the other three. `read` is not `app`: the first is a
+format gap that may close, the second is a write another product owns. A row that
+is not writable here is still listed in full — with its port state, provenance and
+secret marks — because the inventory is the fact, not the affordance.
+
 ## Components
 
 A deliberately small vocabulary; nothing is styled ad hoc.
@@ -291,7 +323,11 @@ A deliberately small vocabulary; nothing is styled ad hoc.
   zebra-free, selected row `--selection`, sortable columns, resizable where a
   column can genuinely vary (paths, names). A discontinued product's row appears
   only while configuration for it still exists: dimmed ink and `DISCONTINUED`
-  after the name, so the word carries the meaning and not the dim alone.
+  after the name, so the word carries the meaning and not the dim alone. The
+  Sessions column is a count when Agents View reports one, a muted `×` when none of its
+  providers parses that product, and `—` when it parses the product
+  but reports no count. The mark means *unwatched*, the dash *unknown*, and
+  neither is a zero.
 - **Matrix / JackField** — as specified above.
 - **Lamp** — glyph + word; the only status primitive.
 - **Stamp** — a compact engraved block in two roles: the three install states
@@ -337,6 +373,13 @@ colour-only status.
   provenance stamp, so its word is ink and only the glyph carries amber. An
   amber `SYMLINK` therefore never reads as a state, and a state never as a
   link's provenance.
+- A key that is there in a shape the reader does not understand is its own kind,
+  `shape`, and a blocker with `✕`: the contents are unknown, not empty. The
+  evidence is the file and the detail names the key (`mcp_servers` is present but
+  not a table of servers). A source that still yielded some rows keeps its probe
+  `found` and names the parts it could not read; one that yielded none reads
+  `unreadable` with the same detail, so a broken file cannot look like a clean
+  one with no entries.
 - Severity is assigned where the finding is created, in the core, and is
   read-only in the interface. The GUI may filter but can neither escalate nor
   suppress: matrix-status filters, table search and severity chips change what
@@ -360,6 +403,8 @@ colour-only status.
 | Skill name ≠ directory | The row keeps its real state (`● Single` / `● Shared`) with a muted `NAME ≠ DIR` marker beside the name, and the finding stays attention. The spec forbids the name, but clients load the skill and warn, so it is not broken. |
 | Secret detected | RedactionChip in the value, blocker finding at the top with the file path, and the row's lamp flips to broken. |
 | Drift | `⚠ Drift` lamp plus the two file paths and a byte-level diff affordance. |
+| Skill switched off in an app | The row keeps its state lamp; that agent's mark in Reach turns muted grey and its title says `switched off in the app`. The inspector's copy line repeats it in words. The copy stays in the inventory, in the counts and in the size totals — only that app skips it. |
+| Config key in an unknown shape | The row's source reports `unreadable` when nothing could be read, or `found` with the same detail when some entries were read; a `shape` blocker names the file and key. The table never shows `0 servers` for it. |
 | Delegated command running | StreamConsole replaces the inspector's action area, not the page. |
 | Delegated failure | StreamConsole stays open with stderr, exit code and a copyable report. |
 | Usage unavailable | The Usage destination names which of four causes applies — Agents View not installed, its daemon not running, its token rejected, or an API version this build does not understand — with the path probed and the endpoint called, then the one matching action. Every other destination stays intact. See *Usage unavailable*, below. |
@@ -440,6 +485,13 @@ The CLI is an equal peer, so its output is designed, not printed.
   code is computed from — and adds `"filtered": true` only when a filter did
   narrow a human-facing view. A script must never read a narrowed list as a
   clean machine.
+- The MCP table's `edit` column uses the same four words as the inspector —
+  `file`, `shared`, `read`, `app` — and prints the legend beneath the table, so a
+  terminal never has to guess which rows a toggle would reach.
+- An `atb skills` row switched off in an app keeps its state word and appends
+  `· off in Augure Desktop`; `--json` carries `disabled` on the copy and
+  `disabled_in` on the skill, so a script sees the same fact without parsing the
+  suffix.
 - `atb usage` reports an unreachable daemon; it starts one only with
   `--start-daemon`, mirroring the panel's explicit control. Nothing else in the
   CLI has a flag that launches a background service.

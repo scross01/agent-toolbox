@@ -510,11 +510,13 @@ fn cmd_mcp(
                     .or(s.url.clone())
                     .unwrap_or_else(|| "—".into()),
                 // The one thing a terminal user needs before reaching for a
-                // toggle: whether this row is a file Agent Toolbox can write.
+                // toggle: whether the core says this row can be written here.
                 if s.read_only {
                     p.amber("app")
-                } else if s.shared {
-                    p.dim("shared")
+                } else if !s.writable {
+                    // Shared rows belong to another agent's file; the rest are
+                    // formats Agent Toolbox reads but does not write.
+                    p.dim(if s.shared { "shared" } else { "read" })
                 } else {
                     p.dim("file")
                 },
@@ -539,10 +541,11 @@ fn cmd_mcp(
     );
     println!();
     println!(
-        "{} {}  {}  {} {}",
+        "{} {}  {}  {}  {} {}",
         p.dim("edit:"),
         p.dim("file — editable here"),
         p.dim("shared — read in from another agent's file"),
+        p.dim("read — a format Agent Toolbox reads but cannot write yet"),
         p.amber("app"),
         p.dim("— stored in the app's database; change it inside the app"),
     );
@@ -685,10 +688,26 @@ fn cmd_skills(agent: Option<String>, json: bool, p: &Paint) -> i32 {
                 atb_core::model::SkillState::Duplicate => p.amber("◐"),
                 _ => p.ok("●"),
             };
+            // An app can switch a skill off in its own settings without removing
+            // it: the row stays, and says where it is off.
+            let off = if s.disabled_in.is_empty() {
+                String::new()
+            } else {
+                let names: Vec<&str> = s
+                    .disabled_in
+                    .iter()
+                    .map(|id| {
+                        atb_core::registry::agent(id)
+                            .map(|a| a.name)
+                            .unwrap_or(id.as_str())
+                    })
+                    .collect();
+                format!(" · off in {}", names.join(", "))
+            };
             vec![
                 mark,
                 s.name.clone(),
-                state.to_string(),
+                format!("{state}{off}"),
                 places_cell(&s.copies),
                 s.copies.len().to_string(),
                 s.agents.len().to_string(),
@@ -997,6 +1016,7 @@ mod tests {
             valid: true,
             problem: None,
             mismatch: false,
+            disabled: false,
             broken,
         };
         assert_eq!(

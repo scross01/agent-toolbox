@@ -538,6 +538,15 @@ table.data td {
   white-space: nowrap;
 }
 
+/* No Agents View provider parses this agent. A mark, not a count: it must not
+   read as zero sessions, and it carries its words in title and aria-label. */
+table.data td .monitored-x {
+  color: var(--ink-faint);
+  font-size: 11px;
+  line-height: 1;
+  cursor: default;
+}
+
 table.data tr {
   cursor: default;
 }
@@ -920,6 +929,14 @@ table.jack tbody tr.rowsel:hover td.name {
 
 .reach .init.copy {
   color: var(--ink);
+}
+
+/* A skill the app has switched off greys that agent's mark instead of adding a
+   label to the row. The title and the inspector's copy line carry the words, so
+   the grey is never the only signal. */
+.reach .init.off {
+  color: var(--ink-faint);
+  opacity: 0.55;
 }
 
 /* inspector */

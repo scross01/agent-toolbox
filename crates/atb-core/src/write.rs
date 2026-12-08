@@ -43,14 +43,6 @@ pub fn data_dir() -> PathBuf {
     paths::home().join(".agent-toolbox")
 }
 
-fn backups_dir() -> PathBuf {
-    data_dir().join("backups")
-}
-
-fn journal_path() -> PathBuf {
-    data_dir().join("journal.jsonl")
-}
-
 fn now_epoch_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -120,6 +112,12 @@ pub struct Applied {
 }
 
 pub fn apply(plan: &Plan) -> io::Result<Applied> {
+    apply_in(plan, &data_dir())
+}
+
+/// `apply` with an explicit data directory, so a test can keep its backup and
+/// journal in a scratch folder instead of the user's `~/.agent-toolbox`.
+pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
     if plan.is_noop() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -127,7 +125,7 @@ pub fn apply(plan: &Plan) -> io::Result<Applied> {
         ));
     }
     let id = format!("{}-{}", now_epoch_ms(), std::process::id());
-    let dir = backups_dir().join(&id);
+    let dir = data_dir.join("backups").join(&id);
     fs::create_dir_all(&dir)?;
 
     let file_name = plan
@@ -147,8 +145,8 @@ pub fn apply(plan: &Plan) -> io::Result<Applied> {
         backup: backup.display().to_string(),
         op: plan.op.clone(),
     };
-    fs::create_dir_all(data_dir())?;
-    append_journal(&entry)?;
+    fs::create_dir_all(data_dir)?;
+    append_journal_in(data_dir, &entry)?;
 
     Ok(Applied {
         id,
@@ -157,8 +155,8 @@ pub fn apply(plan: &Plan) -> io::Result<Applied> {
     })
 }
 
-fn append_journal(entry: &JournalEntry) -> io::Result<()> {
-    let path = journal_path();
+fn append_journal_in(data_dir: &Path, entry: &JournalEntry) -> io::Result<()> {
+    let path = data_dir.join("journal.jsonl");
     let mut existing = fs::read_to_string(&path).unwrap_or_default();
     existing.push_str(&serde_json::to_string(entry).unwrap_or_default());
     existing.push('\n');
@@ -166,7 +164,11 @@ fn append_journal(entry: &JournalEntry) -> io::Result<()> {
 }
 
 pub fn journal() -> Vec<JournalEntry> {
-    let Ok(text) = fs::read_to_string(journal_path()) else {
+    journal_in(&data_dir())
+}
+
+pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
+    let Ok(text) = fs::read_to_string(data_dir.join("journal.jsonl")) else {
         return Vec::new();
     };
     text.lines()
@@ -176,7 +178,11 @@ pub fn journal() -> Vec<JournalEntry> {
 
 /// Restore the newest entry for a target, or the entry with a given id.
 pub fn undo(matches: Option<&str>) -> io::Result<usize> {
-    let entries = journal();
+    undo_in(matches, &data_dir())
+}
+
+pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
+    let entries = journal_in(data_dir);
     let mut reverted = 0;
     for entry in entries.iter().rev() {
         let hit = match matches {

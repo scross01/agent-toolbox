@@ -59,6 +59,8 @@ pub enum FindingKind {
     McpDivergent,
     ConfigUnparseable,
     ConfigUnreadable,
+    /// The key is there, but in a shape this reader does not understand.
+    ConfigUnrecognised,
     UnusedAgent,
     PathAbsent,
 }
@@ -74,6 +76,7 @@ impl FindingKind {
             FindingKind::McpDivergent => "divergent",
             FindingKind::ConfigUnparseable => "parse",
             FindingKind::ConfigUnreadable => "unreadable",
+            FindingKind::ConfigUnrecognised => "shape",
             FindingKind::UnusedAgent => "unused",
             FindingKind::PathAbsent => "absent",
         }
@@ -225,10 +228,22 @@ pub struct McpServer {
     /// The app owns that write, so no edit can be planned for it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only: bool,
+    /// A toggle can be planned for this row here: its source is a config file in
+    /// a format the editor writes. Separate from `read_only`, which names the
+    /// database case — a YAML file is readable but not writable, and the two
+    /// states need different copy in the UI.
+    #[serde(default = "is_true")]
+    pub writable: bool,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+/// An older snapshot predates the field; those rows were editable, so that is
+/// the honest default for a document that does not say.
+fn is_true() -> bool {
+    true
 }
 
 // Cross-agent comparison lives in `mcp::value_deltas`, which names the config
@@ -283,6 +298,10 @@ pub struct SkillCopy {
     /// such a skill with a warning, so it is a mismatch, not an invalid copy.
     #[serde(default)]
     pub mismatch: bool,
+    /// The owning app has this copy switched off in its own settings. The copy
+    /// is still on disk and still counted; only that app skips it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
     /// A symlink whose target does not exist. The copy carries no content, so
     /// it exists to show the link itself rather than to be compared.
     #[serde(default)]
@@ -301,6 +320,10 @@ pub struct Skill {
     /// Agents with a copy in their own skills directory. `agents` minus this is
     /// the set that merely also reads it.
     pub owners: Vec<String>,
+    /// Owners whose settings list this skill as switched off. Derived from the
+    /// copies, so the interface reads one fact instead of re-deriving it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_in: Vec<String>,
     pub bytes: u64,
     pub lines: u64,
 }
@@ -386,6 +409,12 @@ pub struct UsageState {
     /// than dropped: their usage is inside the fleet total but has no row here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unmapped: Vec<UnmappedHarness>,
+    /// Registry ids whose sessions Agents View parses, from its own provider
+    /// list. This is what separates "nothing recorded" from "not watched":
+    /// absent when the daemon did not answer the question, so an unlisted agent
+    /// stays unknown rather than being called unwatched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monitored: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

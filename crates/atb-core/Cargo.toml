@@ -9,5 +9,6 @@ description = "Scanning, configuration and findings engine for Agent Toolbox"
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml_edit = { workspace = true }
+serde_yaml_ng = { workspace = true }
 sha2 = { workspace = true }
 rusqlite = { workspace = true }

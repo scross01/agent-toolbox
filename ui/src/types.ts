@@ -9,6 +9,7 @@ export type FindingKind =
   | "mcp_divergent"
   | "config_unparseable"
   | "config_unreadable"
+  | "config_unrecognised"
   | "unused_agent"
   | "path_absent";
 
@@ -56,6 +57,11 @@ export interface Agent {
   sessions?: number;
   tokens?: number;
   cost_usd?: number;
+  /**
+   * False when Agents View parses no provider for this agent: the Sessions
+   * dash would read as "nothing recorded", which is a different fact.
+   */
+  monitored?: boolean;
 }
 
 export interface McpServer {
@@ -74,6 +80,11 @@ export interface McpServer {
   redacted: string[];
   /** Stored in the owning app's database: enable/disable happens inside that app. */
   read_only?: boolean;
+  /**
+   * The core says a toggle can be planned here: this agent's own file, in a
+   * format the editor writes. Shared rows and read-only formats are false.
+   */
+  writable: boolean;
 }
 
 interface SkillCopyBase {
@@ -87,6 +98,8 @@ interface SkillCopyBase {
   problem?: string;
   /** The frontmatter name disagrees with the directory; clients load and warn. */
   mismatch?: boolean;
+  /** The owning app lists this skill as switched off in its own settings. */
+  disabled?: boolean;
 }
 
 /**
@@ -107,6 +120,8 @@ export interface Skill {
   agents: string[];
   /** Agents with a copy in their own directory; `agents` minus this reads in. */
   owners: string[];
+  /** Owners whose settings switch this skill off; the copy stays installed. */
+  disabled_in?: string[];
   bytes: number;
   lines: number;
 }
@@ -176,6 +191,8 @@ export interface UsageState {
   detail?: string;
   by_agent: Record<string, AgentUsage>;
   unmapped?: UnmappedHarness[];
+  /** Registry ids Agents View parses; absent when the daemon did not say. */
+  monitored?: string[];
 }
 
 export interface Snapshot {

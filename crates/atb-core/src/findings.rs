@@ -11,7 +11,8 @@ pub fn severity_for(kind: FindingKind) -> Severity {
         FindingKind::SecretInPlaintext
         | FindingKind::BrokenSymlink
         | FindingKind::ConfigUnparseable
-        | FindingKind::ConfigUnreadable => Severity::Blocker,
+        | FindingKind::ConfigUnreadable
+        | FindingKind::ConfigUnrecognised => Severity::Blocker,
 
         FindingKind::SkillDrift
         | FindingKind::SkillDuplicate

@@ -7,7 +7,7 @@
 use crate::model::{AgentUsage, UnmappedHarness, UsageCause, UsageState};
 use crate::paths;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -58,6 +58,7 @@ pub fn fetch() -> UsageState {
             }),
             by_agent: BTreeMap::new(),
             unmapped: Vec::new(),
+            monitored: None,
         };
     };
 
@@ -184,6 +185,17 @@ pub fn fetch() -> UsageState {
         }
     }
 
+    // Whether the product is watched at all is a different question from
+    // whether it has sessions: `/api/v1/settings` lists every session provider,
+    // including the ones that found nothing. A product it does not list is not
+    // watched, which is not the same as zero sessions. The same payload carries
+    // the daemon's auth token; only provider ids are read here and nothing from
+    // this response is kept.
+    let monitored = match http_get(&addr, "/api/v1/settings", token.as_deref()) {
+        Ok((200, body)) => absorb_providers(&body, &by_agent),
+        _ => None,
+    };
+
     let mut unmapped: Vec<UnmappedHarness> = unmapped.into_values().collect();
     unmapped.sort_by(|a, b| {
         b.sessions
@@ -200,6 +212,7 @@ pub fn fetch() -> UsageState {
         detail: None,
         by_agent,
         unmapped,
+        monitored,
     }
 }
 
@@ -213,6 +226,7 @@ fn unavailable(cause: UsageCause, endpoint: &str, detail: Option<String>) -> Usa
         detail,
         by_agent: BTreeMap::new(),
         unmapped: Vec::new(),
+        monitored: None,
     }
 }
 
@@ -253,6 +267,42 @@ fn absorb_agents(
             None => unmapped_entry(unmapped, name).sessions += sessions,
         }
     }
+}
+
+/// `/api/v1/settings`: `session_providers` names every provider the daemon
+/// parses, and `disabled_agents` names the ones switched off. Both use Agents
+/// View's provider ids, so they resolve through the same aliases as any other
+/// harness name.
+fn absorb_providers(body: &Value, by_agent: &BTreeMap<String, AgentUsage>) -> Option<Vec<String>> {
+    // No provider list means the daemon did not answer the question; claiming
+    // every missing agent is unwatched would be inventing a fact.
+    let providers = body.get("session_providers").and_then(Value::as_array)?;
+    let disabled: BTreeSet<&str> = body
+        .get("disabled_agents")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+
+    let mut monitored: BTreeSet<String> = BTreeSet::new();
+    for provider in providers {
+        let Some(name) = provider.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if disabled.contains(name) {
+            continue;
+        }
+        if let Some(id) = crate::registry::usage_agent_id(name) {
+            monitored.insert(id.to_string());
+        }
+        for id in crate::registry::usage_provider_rows(name) {
+            monitored.insert((*id).to_string());
+        }
+    }
+    // An agent the agents endpoint counts is watched even when its provider is
+    // not listed, so a provider added after this build cannot hide a row that
+    // has sessions.
+    monitored.extend(by_agent.keys().cloned());
+    Some(monitored.into_iter().collect())
 }
 
 /// `/api/v1/usage/summary`: per-agent output tokens and microdollar cost, plus
@@ -571,6 +621,54 @@ mod tests {
         assert_eq!(commandcode.tokens, Some(1200));
         assert_eq!(commandcode.last_used.as_deref(), Some("2026-12-05"));
         assert!(unmapped.is_empty(), "a mapped name is not unmapped");
+    }
+
+    #[test]
+    fn settings_name_every_provider_agents_view_parses() {
+        // `/api/v1/settings` lists providers that found no sessions too, which
+        // is the only way to tell "nothing recorded" from "not watched at
+        // all". The real payload also carries the daemon's auth token; only
+        // provider ids are read.
+        let body = serde_json::json!({
+            "session_providers": [
+                { "id": "codex" },
+                { "id": "codebuff" },
+                { "id": "vscode-copilot" },
+                { "id": "gemini" }
+            ],
+            "disabled_agents": ["gemini"],
+            "auth_token": "never-persisted"
+        });
+        let by_agent = BTreeMap::from([("hanzo".to_string(), AgentUsage::default())]);
+        let monitored = absorb_providers(&body, &by_agent).expect("providers listed");
+        assert!(monitored.contains(&"codex".to_string()));
+        assert!(
+            monitored.contains(&"freebuff-cli".to_string()),
+            "codebuff is the provider behind the Freebuff CLI"
+        );
+        assert!(
+            monitored.contains(&"vscode".to_string()),
+            "VS Code Copilot sessions belong to VS Code"
+        );
+        assert!(
+            monitored.contains(&"hanzo".to_string()),
+            "an agent with sessions is watched even when its provider is unlisted"
+        );
+        assert!(
+            !monitored.contains(&"gemini".to_string()),
+            "a provider switched off in Agents View is not watched"
+        );
+        assert!(!monitored.contains(&"continue".to_string()));
+        assert!(
+            !monitored.iter().any(|id| id.contains("never-persisted")),
+            "no value from the payload is carried out"
+        );
+    }
+
+    #[test]
+    fn a_settings_payload_without_providers_stays_unknown() {
+        let body = serde_json::json!({ "disabled_agents": [] });
+        assert_eq!(absorb_providers(&body, &BTreeMap::new()), None);
     }
 
     #[test]

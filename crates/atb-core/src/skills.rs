@@ -11,7 +11,7 @@ use crate::model::{
 use crate::paths;
 use crate::registry;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,6 +56,85 @@ pub fn read_all() -> SkillsReadout {
                 })
                 .collect();
             agent_roots.insert(owner, roots);
+        }
+    }
+
+    // Settings files that switch a skill off for one app. A name in that list
+    // leaves the skill installed: only that app skips it, so the copy is marked
+    // rather than dropped from the inventory.
+    let mut disabled_names: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+    let mut disabled_paths: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+    for source in registry::SKILL_TOGGLE_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
+        // A missing settings file is not a source with unknown contents: the app
+        // simply has no skill switched off. Anything it does report lands on the
+        // copy, so this file gets no probe of its own — one path, one row in the
+        // file list.
+        if !paths::exists(&path) {
+            continue;
+        }
+        let display = paths::display(&path);
+        let raw = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::ConfigUnreadable,
+                        format!("{} skill settings cannot be read", source.label),
+                        format!("{display}: {err}"),
+                        Provenance::new(display, None),
+                        None,
+                    )
+                    .about([source.agent]),
+                );
+                continue;
+            }
+        };
+        let parsed = match source.format {
+            registry::SkillToggleFormat::YamlNames => read_disabled(&raw, source.key),
+            registry::SkillToggleFormat::TomlSkillConfig => {
+                read_codex_skill_config(&raw, source.key)
+            }
+        };
+        match parsed {
+            Ok(entries) => {
+                if !entries.is_empty() {
+                    match source.format {
+                        registry::SkillToggleFormat::YamlNames => {
+                            disabled_names.insert(source.agent, entries);
+                        }
+                        registry::SkillToggleFormat::TomlSkillConfig => {
+                            // Codex names the file, so both the directory and
+                            // its `SKILL.md` match the copy the scan found.
+                            let keys: BTreeSet<String> = entries
+                                .iter()
+                                .flat_map(|path| toggle_path_keys(path))
+                                .collect();
+                            disabled_paths.insert(source.agent, keys);
+                        }
+                    }
+                }
+            }
+            Err(detail) => {
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::ConfigUnrecognised,
+                        format!(
+                            "{} skill settings are in a shape Agent Toolbox cannot read",
+                            source.label
+                        ),
+                        format!("{display}: {detail}. Its disabled skills are unknown, not none."),
+                        Provenance::new(display, None),
+                        Some("Rewrite the entry in the shape its vendor documents.".into()),
+                    )
+                    .about([source.agent]),
+                );
+            }
         }
     }
 
@@ -168,6 +247,9 @@ pub fn read_all() -> SkillsReadout {
                                 problem: Some("does not resolve".into()),
                                 broken: true,
                                 mismatch: false,
+                                // Nothing can load a broken link; the setting
+                                // would say nothing about its content.
+                                disabled: false,
                             });
                         continue;
                     }
@@ -250,6 +332,13 @@ pub fn read_all() -> SkillsReadout {
                 problem: front.problem,
                 broken: false,
                 mismatch: front.mismatch,
+                disabled: copy_disabled(
+                    &disabled_names,
+                    &disabled_paths,
+                    source.owners,
+                    &front.name,
+                    &paths::display(&manifest),
+                ),
             };
 
             let acc_entry = acc.entry(front.name.clone()).or_insert_with(|| Acc {
@@ -350,12 +439,22 @@ pub fn read_all() -> SkillsReadout {
             _ => {}
         }
 
+        let mut disabled_in: Vec<String> = entry
+            .copies
+            .iter()
+            .filter(|copy| copy.disabled)
+            .flat_map(|copy| copy.owners.iter().cloned())
+            .collect();
+        disabled_in.sort();
+        disabled_in.dedup();
+
         out.skills.push(Skill {
             name,
             description: entry.description,
             state,
             copies: entry.copies,
             owners,
+            disabled_in,
             agents,
             bytes: entry.bytes,
             lines: entry.lines,
@@ -413,6 +512,110 @@ fn skill_dirs(root: &Path, catalog: bool) -> std::io::Result<Vec<PathBuf>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// The names an app's settings list as switched off. A missing key means the app
+/// has no opinion; a key in another shape is an error, so an unreadable setting
+/// is reported as unknown rather than as "everything is on".
+fn read_disabled(raw: &str, key: &str) -> Result<BTreeSet<String>, String> {
+    let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
+    let mut current = &value;
+    for part in key.split('.') {
+        match current.get(part) {
+            Some(next) => current = next,
+            None => return Ok(BTreeSet::new()),
+        }
+    }
+    let wrong = || format!("`{key}` is present but not a list of skill names");
+    match current {
+        serde_json::Value::Null => Ok(BTreeSet::new()),
+        serde_json::Value::Array(items) => {
+            let mut names = BTreeSet::new();
+            for item in items {
+                let Some(name) = item.as_str() else {
+                    return Err(wrong());
+                };
+                names.insert(name.to_string());
+            }
+            Ok(names)
+        }
+        _ => Err(wrong()),
+    }
+}
+
+/// Codex names a skill by the path of its `SKILL.md`; a directory path works too.
+/// Both spellings are kept, resolved and displayed the way a copy's provenance
+/// is, so the comparison is with the copy the scan actually found.
+fn toggle_path_keys(raw: &str) -> Vec<String> {
+    let expanded = paths::expand(raw);
+    let resolved = fs::canonicalize(&expanded).unwrap_or(expanded);
+    let dir = if resolved.file_name().is_some_and(|name| name == "SKILL.md") {
+        resolved.parent().map(Path::to_path_buf).unwrap_or(resolved)
+    } else {
+        resolved
+    };
+    let mut keys = vec![paths::display(&dir)];
+    let manifest = paths::display(&dir.join("SKILL.md"));
+    if !keys.contains(&manifest) {
+        keys.push(manifest);
+    }
+    keys
+}
+
+/// Codex's `[[skills.config]]`: each table names a skill by path and switches it
+/// off unless `enabled` is true or absent. A table without a path, or the key in
+/// another shape, is unknown rather than "nothing is switched off".
+fn read_codex_skill_config(raw: &str, key: &str) -> Result<BTreeSet<String>, String> {
+    let doc: toml_edit::DocumentMut = raw
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let (head, tail) = key.split_once('.').unwrap_or((key, ""));
+    let Some(top) = doc.get(head) else {
+        return Ok(BTreeSet::new());
+    };
+    let wrong = || format!("`{key}` is present but not a list of skill settings");
+    let Some(table) = top.as_table_like() else {
+        return Err(wrong());
+    };
+    let Some(item) = table.get(tail) else {
+        return Ok(BTreeSet::new());
+    };
+    let Some(entries) = item.as_array_of_tables() else {
+        return Err(wrong());
+    };
+
+    let mut disabled = BTreeSet::new();
+    for entry in entries.iter() {
+        let Some(path) = entry.get("path").and_then(|item| item.as_str()) else {
+            return Err(format!("an entry in `{key}` has no `path`"));
+        };
+        let enabled = entry
+            .get("enabled")
+            .and_then(|item| item.as_bool())
+            .unwrap_or(true);
+        if !enabled {
+            disabled.insert(path.to_string());
+        }
+    }
+    Ok(disabled)
+}
+
+/// A copy is off only when its own app lists it: Augure by name, Codex by the
+/// path of the `SKILL.md`. Another agent's copy of the same skill stays on,
+/// because the setting lives in the owning app.
+fn copy_disabled(
+    names: &BTreeMap<&'static str, BTreeSet<String>>,
+    paths_by_agent: &BTreeMap<&'static str, BTreeSet<String>>,
+    owners: &[&str],
+    name: &str,
+    manifest: &str,
+) -> bool {
+    owners.iter().any(|owner| {
+        names.get(owner).is_some_and(|set| set.contains(name))
+            || paths_by_agent
+                .get(owner)
+                .is_some_and(|set| set.contains(manifest))
+    })
 }
 
 /// Where a copy's resolved directory sits: in the shared hub, inside one of the
@@ -592,6 +795,109 @@ mod tests {
         flat.sort();
         assert_eq!(flat, [".system", "group", "mlops", "solo"]);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Augure Desktop keeps the off-switch beside the skills, not in them:
+    /// `skills.disabled` names the skills it skips, and a copy stays installed.
+    #[test]
+    fn a_toggle_list_names_the_disabled_skills() {
+        let raw = "skills:\n  disabled:\n    - openhue\n    - codex\n";
+        let names = read_disabled(raw, "skills.disabled").expect("a list of names");
+        assert_eq!(
+            names.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["codex", "openhue"]
+        );
+
+        // No key, or an empty one, means the app has no opinion.
+        assert!(read_disabled("model: {}\n", "skills.disabled")
+            .unwrap()
+            .is_empty());
+        assert!(read_disabled("skills:\n  disabled:\n", "skills.disabled")
+            .unwrap()
+            .is_empty());
+
+        // A present key of another shape is unknown, not "all on".
+        assert!(read_disabled("skills:\n  disabled: true\n", "skills.disabled").is_err());
+    }
+
+    /// The setting belongs to the app that owns the copy: another agent's copy
+    /// of the same name is not switched off by it.
+    #[test]
+    fn only_the_owning_apps_copy_is_disabled() {
+        let mut names: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+        names.insert("augure-desktop", BTreeSet::from(["openhue".to_string()]));
+        let none = BTreeMap::new();
+        assert!(copy_disabled(
+            &names,
+            &none,
+            &["augure-desktop"],
+            "openhue",
+            ""
+        ));
+        assert!(!copy_disabled(&names, &none, &["claude"], "openhue", ""));
+        assert!(!copy_disabled(
+            &names,
+            &none,
+            &["augure-desktop"],
+            "other",
+            ""
+        ));
+    }
+
+    /// Codex switches a skill off by the path of its `SKILL.md`, so the match is
+    /// against the copy's own manifest, not a name two agents could share.
+    #[test]
+    fn a_codex_switch_off_is_keyed_by_path() {
+        let raw = r#"
+[[skills.config]]
+path = "/Users/u/.codex/skills/demo/SKILL.md"
+enabled = false
+
+[[skills.config]]
+path = "/Users/u/.agents/skills/other/SKILL.md"
+enabled = true
+
+[[skills.config]]
+path = "/Users/u/.codex/skills/implied/SKILL.md"
+"#;
+        let paths = read_codex_skill_config(raw, "skills.config").expect("array of tables");
+        assert_eq!(
+            paths.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["/Users/u/.codex/skills/demo/SKILL.md"],
+            "only `enabled = false` switches a skill off; a path-only table stays on"
+        );
+
+        // No key is no opinion; a key in another shape, or an entry with no
+        // path, is unknown rather than "nothing switched off".
+        assert!(read_codex_skill_config("model = \"x\"\n", "skills.config")
+            .unwrap()
+            .is_empty());
+        assert!(read_codex_skill_config("skills = \"x\"\n", "skills.config").is_err());
+        assert!(
+            read_codex_skill_config("[[skills.config]]\nenabled = false\n", "skills.config")
+                .is_err()
+        );
+
+        let mut by_path: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+        by_path.insert(
+            "codex",
+            BTreeSet::from(["~/.codex/skills/demo/SKILL.md".to_string()]),
+        );
+        let none = BTreeMap::new();
+        assert!(copy_disabled(
+            &none,
+            &by_path,
+            &["codex"],
+            "demo",
+            "~/.codex/skills/demo/SKILL.md"
+        ));
+        assert!(!copy_disabled(
+            &none,
+            &by_path,
+            &["codex"],
+            "demo",
+            "~/.agents/skills/demo/SKILL.md"
+        ));
     }
 
     #[test]

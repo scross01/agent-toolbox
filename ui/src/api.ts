@@ -1,4 +1,4 @@
-import type { Plan, Skill, Snapshot, UsageState } from "./types";
+import type { Agent, Plan, Skill, Snapshot, UsageState } from "./types";
 
 declare global {
   interface Window {
@@ -64,11 +64,13 @@ export async function loadUsage(): Promise<UsageState | null> {
 /// Fold a usage response back into the snapshot so every destination reads one
 /// shape. The snapshot itself never carried this data.
 export function mergeUsage(snapshot: Snapshot, usage: UsageState): Snapshot {
+  const monitored = usage.monitored ? new Set(usage.monitored) : null;
   const agents = snapshot.agents.map((agent) => {
     const entry = usage.by_agent[agent.id];
-    if (!entry) return agent;
+    const merged: Agent = monitored ? { ...agent, monitored: monitored.has(agent.id) } : agent;
+    if (!entry) return merged;
     return {
-      ...agent,
+      ...merged,
       sessions: entry.sessions,
       tokens: entry.tokens,
       cost_usd: entry.cost_usd,
@@ -175,7 +177,7 @@ function demo(): Snapshot {
       agents_desktop: 2,
       mcp_servers: 7,
       mcp_declarations: 7,
-      skills: 5,
+      skills: 6,
       findings: 4,
       blockers: 1,
       attention: 2,
@@ -201,13 +203,13 @@ function demo(): Snapshot {
       sessions,
     })),
     mcp: [
-      { name: "context7", agent: "claude", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: { Authorization: "⟨redacted⟩" }, enabled: true, source: { file: "~/.claude.json", line: 479 }, redacted: ["headers.Authorization"] },
-      { name: "context7", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 80 }, redacted: [] },
-      { name: "firecrawl", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.firecrawl.dev/v2/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 86 }, redacted: [] },
-      { name: "solidcraft", agent: "codex", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 90 }, redacted: [] },
-      { name: "solidcraft", agent: "cursor", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: false, source: { file: "~/.cursor/mcp.json", line: 3 }, redacted: [] },
-      { name: "node_repl", agent: "codex", transport: "stdio" as const, command: "node_repl", args: [], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 50 }, redacted: [] },
-      { name: "posthog", agent: "opencode", transport: "http" as const, args: [], env: {}, url: "https://mcp.posthog.com/sse", headers: {}, enabled: true, source: { file: "~/.config/opencode/opencode.json", line: 12 }, redacted: [] },
+      { name: "context7", agent: "claude", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: { Authorization: "⟨redacted⟩" }, enabled: true, source: { file: "~/.claude.json", line: 479 }, writable: true, redacted: ["headers.Authorization"] },
+      { name: "context7", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 80 }, writable: true, redacted: [] },
+      { name: "firecrawl", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.firecrawl.dev/v2/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 86 }, writable: true, redacted: [] },
+      { name: "solidcraft", agent: "codex", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 90 }, writable: true, redacted: [] },
+      { name: "solidcraft", agent: "cursor", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: false, source: { file: "~/.cursor/mcp.json", line: 3 }, writable: true, redacted: [] },
+      { name: "node_repl", agent: "codex", transport: "stdio" as const, command: "node_repl", args: [], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 50 }, writable: true, redacted: [] },
+      { name: "posthog", agent: "opencode", transport: "http" as const, args: [], env: {}, url: "https://mcp.posthog.com/sse", headers: {}, enabled: true, source: { file: "~/.config/opencode/opencode.json", line: 12 }, writable: true, redacted: [] },
     ],
     // `satisfies Skill[]` is the drift guard: every literal below is checked
     // against the model the core produces, including a copy's `place` / `broken`
@@ -218,6 +220,9 @@ function demo(): Snapshot {
       { name: "context7-mcp", description: "Look up library documentation.", state: "duplicate", agents: ["codex"], owners: ["codex"], copies: [{ dir: "~/.agents/skills/context7-mcp", real_path: "~/.agents/skills/context7-mcp", hash: "b", agents: ["codex"], owners: ["codex"], is_symlink: false, place: "hub", valid: true }, { dir: "~/.codex/skills/context7-mcp", real_path: "~/.codex/skills/context7-mcp", hash: "b", agents: ["codex"], owners: ["codex"], is_symlink: false, place: "config", valid: true }], bytes: 3200, lines: 60 },
       { name: "tabletop", description: "Parse space-aligned CLI tables.", state: "drift", agents: ["codex", "vibe"], owners: ["codex", "vibe"], copies: [{ dir: "~/.agents/skills/tabletop", real_path: "~/.agents/skills/tabletop", hash: "c", agents: ["codex"], owners: ["codex"], is_symlink: false, place: "hub", valid: true }, { dir: "~/.vibe/skills/tabletop", real_path: "~/.vibe/skills/tabletop", hash: "d", agents: ["vibe"], owners: ["vibe"], is_symlink: false, place: "config", valid: true }], bytes: 8000, lines: 140 },
       { name: "agent-toolbox-invariants", description: "Binding invariants for this repository.", state: "shared", agents: ["claude", "codex"], owners: ["claude"], copies: [{ dir: ".claude/skills/agent-toolbox-invariants", real_path: ".agents/skills/agent-toolbox-invariants", hash: "e", agents: ["claude"], owners: ["claude"], is_symlink: true, place: "hub", valid: true }], bytes: 8939, lines: 190 },
+      // A skill an app has switched off in its own settings: the copy is
+      // installed and counted, so the demo must show the `off in app` stamp.
+      { name: "openhue", description: "Control Philips Hue lights, scenes, rooms via the OpenHue CLI.", state: "single", agents: ["codex"], owners: ["codex"], disabled_in: ["codex"], copies: [{ dir: "~/.codex/skills/openhue", real_path: "~/.codex/skills/openhue", hash: "f", agents: ["codex"], owners: ["codex"], is_symlink: false, place: "config", valid: true, disabled: true }], bytes: 2140, lines: 52 },
       { name: "handoff", description: "Unused.", state: "single", agents: ["kilo"], owners: ["kilo"], copies: [{ dir: "~/.kilocode/skills/handoff", real_path: "~/.kilocode/skills/handoff", hash: "", agents: ["kilo"], owners: ["kilo"], is_symlink: true, broken: true, valid: false, problem: "does not resolve" }], bytes: 0, lines: 0 },
     ] satisfies Skill[],
     findings: [

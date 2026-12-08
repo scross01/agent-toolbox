@@ -66,6 +66,7 @@ pub fn read_all() -> McpReadout {
             }
         };
 
+        let probe_at = out.probes.len();
         out.probes.push(Probe {
             path: display.clone(),
             label: source.label.to_string(),
@@ -76,18 +77,37 @@ pub fn read_all() -> McpReadout {
         let parsed = match source.format {
             McpFormat::Json | McpFormat::Jsonc => read_json(&raw, source.key),
             McpFormat::Toml => read_toml(&raw, source.key),
+            McpFormat::Yaml => read_yaml(&raw, source.key),
+            McpFormat::YamlList => read_yaml_list(&raw, source.key),
         };
 
         match parsed {
-            Ok(servers) => publish(
-                &mut out,
-                servers,
-                source.owners,
-                registry::shared_readers(source.path.raw),
-                &display,
-                &raw,
-                false,
-            ),
+            Ok(read) => {
+                // A key that is there but shaped differently is unknown, not
+                // empty: saying nothing would report a broken file as a clean
+                // one with no servers.
+                if !read.unrecognised.is_empty() {
+                    let (result, detail, finding) = unrecognised_shape(
+                        &display,
+                        source.label,
+                        &read.unrecognised,
+                        !read.rows.is_empty(),
+                    );
+                    out.probes[probe_at].result = result;
+                    out.probes[probe_at].detail = Some(detail);
+                    out.findings
+                        .push(finding.about(source.owners.iter().copied()));
+                }
+                publish(
+                    &mut out,
+                    read.rows,
+                    source.owners,
+                    registry::shared_readers(source.path.raw),
+                    &display,
+                    &raw,
+                    Some(source.format),
+                )
+            }
             Err(detail) => {
                 out.findings.push(
                     Finding::new(
@@ -131,7 +151,7 @@ pub fn read_all() -> McpReadout {
                     result: ProbeResult::Found,
                     detail: Some(format!("`{}` table in the app database", source.table)),
                 });
-                publish(&mut out, servers, source.owners, &[], &display, "", true);
+                publish(&mut out, servers, source.owners, &[], &display, "", None);
             }
             Err(detail) => {
                 out.probes.push(Probe {
@@ -158,6 +178,36 @@ pub fn read_all() -> McpReadout {
     out.servers
         .sort_by(|a, b| a.name.cmp(&b.name).then(a.agent.cmp(&b.agent)));
     out
+}
+
+/// What a source whose key exists in another shape reports. The probe is
+/// unreadable only when no rows could be read at all; a file that yielded some
+/// servers keeps `found` and names the parts it could not read.
+fn unrecognised_shape(
+    display: &str,
+    label: &str,
+    notes: &[String],
+    read_any: bool,
+) -> (ProbeResult, String, Finding) {
+    let detail = notes.join("; ");
+    let probe = if read_any {
+        ProbeResult::Found
+    } else {
+        ProbeResult::Unreadable
+    };
+    let consequence = if read_any {
+        "The entries named are unknown; the rest were read."
+    } else {
+        "Its servers are unknown, not zero."
+    };
+    let finding = Finding::new(
+        FindingKind::ConfigUnrecognised,
+        format!("{label} config sets its servers in a shape Agent Toolbox cannot read"),
+        format!("{display}: {detail}. {consequence}"),
+        Provenance::new(display.to_string(), None),
+        Some("Rewrite the entry in the shape its vendor documents, or remove the section.".into()),
+    );
+    (probe, detail, finding)
 }
 
 fn detect_divergence(findings: &mut Vec<Finding>, servers: &[McpServer]) {
@@ -317,11 +367,18 @@ fn publish(
     readers: &[&str],
     display: &str,
     raw: &str,
-    read_only: bool,
+    // `None` for an application database: the app owns that write, so the row
+    // is neither a config file nor writable here.
+    format: Option<McpFormat>,
 ) {
+    let read_only = format.is_none();
+    let writable = format.is_some_and(McpFormat::writable);
     for (name, entry) in parsed {
         let mut base = normalise(&name, entry, owners, readers, display, raw);
         base.read_only = read_only;
+        base.writable = writable && !read_only;
+        // A shared row is another agent's declaration; only its owner can
+        // plan the edit, so the reader's copy is not writable either.
         if let Some(finding) = secret_finding(&base, display, raw) {
             out.findings.push(finding);
         }
@@ -342,6 +399,7 @@ fn publish(
             let mut row = base.clone();
             row.agent = agent.to_string();
             row.shared = true;
+            row.writable = false;
             row
         }));
         if attributed.is_empty() {
@@ -448,6 +506,16 @@ fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
     )
 }
 
+/// A dotted key whose first segment exists but is not a mapping cannot be
+/// followed: the servers are hidden behind a shape this reader does not accept,
+/// which is unknown rather than absent.
+fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
+    match key.split_once('.') {
+        Some((head, _)) => value.get(head).is_some(),
+        None => false,
+    }
+}
+
 /// Look a key up flat first, then as a dotted path, so sources that nest their
 /// servers (`"mcp": {"servers": …}`) read the same as flat ones.
 fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
@@ -461,30 +529,235 @@ fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
     Some(current)
 }
 
-fn read_json(raw: &str, key: &str) -> Result<Vec<(String, Entry)>, String> {
-    let value = jsonc::parse_jsonc(raw)?;
-    let Some(map) = json_key(&value, key).and_then(|v| v.as_object()) else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    for (name, entry) in map {
-        out.push((name.clone(), entry_from_json(entry)));
-    }
-    Ok(out)
+/// One declared file's read: the rows it yields and the parts whose shape this
+/// reader does not accept. An absent key is a legitimate empty file; a key that
+/// is present but shaped differently is not, and must not look like one.
+#[derive(Default)]
+struct Read {
+    rows: Vec<(String, Entry)>,
+    unrecognised: Vec<String>,
 }
 
-fn read_toml(raw: &str, key: &str) -> Result<Vec<(String, Entry)>, String> {
+impl Read {
+    fn absent() -> Self {
+        Self::default()
+    }
+
+    fn wrong(what: String) -> Self {
+        Self {
+            rows: Vec::new(),
+            unrecognised: vec![what],
+        }
+    }
+}
+
+/// `env`, `environment` and Goose's `envs` all hold the same map. A key that is
+/// present with another shape (`envs: [A=1]`) means the variables are unknown,
+/// not absent. Only the first spelling the entry uses is checked.
+fn note_env_shape(read: &mut Read, name: &str, value: &serde_json::Value, keys: &[&str]) {
+    let Some(obj) = value.as_object() else {
+        return;
+    };
+    for key in keys {
+        if let Some(found) = obj.get(*key) {
+            if !found.is_object() {
+                read.unrecognised
+                    .push(format!("`{name}`: `{key}` is present but not a mapping"));
+            }
+            return;
+        }
+    }
+}
+
+/// A key that is there but empty in a vendor's own way — `mcpServers:` in YAML,
+/// `"mcpServers": null`, Vibe's `mcp_servers = []` — means no servers. The same
+/// key holding data in another shape is unknown.
+fn empty_shape(value: &serde_json::Value) -> bool {
+    value.is_null()
+        || value.as_array().is_some_and(|a| a.is_empty())
+        || value.as_object().is_some_and(|o| o.is_empty())
+}
+
+fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::TableLike) {
+    if let Some(env) = table.get("env") {
+        if env.as_table_like().is_none() {
+            read.unrecognised
+                .push(format!("`{name}`: `env` is present but not a table"));
+        }
+    }
+}
+
+fn read_json(raw: &str, key: &str) -> Result<Read, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    let Some(found) = json_key(&value, key) else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a mapping of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, entry) in map {
+        if !entry.is_object() {
+            read.unrecognised
+                .push(format!("`{name}` is not a mapping of server settings"));
+            continue;
+        }
+        read.rows.push((name.clone(), entry_from_json(entry)));
+        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+/// YAML is parsed into `serde_json::Value` so every reader shares one entry
+/// normaliser. Goose keeps built-in and platform extensions in the same
+/// `extensions` map as MCP servers; those types are not MCP and carry neither a
+/// command nor an endpoint, so they are skipped rather than shown as empty
+/// servers.
+fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
+    let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
+    let Some(found) = json_key(&value, key) else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a mapping of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, entry) in map {
+        let kind = entry.get("type").and_then(|v| v.as_str());
+        if matches!(
+            kind,
+            Some("builtin" | "platform" | "frontend" | "inline_python")
+        ) {
+            continue;
+        }
+        if !entry.is_object() {
+            read.unrecognised
+                .push(format!("`{name}` is not a mapping of server settings"));
+            continue;
+        }
+        read.rows.push((name.clone(), entry_from_json(entry)));
+        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+/// Some vendors declare servers as a sequence whose entries name themselves
+/// (Continue's `config.yaml`); the name is the entry's `name` field.
+fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
+    let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
+    let Some(found) = json_key(&value, key) else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(items) = found.as_array() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a list of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for item in items {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+            read.unrecognised
+                .push(format!("an entry in `{key}` has no `name`"));
+            continue;
+        };
+        read.rows.push((name.to_string(), entry_from_json(item)));
+        note_env_shape(&mut read, name, item, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
     let doc: toml_edit::DocumentMut = raw
         .parse()
         .map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let Some(table) = doc.get(key).and_then(|i| i.as_table_like()) else {
-        return Ok(Vec::new());
+    let Some(item) = doc.get(key) else {
+        return Ok(Read::absent());
     };
-    let mut out = Vec::new();
-    for (name, item) in table.iter() {
-        out.push((name.to_string(), entry_from_toml(item)));
+
+    // Mistral Vibe writes `[[mcp_servers]]`: one table per server, each naming
+    // itself with `name`. Codex-style `[mcp_servers.<name>]` tables stay a map.
+    if let Some(tables) = item.as_array_of_tables() {
+        let mut read = Read::default();
+        for table in tables.iter() {
+            let Some(name) = table.get("name").and_then(|i| i.as_str()) else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` has no `name`"));
+                continue;
+            };
+            note_toml_env_shape(&mut read, name, table);
+            read.rows
+                .push((name.to_string(), entry_from_toml_table(table)));
+        }
+        return Ok(read);
     }
-    Ok(out)
+
+    // Vibe's empty state is `mcp_servers = []`. An inline array can also carry
+    // whole entries, which are the same server written on one line.
+    if let Some(array) = item.as_array() {
+        let mut read = Read::default();
+        for value in array.iter() {
+            let Some(table) = value.as_inline_table() else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` is not a table"));
+                continue;
+            };
+            let Some(name) = table.get("name").and_then(|v| v.as_str()) else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` has no `name`"));
+                continue;
+            };
+            note_toml_env_shape(&mut read, name, table);
+            read.rows
+                .push((name.to_string(), entry_from_toml_table(table)));
+        }
+        return Ok(read);
+    }
+
+    let Some(table) = item.as_table_like() else {
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a table of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, item) in table.iter() {
+        let Some(entry) = item.as_table_like() else {
+            read.unrecognised
+                .push(format!("`{name}` is not a table of server settings"));
+            continue;
+        };
+        note_toml_env_shape(&mut read, name, entry);
+        read.rows
+            .push((name.to_string(), entry_from_toml_table(entry)));
+    }
+    Ok(read)
 }
 
 #[derive(Default)]
@@ -510,12 +783,14 @@ impl Entry {
 fn entry_from_json(value: &serde_json::Value) -> Entry {
     let mut e = Entry::new();
     if let Some(obj) = value.as_object() {
-        // Gemini CLI spells the endpoint `httpUrl`; others use `url`.
-        e.url = ["url", "httpUrl", "serverUrl"]
+        // Gemini CLI spells the endpoint `httpUrl`; Goose uses `uri`. Goose
+        // also spells the command `cmd` and the environment `envs`, the only
+        // vendor that does.
+        e.url = ["url", "httpUrl", "serverUrl", "uri"]
             .iter()
             .find_map(|key| obj.get(*key).and_then(|v| v.as_str()))
             .map(str::to_string);
-        e.command = match obj.get("command") {
+        e.command = match obj.get("command").or_else(|| obj.get("cmd")) {
             Some(serde_json::Value::String(s)) => Some(s.clone()),
             Some(serde_json::Value::Array(items)) => {
                 let mut it = items.iter();
@@ -525,16 +800,17 @@ fn entry_from_json(value: &serde_json::Value) -> Entry {
             }
             _ => None,
         };
+        // A command array may carry leading arguments; `args` adds to them, it
+        // does not replace them, or the reported launch command is not the one
+        // the vendor runs.
         if let Some(args) = obj.get("args").and_then(|v| v.as_array()) {
-            e.args = args
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+            e.args
+                .extend(args.iter().filter_map(|v| v.as_str().map(str::to_string)));
         }
         // `env` is the common spelling; OpenCode and the configs derived from it
         // (Kilo, MiMoCode) call the same map `environment`. Reading only `env`
         // showed those servers without the variables that hold their credentials.
-        if let Some(env) = ["env", "environment"]
+        if let Some(env) = ["env", "environment", "envs"]
             .iter()
             .find_map(|key| obj.get(*key).and_then(|v| v.as_object()))
         {
@@ -557,7 +833,8 @@ fn entry_from_json(value: &serde_json::Value) -> Entry {
         if let Some(kind) = obj.get("type").and_then(|v| v.as_str()) {
             e.transport = match kind {
                 "sse" => Some(Transport::Sse),
-                "remote" | "http" | "streamable-http" => Some(Transport::Http),
+                // Goose spells the streaming HTTP type with an underscore.
+                "remote" | "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
                 "local" | "stdio" => Some(Transport::Stdio),
                 _ => None,
             };
@@ -576,38 +853,69 @@ fn json_scalar(v: &serde_json::Value) -> String {
     }
 }
 
-fn entry_from_toml(item: &toml_edit::Item) -> Entry {
+fn entry_from_toml_table(t: &dyn toml_edit::TableLike) -> Entry {
     let mut e = Entry::new();
-    if let Some(t) = item.as_table_like() {
-        e.url = t.get("url").and_then(|i| i.as_str()).map(str::to_string);
-        e.command = t
-            .get("command")
-            .and_then(|i| i.as_str())
-            .map(str::to_string);
-        if let Some(arr) = t.get("args").and_then(|i| i.as_array()) {
-            e.args = arr
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+    e.url = t.get("url").and_then(|i| i.as_str()).map(str::to_string);
+    // Vibe also accepts a one-element array here, like the JSON sources.
+    e.command = match t.get("command") {
+        Some(item) => match item.as_str() {
+            Some(command) => Some(command.to_string()),
+            None => item.as_array().and_then(|arr| {
+                let mut it = arr.iter();
+                let command = it.next().and_then(|v| v.as_str()).map(str::to_string);
+                e.args = it.filter_map(|v| v.as_str().map(str::to_string)).collect();
+                command
+            }),
+        },
+        None => None,
+    };
+    // As in the JSON reader: an `args` key adds to a command array's tail.
+    if let Some(arr) = t.get("args").and_then(|i| i.as_array()) {
+        e.args
+            .extend(arr.iter().filter_map(|v| v.as_str().map(str::to_string)));
+    }
+    if let Some(env) = t.get("env").and_then(|i| i.as_table_like()) {
+        for (k, v) in env.iter() {
+            e.env
+                .insert(k.to_string(), v.as_str().unwrap_or_default().to_string());
         }
-        if let Some(env) = t.get("env").and_then(|i| i.as_table_like()) {
-            for (k, v) in env.iter() {
-                e.env
-                    .insert(k.to_string(), v.as_str().unwrap_or_default().to_string());
-            }
-        }
-        if let Some(headers) = t.get("http_headers").and_then(|i| i.as_table_like()) {
+    }
+    // Codex spells them `http_headers`; Vibe accepts `headers` at the top level
+    // as legacy static auth, or nested under `[mcp_servers.auth]`.
+    for headers in [
+        t.get("http_headers"),
+        t.get("headers"),
+        t.get("auth")
+            .and_then(|i| i.as_table_like())
+            .and_then(|auth| auth.get("headers")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(headers) = headers.as_table_like() {
             for (k, v) in headers.iter() {
                 e.headers
                     .insert(k.to_string(), v.as_str().unwrap_or_default().to_string());
             }
         }
-        if let Some(b) = t.get("enabled").and_then(|i| i.as_bool()) {
-            e.enabled = b;
-        }
-        if t.get("url").is_some() {
-            e.transport = Some(Transport::Http);
-        }
+    }
+    if let Some(b) = t.get("enabled").and_then(|i| i.as_bool()) {
+        e.enabled = b;
+    }
+    // Vibe switches a server off with `disabled`; the default is on.
+    if t.get("disabled").and_then(|i| i.as_bool()).unwrap_or(false) {
+        e.enabled = false;
+    }
+    if let Some(kind) = t.get("transport").and_then(|i| i.as_str()) {
+        e.transport = match kind {
+            "sse" => Some(Transport::Sse),
+            "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
+            "stdio" | "local" => Some(Transport::Stdio),
+            _ => None,
+        };
+    }
+    if e.transport.is_none() && e.url.is_some() {
+        e.transport = Some(Transport::Http);
     }
     e
 }
@@ -669,6 +977,8 @@ fn normalise(
         headers,
         enabled: entry.enabled,
         read_only: false,
+        // Stamped by `publish`, which knows the source format.
+        writable: false,
         // An unknown line is reported as unknown rather than as a wrong one.
         source: Provenance::new(
             display.to_string(),
@@ -685,7 +995,7 @@ mod tests {
     #[test]
     fn toml_servers_are_read() {
         let raw = "[mcp_servers.context7]\nurl = \"https://mcp.context7.com/mcp\"\n\n[mcp_servers.context7.http_headers]\nAuthorization = \"Bearer ctx7sk-secret-value-123\"\n";
-        let servers = read_toml(raw, "mcp_servers").unwrap();
+        let servers = read_toml(raw, "mcp_servers").unwrap().rows;
         assert_eq!(servers.len(), 1);
         assert_eq!(
             servers[0].1.url.as_deref(),
@@ -693,10 +1003,68 @@ mod tests {
         );
     }
 
+    /// Mistral Vibe writes one `[[mcp_servers]]` table per server, names it
+    /// with `name`, switches it with `disabled`, and nests static auth in an
+    /// `[mcp_servers.auth]` table.
+    #[test]
+    fn vibe_array_of_tables_is_read() {
+        let raw = r#"
+[[mcp_servers]]
+name = "fetch_server"
+transport = "stdio"
+command = "uvx"
+args = ["mcp-server-fetch"]
+env = { "DEBUG" = "1" }
+
+[[mcp_servers]]
+name = "my_http_server"
+transport = "http"
+url = "localhost:8000"
+
+[mcp_servers.auth]
+type = "static"
+headers = { "Authorization" = "Bearer plain-secret-value" }
+api_key_env = "MY_API_KEY_ENV_VAR"
+
+[[mcp_servers]]
+name = "off_server"
+transport = "stdio"
+command = ["docker", "mcp"]
+args = ["gateway", "run"]
+disabled = true
+"#;
+        let servers = read_toml(raw, "mcp_servers").unwrap().rows;
+        assert_eq!(servers.len(), 3);
+
+        assert_eq!(servers[0].0, "fetch_server");
+        assert_eq!(servers[0].1.command.as_deref(), Some("uvx"));
+        assert_eq!(servers[0].1.args, vec!["mcp-server-fetch"]);
+        assert_eq!(servers[0].1.env.get("DEBUG").map(String::as_str), Some("1"));
+        assert_eq!(servers[0].1.transport, Some(Transport::Stdio));
+
+        assert_eq!(servers[1].0, "my_http_server");
+        assert_eq!(servers[1].1.transport, Some(Transport::Http));
+        assert_eq!(
+            servers[1]
+                .1
+                .headers
+                .get("Authorization")
+                .map(String::as_str),
+            Some("Bearer plain-secret-value")
+        );
+
+        assert_eq!(servers[2].0, "off_server");
+        // A command array's tail is kept and `args` follows it: Vibe runs
+        // `docker mcp gateway run`, so that is what the row must report.
+        assert_eq!(servers[2].1.command.as_deref(), Some("docker"));
+        assert_eq!(servers[2].1.args, vec!["mcp", "gateway", "run"]);
+        assert!(!servers[2].1.enabled);
+    }
+
     #[test]
     fn gemini_http_url_reads_as_http() {
         let raw = r#"{"mcpServers":{"context7":{"httpUrl":"https://mcp.context7.com/mcp"}}}"#;
-        let servers = read_json(raw, "mcpServers").unwrap();
+        let servers = read_json(raw, "mcpServers").unwrap().rows;
         assert_eq!(
             servers[0].1.url.as_deref(),
             Some("https://mcp.context7.com/mcp")
@@ -738,7 +1106,7 @@ mod tests {
     #[test]
     fn opencode_style_environment_is_read() {
         let raw = r#"{"mcp":{"demo":{"type":"local","command":["npx","-y","pkg"],"environment":{"API_KEY":"plain-secret-value"}}}}"#;
-        let servers = read_json(raw, "mcp").unwrap();
+        let servers = read_json(raw, "mcp").unwrap().rows;
         let entry = &servers[0].1;
         assert_eq!(entry.command.as_deref(), Some("npx"));
         assert_eq!(entry.transport, Some(Transport::Stdio));
@@ -748,10 +1116,225 @@ mod tests {
         );
     }
 
+    /// Goose's YAML keeps built-in and platform extensions beside MCP servers;
+    /// only the MCP types are servers, and its fields are `cmd`/`envs`/`uri`.
+    #[test]
+    fn goose_yaml_servers_are_read_and_non_mcp_extensions_skipped() {
+        let raw = "extensions:\n  developer:\n    type: builtin\n    name: developer\n    enabled: true\n  filesystem:\n    type: stdio\n    name: filesystem\n    enabled: false\n    cmd: npx\n    args: [\"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp\"]\n    envs:\n      GITHUB_TOKEN: plain-secret-value\n  remote-tools:\n    type: streamable_http\n    name: remote-tools\n    uri: https://example.com/mcp\n    headers:\n      Authorization: Bearer abc\n";
+        let servers = read_yaml(raw, "extensions").unwrap().rows;
+        assert_eq!(servers.len(), 2, "built-in extensions are not MCP servers");
+
+        let filesystem = &servers
+            .iter()
+            .find(|(name, _)| name == "filesystem")
+            .expect("the stdio extension")
+            .1;
+        assert_eq!(filesystem.command.as_deref(), Some("npx"));
+        assert_eq!(filesystem.args.len(), 3);
+        assert_eq!(
+            filesystem.env.get("GITHUB_TOKEN").map(String::as_str),
+            Some("plain-secret-value")
+        );
+        assert!(!filesystem.enabled);
+
+        let remote = &servers
+            .iter()
+            .find(|(name, _)| name == "remote-tools")
+            .expect("the remote extension")
+            .1;
+        assert_eq!(remote.url.as_deref(), Some("https://example.com/mcp"));
+        assert_eq!(remote.transport, Some(Transport::Http));
+        assert_eq!(
+            remote.headers.get("Authorization").map(String::as_str),
+            Some("Bearer abc")
+        );
+    }
+
+    /// Continue's `config.yaml` is a sequence, and each entry names itself.
+    #[test]
+    fn continue_yaml_sequence_is_read_by_name() {
+        let raw = "name: my-config\nversion: 0.0.1\nmcpServers:\n  - name: context7\n    type: stdio\n    command: npx\n    args: [\"-y\", \"@upstash/context7-mcp\"]\n    env:\n      API_KEY: plain-secret-value\n  - name: remote\n    type: streamable-http\n    url: https://example.com/mcp\n";
+        let servers = read_yaml_list(raw, "mcpServers").unwrap().rows;
+        assert_eq!(servers.len(), 2);
+        assert_eq!(servers[0].0, "context7");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+        assert_eq!(
+            servers[0].1.env.get("API_KEY").map(String::as_str),
+            Some("plain-secret-value")
+        );
+        assert_eq!(servers[1].0, "remote");
+        assert_eq!(servers[1].1.transport, Some(Transport::Http));
+    }
+
+    /// Hermes uses the common field names inside a YAML mapping.
+    #[test]
+    fn hermes_yaml_servers_are_read() {
+        let raw = "mcp_servers:\n  time:\n    command: uvx\n    args: [mcp-server-time]\n    env:\n      TZ: UTC\n";
+        let servers = read_yaml(raw, "mcp_servers").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].1.command.as_deref(), Some("uvx"));
+        assert_eq!(servers[0].1.env.get("TZ").map(String::as_str), Some("UTC"));
+    }
+
+    /// The row's writability is the declared format's, and a database row is
+    /// never writable even if a future format is.
+    #[test]
+    fn publish_stamps_writability_from_the_source() {
+        let parsed = read_yaml(
+            "extensions:\n  fs:\n    type: stdio\n    cmd: npx\n",
+            "extensions",
+        )
+        .expect("valid YAML")
+        .rows;
+        let mut out = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut out,
+            parsed,
+            &["goose"],
+            &[],
+            "~/.config/goose/config.yaml",
+            "",
+            Some(McpFormat::Yaml),
+        );
+        assert!(!out.servers[0].writable, "a YAML row is not editable here");
+
+        let mut database = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut database,
+            vec![("x".into(), Entry::new())],
+            &["zed"],
+            &[],
+            "~/Zed/db",
+            "",
+            None,
+        );
+        assert!(database.servers[0].read_only);
+        assert!(!database.servers[0].writable);
+    }
+
+    /// A key that exists in a shape the reader does not accept is unknown, not
+    /// empty: Continue's `mcpServers` written as a mapping instead of a list.
+    #[test]
+    fn continue_map_is_unknown_rather_than_empty() {
+        let read =
+            read_yaml_list("mcpServers:\n  fetch:\n    command: npx\n", "mcpServers").unwrap();
+        assert!(read.rows.is_empty());
+        assert_eq!(read.unrecognised.len(), 1);
+        assert!(
+            read.unrecognised[0].contains("`mcpServers`"),
+            "{:?}",
+            read.unrecognised
+        );
+    }
+
+    /// Goose accepts `envs`; a file that writes it as a list has unknown
+    /// variables, so the row stays and the silence does not.
+    #[test]
+    fn goose_env_list_is_reported_unknown() {
+        let raw = "extensions:\n  fs:\n    type: stdio\n    cmd: npx\n    envs:\n      - A=1\n";
+        let read = read_yaml(raw, "extensions").unwrap();
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(read.rows[0].1.command.as_deref(), Some("npx"));
+        assert!(read.rows[0].1.env.is_empty());
+        assert!(
+            read.unrecognised[0].contains("`envs`"),
+            "{:?}",
+            read.unrecognised
+        );
+    }
+
+    /// ZCode stores `mcp.servers`: a file that writes `mcp` as a scalar hides
+    /// the servers behind a shape the reader cannot follow.
+    #[test]
+    fn nested_key_with_a_scalar_parent_is_unknown() {
+        let read = read_json(r#"{"mcp": "on"}"#, "mcp.servers").unwrap();
+        assert!(read.rows.is_empty());
+        assert!(
+            read.unrecognised[0].contains("`mcp.servers`"),
+            "{:?}",
+            read.unrecognised
+        );
+    }
+
+    /// A key that is there but empty in the vendor's own way means no servers:
+    /// Vibe writes `mcp_servers = []` when nothing is configured.
+    #[test]
+    fn an_empty_key_is_an_empty_file() {
+        let toml = read_toml("mcp_servers = []\n", "mcp_servers").unwrap();
+        assert!(toml.rows.is_empty() && toml.unrecognised.is_empty());
+
+        let yaml = read_yaml("mcpServers:\n", "mcpServers").unwrap();
+        assert!(yaml.rows.is_empty() && yaml.unrecognised.is_empty());
+
+        let list = read_yaml_list("mcpServers:\n", "mcpServers").unwrap();
+        assert!(list.rows.is_empty() && list.unrecognised.is_empty());
+
+        let json = read_json(r#"{"mcpServers": null}"#, "mcpServers").unwrap();
+        assert!(json.rows.is_empty() && json.unrecognised.is_empty());
+    }
+
+    /// `mcp_servers = "oops"` is a key of the wrong type, not an empty file.
+    #[test]
+    fn toml_key_of_wrong_shape_is_unknown() {
+        let read = read_toml("mcp_servers = \"oops\"\n", "mcp_servers").unwrap();
+        assert!(read.rows.is_empty());
+        assert!(
+            read.unrecognised[0].contains("not a table of servers"),
+            "{:?}",
+            read.unrecognised
+        );
+    }
+
+    /// Nothing read means the source is unknown; some rows read means the probe
+    /// stays `found` and names the part it could not read.
+    #[test]
+    fn an_unrecognised_shape_is_unknown_not_empty() {
+        use crate::model::Severity;
+        let notes = vec!["`mcpServers` is present but not a list of servers".to_string()];
+        let (probe, detail, finding) =
+            unrecognised_shape("~/.continue/config.yaml", "Continue", &notes, false);
+        assert_eq!(probe, ProbeResult::Unreadable);
+        assert_eq!(detail, notes[0]);
+        assert_eq!(finding.kind, FindingKind::ConfigUnrecognised);
+        assert_eq!(finding.severity, Severity::Blocker);
+        assert!(finding.detail.contains("unknown, not zero"));
+
+        let (probe, _, finding) =
+            unrecognised_shape("~/.config/goose/config.yaml", "Goose", &notes, true);
+        assert_eq!(probe, ProbeResult::Found);
+        assert!(finding.detail.contains("rest were read"));
+    }
+
+    #[test]
+    fn yaml_that_does_not_parse_is_an_error() {
+        assert!(read_yaml("extensions: [", "extensions").is_err());
+    }
+
+    /// A command array is not always one element: providers accept a command
+    /// with leading arguments, and `args` follows them. Replacing the tail
+    /// reported a launch command the vendor never runs.
+    #[test]
+    fn command_array_tail_is_kept_when_args_are_present() {
+        let raw =
+            r#"{"mcpServers":{"demo":{"command":["docker","mcp"],"args":["gateway","run"]}}}"#;
+        let servers = read_json(raw, "mcpServers").unwrap().rows;
+        let entry = &servers[0].1;
+        assert_eq!(entry.command.as_deref(), Some("docker"));
+        assert_eq!(entry.args, vec!["mcp", "gateway", "run"]);
+    }
+
     #[test]
     fn json_array_command_is_split() {
         let raw = r#"{"mcp":{"demo":{"command":["npx","-y","pkg"],"enabled":false}}}"#;
-        let servers = read_json(raw, "mcp").unwrap();
+        let servers = read_json(raw, "mcp").unwrap().rows;
         let entry = &servers[0].1;
         assert_eq!(entry.command.as_deref(), Some("npx"));
         assert_eq!(entry.args, vec!["-y", "pkg"]);

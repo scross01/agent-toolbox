@@ -39,6 +39,22 @@ pub enum McpFormat {
     Json,
     Jsonc,
     Toml,
+    /// A YAML mapping of server name to entry.
+    Yaml,
+    /// A YAML sequence of entries that name themselves; Continue writes this.
+    YamlList,
+}
+
+impl McpFormat {
+    /// Whether `edit` can plan a toggle for a file in this format. The YAML
+    /// readers are read-only: rewriting YAML without a comment- and order-
+    /// preserving editor would break the write contract.
+    pub fn writable(self) -> bool {
+        match self {
+            McpFormat::Json | McpFormat::Jsonc | McpFormat::Toml => true,
+            McpFormat::Yaml | McpFormat::YamlList => false,
+        }
+    }
 }
 
 pub struct McpSource {
@@ -738,12 +754,13 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
         "mimocode",
         &[macos("Library/Application Support/Xiaomi MiMo AI")],
     ),
-    // Jan's settings and data sit in its app-support directory; ~/.jan is only
+    // Jan's settings and data sit in its platform data folder; ~/.jan is only
     // a legacy skills directory. Windows keeps the same layout under %APPDATA%.
     (
         "jan",
         &[
             macos("Library/Application Support/Jan"),
+            linux(".local/share/Jan"),
             windows("AppData/Roaming/Jan"),
         ],
     ),
@@ -809,6 +826,17 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // adjacent `skills/` convention only.
     McpSource {
         path: common("~/.agents/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &[],
+        label: "Shared .agents",
+    },
+    // A different file from the one above: Warp's provider table gives the
+    // dot-prefixed `.agents/.mcp.json` as the "Other agents" cross-tool
+    // convention (the same shape as Warp's own `.warp/.mcp.json`), and no single
+    // product owns it, so its rows are reported as shared.
+    McpSource {
+        path: common("~/.agents/.mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &[],
@@ -962,6 +990,8 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["crush"],
         label: "Crush",
     },
+    // Vibe writes `[[mcp_servers]]`, one self-naming table per server; the
+    // TOML reader switches to array-of-tables for that shape.
     McpSource {
         path: common("~/.vibe/config.toml"),
         format: McpFormat::Toml,
@@ -1022,7 +1052,7 @@ pub const MCP_SOURCES: &[McpSource] = &[
         label: "Windsurf",
     },
     McpSource {
-        path: unix("~/.zed/settings.json"),
+        path: unix("~/.config/zed/settings.json"),
         format: McpFormat::Jsonc,
         key: "context_servers",
         owners: &["zed"],
@@ -1093,6 +1123,104 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["vscode"],
         label: "VS Code",
     },
+    // Command Code keeps its servers in its own directory, with an inline form
+    // in settings.json that this file wins over.
+    McpSource {
+        path: common("~/.commandcode/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["commandcode"],
+        label: "Command Code",
+    },
+    // Junie CLI and the JetBrains plugin share one user file.
+    McpSource {
+        path: common("~/.junie/mcp/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["junie"],
+        label: "Junie",
+    },
+    // CodeBuddy reads the first of these that exists; the plain name is the
+    // deprecated spelling still found on older installs.
+    McpSource {
+        path: common("~/.codebuddy/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["codebuddy"],
+        label: "CodeBuddy",
+    },
+    McpSource {
+        path: common("~/.codebuddy/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["codebuddy"],
+        label: "CodeBuddy (deprecated layout)",
+    },
+    // Jan writes servers into its platform data folder, keys `mcpServers`.
+    McpSource {
+        path: macos("~/Library/Application Support/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    McpSource {
+        path: linux("~/.local/share/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    // Warp keeps MCP servers and skills in ~/.warp on every platform, unlike
+    // its settings, which are platform data directories.
+    McpSource {
+        path: common("~/.warp/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["warp"],
+        label: "Warp",
+    },
+    // Goose keeps built-in and platform extensions in the same `extensions`
+    // map as MCP servers; the reader skips the types that are not MCP. Its
+    // stdio entries spell the command `cmd`, the environment `envs` and a
+    // remote endpoint `uri`. Windows nests the file one level deeper.
+    McpSource {
+        path: unix("~/.config/goose/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "extensions",
+        owners: &["goose"],
+        label: "Goose",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Block/goose/config/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "extensions",
+        owners: &["goose"],
+        label: "Goose",
+    },
+    McpSource {
+        path: unix("~/.hermes/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "mcp_servers",
+        owners: &["hermes"],
+        label: "Hermes Agent",
+    },
+    // Continue writes a sequence, not a mapping; the legacy config.json stays
+    // declared for installs that still carry one.
+    McpSource {
+        path: common("~/.continue/config.yaml"),
+        format: McpFormat::YamlList,
+        key: "mcpServers",
+        owners: &["continue"],
+        label: "Continue",
+    },
 ];
 
 /// Servers stored in an application database rather than a config file.
@@ -1151,6 +1279,10 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["commandcode"],
         label: "Command Code",
     },
+    // Codex still scans this deprecated user location (`$CODEX_HOME/skills`,
+    // `~/.codex/skills` by default) for backward compatibility, and its bundled
+    // skill-installer installs here even though the docs now point at
+    // `~/.agents/skills`. Legacy, not phantom: a skill here does load.
     SkillSource {
         path: common("~/.codex/skills"),
         owners: &["codex"],
@@ -1395,6 +1527,36 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["cherry"],
         label: "Cherry Studio",
     },
+    // The global library of the channel that is installed; stable is the one
+    // most machines run, and Next keeps its own directory.
+    SkillSource {
+        path: common("~/.codeium/windsurf/skills"),
+        owners: &["windsurf"],
+        label: "Windsurf",
+    },
+    // Junie's user scope, shared by the CLI and the JetBrains plugin.
+    SkillSource {
+        path: common("~/.junie/skills"),
+        owners: &["junie"],
+        label: "Junie",
+    },
+    SkillSource {
+        path: common("~/.codebuddy/skills"),
+        owners: &["codebuddy"],
+        label: "CodeBuddy",
+    },
+    // Jan's data folder carries its own /skills/ on every platform; ~/.jan is
+    // the agent's user scope.
+    SkillSource {
+        path: macos("~/Library/Application Support/Jan/data/skills"),
+        owners: &["jan"],
+        label: "Jan",
+    },
+    SkillSource {
+        path: linux("~/.local/share/Jan/data/skills"),
+        owners: &["jan"],
+        label: "Jan",
+    },
 ];
 
 /// Agents that load a file they do not own. The file belongs to one vendor (or
@@ -1404,6 +1566,46 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
 /// A table rather than a match so both sides can be checked: every path against
 /// the declared sources, every reader against the registry. A path that matches
 /// nothing attaches no readers, and nothing reports it.
+/// How a toggle file spells the skills it switches off.
+#[derive(Clone, Copy)]
+pub enum SkillToggleFormat {
+    /// A YAML list of skill names, e.g. Augure's `skills.disabled`.
+    YamlNames,
+    /// Codex's `[[skills.config]]`: one table per skill, with `path` pointing at
+    /// its `SKILL.md` and `enabled = false` switching it off. Keyed by path, so
+    /// a renamed skill directory keeps its setting.
+    TomlSkillConfig,
+}
+
+/// A file that records, beside the skill directories, which skills an agent has
+/// switched off in its own settings. The copy stays on disk; only that agent
+/// skips it.
+pub struct SkillToggleSource {
+    pub path: ScanPath,
+    pub agent: &'static str,
+    /// Dotted key in the file that holds the entries.
+    pub key: &'static str,
+    pub format: SkillToggleFormat,
+    pub label: &'static str,
+}
+
+pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
+    SkillToggleSource {
+        path: unix("~/.augure-desktop/config.yaml"),
+        agent: "augure-desktop",
+        key: "skills.disabled",
+        format: SkillToggleFormat::YamlNames,
+        label: "Augure Desktop",
+    },
+    SkillToggleSource {
+        path: common("~/.codex/config.toml"),
+        agent: "codex",
+        key: "skills.config",
+        format: SkillToggleFormat::TomlSkillConfig,
+        label: "Codex",
+    },
+];
+
 const SHARED_READERS: &[(&str, &[&str])] = &[
     // The Agent Skills convention: read by most tools without any setting.
     (
@@ -1442,6 +1644,13 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "freebuff-cli",
             "qoder",
             "zot",
+            // Copilot CLI and Warp recommend the hub, Cherry Studio scans it as
+            // a system source, and Junie and Hanzo document it as a shared root.
+            "copilot",
+            "warp",
+            "cherry",
+            "junie",
+            "hanzo",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -1455,22 +1664,38 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "unsloth",
             "freebuff-cli",
             "zot",
+            "cursor",
+            "augment",
+            "warp",
+            "cherry",
+            "kimi",
         ],
     ),
     ("~/.agent/skills", &["factory", "omp"]),
-    ("~/.config/agents/skills", &["amp", "crush", "kimi"]),
+    (
+        "~/.config/agents/skills",
+        &["amp", "crush", "kimi", "goose", "cherry"],
+    ),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
     // reader here: since 19.3.0 it imports only project-level Claude, Codex and
     // OpenCode MCP config, never another tool's home-directory file.
-    ("~/.codex/config.toml", &["chatgpt"]),
+    // Warp reads Codex's file too, once "Auto-spawn servers from third-party
+    // agents" is on.
+    ("~/.codex/config.toml", &["chatgpt", "warp"]),
+    // MiMoCode's Claude Code MCP compatibility is on by default: it survives
+    // MIMOCODE_MIMO_ONLY, and only MIMOCODE_DISABLE_CLAUDE_CODE or
+    // MIMOCODE_DISABLE_CLAUDE_CODE_MCP turns it off. It merges home
+    // `~/.claude.json`'s `mcpServers` into its own `mcp` map, so those servers
+    // load there too.
+    ("~/.claude.json", &["mimocode", "warp"]),
+    // Warp also reads the cross-agent `mcp.json` convention from this file.
+    ("~/.agents/.mcp.json", &["warp"]),
     (
         "~/.agents/mcp.json",
         &[
-            "codex",
-            "cursor",
-            "gemini",
-            "antigravity",
+            // Only these two read it; the rest of the `.agents` readers take
+            // the adjacent skills/ convention and nothing else.
             "freebuff-cli",
             "zcode",
         ],
@@ -1511,6 +1736,24 @@ pub const USAGE_ALIASES: &[(&str, &str)] = &[
     ("freebuff-desktop", "freebuff"),
 ];
 
+/// Agents View parses more than one registry row under a single provider: the
+/// Codebuff archive holds Codebuff and Freebuff CLI sessions, and Copilot's VS
+/// Code transcripts belong to the VS Code install. This is coverage, not
+/// attribution: the sessions still land on the row their own name maps to.
+pub const USAGE_PROVIDER_ROWS: &[(&str, &[&str])] = &[
+    ("codebuff", &["freebuff-cli"]),
+    ("vscode-copilot", &["vscode"]),
+];
+
+/// Registry ids the Agents View provider `name` also covers.
+pub fn usage_provider_rows(name: &str) -> &'static [&'static str] {
+    USAGE_PROVIDER_ROWS
+        .iter()
+        .find(|(provider, _)| *provider == name)
+        .map(|(_, ids)| *ids)
+        .unwrap_or(&[])
+}
+
 /// Resolve an Agents View agent name to the id of the registry row that should
 /// carry its usage. An alias wins over a registry id of the same name, so a
 /// shadowing alias must be declared on purpose; `USAGE_ALIASES` has exactly one.
@@ -1544,7 +1787,10 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{agent, declared_roots_on, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES};
+    use super::{
+        agent, declared_roots_on, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES,
+        USAGE_PROVIDER_ROWS,
+    };
     use crate::paths;
     use crate::platform::Os;
 
@@ -1795,6 +2041,111 @@ mod tests {
         assert!(super::shared_readers("~/.agents/skills").contains(&"mimocode"));
     }
 
+    /// Claude Code's MCP servers are merged into MiMoCode's own `mcp` map on
+    /// every ordinary run — the compatibility is on by default and stays on in
+    /// mimo-only mode — so the shared home file has a reader besides Claude.
+    #[test]
+    fn mimocode_reads_claude_code_mcp_by_default() {
+        assert!(super::shared_readers("~/.claude.json").contains(&"mimocode"));
+    }
+
+    /// The shared hubs are read by agents whose vendor does not own them, so a
+    /// reader dropped from a list silently hides that agent's skills.
+    #[test]
+    fn shared_hubs_keep_their_documented_readers() {
+        for reader in ["copilot", "warp", "cherry", "junie", "hanzo"] {
+            assert!(
+                super::shared_readers("~/.agents/skills").contains(&reader),
+                "{reader} reads the .agents skills hub"
+            );
+        }
+        for reader in ["cursor", "augment", "warp", "cherry", "kimi"] {
+            assert!(
+                super::shared_readers("~/.claude/skills").contains(&reader),
+                "{reader} reads Claude Code's skills directory"
+            );
+        }
+        assert!(super::shared_readers("~/.config/agents/skills").contains(&"goose"));
+        // Only the two products that write the shared MCP file read it back;
+        // the rest of the `.agents` readers take the skills convention alone.
+        assert_eq!(
+            super::shared_readers("~/.agents/mcp.json"),
+            ["freebuff-cli", "zcode"]
+        );
+    }
+
+    /// A toggle file is only useful for the agent that owns the skills it
+    /// switches off: a stray id would mark copies that app never reads.
+    #[test]
+    fn skill_toggle_sources_name_their_owning_agent() {
+        for source in super::SKILL_TOGGLE_SOURCES {
+            assert!(
+                agent(source.agent).is_some(),
+                "{} names {}",
+                source.label,
+                source.agent
+            );
+            assert!(
+                SKILL_SOURCES
+                    .iter()
+                    .any(|s| s.owners.contains(&source.agent)),
+                "{} toggles skills it does not own",
+                source.label
+            );
+        }
+    }
+
+    /// The capability the UI offers must come from the declared format: a YAML
+    /// row is readable but its toggle would be refused.
+    #[test]
+    fn only_the_formats_the_editor_writes_are_writable() {
+        for source in super::MCP_SOURCES {
+            let yaml = matches!(
+                source.format,
+                super::McpFormat::Yaml | super::McpFormat::YamlList
+            );
+            assert_eq!(
+                !source.format.writable(),
+                yaml,
+                "{} ({})",
+                source.label,
+                source.path.raw
+            );
+        }
+    }
+
+    /// Warp's provider table lists every third-party home file it reads, and the
+    /// cross-agent `.agents/.mcp.json` is one of them.
+    #[test]
+    fn warp_reads_third_party_mcp_files() {
+        for path in [
+            "~/.agents/.mcp.json",
+            "~/.claude.json",
+            "~/.codex/config.toml",
+        ] {
+            assert!(
+                super::shared_readers(path).contains(&"warp"),
+                "warp reads {path}"
+            );
+        }
+    }
+
+    /// Zed resolves its configuration directory through XDG on macOS as well as
+    /// Linux, so a home-level `~/.zed/settings.json` was the wrong file there.
+    #[test]
+    fn zed_settings_are_xdg_on_macos_and_linux() {
+        let zed: Vec<&str> = super::MCP_SOURCES
+            .iter()
+            .filter(|source| source.label == "Zed")
+            .map(|source| source.path.raw)
+            .collect();
+        assert!(
+            zed.contains(&"~/.config/zed/settings.json"),
+            "Zed's user settings are XDG on macOS and Linux: {zed:?}"
+        );
+        assert!(!zed.contains(&"~/.zed/settings.json"));
+    }
+
     #[test]
     fn augure_is_two_agents_with_their_own_surfaces() {
         let cli = agent("augure-cli").expect("the CLI is a registry agent");
@@ -1833,6 +2184,18 @@ mod tests {
             .map(|(from, _)| *from)
             .collect();
         assert_eq!(shadowing, vec!["freebuff"]);
+    }
+
+    #[test]
+    fn provider_coverage_points_at_real_agents() {
+        for (provider, ids) in USAGE_PROVIDER_ROWS {
+            for id in *ids {
+                assert!(
+                    agent(id).is_some(),
+                    "provider {provider} covers unknown id {id}"
+                );
+            }
+        }
     }
 
     #[test]

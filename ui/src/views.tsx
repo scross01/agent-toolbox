@@ -223,7 +223,22 @@ function AgentTable({
                 {agent.skills}
                 {agent.skills_shared > 0 ? <span className="micro"> +{agent.skills_shared}</span> : null}
               </td>
-              <td className="num">{agent.sessions ?? "—"}</td>
+              <td className="num">
+                {agent.sessions !== undefined ? (
+                  agent.sessions
+                ) : agent.monitored === false ? (
+                  <span
+                    className="monitored-x"
+                    role="img"
+                    title="Agents View does not monitor this agent"
+                    aria-label="Not monitored by Agents View"
+                  >
+                    ×
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </td>
               {compact ? null : <td className="mono">{agent.binary ?? "—"}</td>}
               {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
             </tr>
@@ -520,7 +535,13 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
                           title={
                             server
                               ? `${agent.name} · ${server.source.file}${
-                                  server.read_only ? " · manage inside the app" : ""
+                                  server.read_only
+                                    ? " · manage inside the app"
+                                    : server.writable
+                                      ? ""
+                                      : server.shared
+                                        ? " · owned by another agent"
+                                        : " · read-only format"
                                 }${
                                   divergent.has(name)
                                     ? ` · differs in ${divergent.get(name)!.join(", ")}`
@@ -534,7 +555,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
                             onSelect({ kind: "server", name, agent: agent.id });
                           }}
                           onDoubleClick={() => {
-                            if (server && !server.read_only) onToggleServer(server, !server.enabled);
+                            if (server?.writable) onToggleServer(server, !server.enabled);
                           }}
                         >
                           <span className="hole" />

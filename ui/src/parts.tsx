@@ -649,6 +649,9 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
         const reach = reachFor(skill.copies ?? [], id);
         if (!reach) return null;
         const { copy, kind } = reach;
+        // The setting lives in the app's own file, so the mark for that agent
+        // greys out; the row keeps its state and the copy is still counted.
+        const off = (skill.disabled_in ?? []).includes(id);
         const note = copy.broken
           ? " · broken link"
           : !copy.valid
@@ -656,11 +659,15 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
             : copy.mismatch
               ? " · name ≠ dir"
               : "";
+        const name = agent?.name ?? id;
         return (
           <span
-            className={`init ${kind}`}
+            className={`init ${kind}${off ? " off" : ""}`}
             key={id}
-            title={`${agent?.name ?? id} · ${REACH_WORD[kind]} · ${copy.dir}${note}`}
+            title={`${name} · ${REACH_WORD[kind]} · ${copy.dir}${note}${
+              off ? " · switched off in the app" : ""
+            }`}
+            aria-label={off ? `${name}: switched off in the app` : undefined}
           >
             <AgentMark id={id} size={11} />
           </span>
@@ -1053,6 +1060,12 @@ export function Inspector({
                   {serverOwner} keeps this server in its own database. Enable or disable it inside the
                   app — there is no config file for Agent Toolbox to edit.
                 </span>
+              ) : !server.writable ? (
+                <span className="value plain" style={{ color: "var(--ink-muted)" }}>
+                  {server.shared
+                    ? `${serverOwner} declares this server; Agent Toolbox edits it in that agent's own file.`
+                    : `${server.source.file} is a format Agent Toolbox reads but cannot write yet. Change it in the file.`}
+                </span>
               ) : (
                 <button className="btn" onClick={() => onToggleServer(server, !server.enabled)}>
                   {server.enabled ? "Disable…" : "Enable…"}
@@ -1186,6 +1199,7 @@ export function Inspector({
                       ? ` · read by ${readers.length} agent${readers.length === 1 ? "" : "s"}`
                       : ""}
                     {!copy.valid ? " · invalid" : ""}
+                    {copy.disabled ? " · switched off in the app" : ""}
                   </span>
                   {copy.problem && !copy.valid ? (
                     <Lamp tone="broken" glyph="✕">
