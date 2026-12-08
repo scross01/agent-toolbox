@@ -1,0 +1,17 @@
+[package]
+name = "atb-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "atb — inventory and manage local AI agent harnesses"
+
+[[bin]]
+name = "atb"
+path = "src/main.rs"
+
+[dependencies]
+atb-core = { path = "../atb-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+toml_edit = { workspace = true }

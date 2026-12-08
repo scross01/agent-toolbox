@@ -1,0 +1,440 @@
+//! Normalised model for a scan. Everything the UI and CLI render comes from here,
+//! and every row carries provenance back to a file or a probe.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Blocker,
+    Attention,
+    Note,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Blocker => "blocker",
+            Severity::Attention => "attention",
+            Severity::Note => "note",
+        }
+    }
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Severity::Blocker => "✕",
+            Severity::Attention => "⚠",
+            Severity::Note => "○",
+        }
+    }
+    /// Explicit weight, independent of declaration order. `Ord` sorts blocker
+    /// first for display, which is the opposite of "worst", so exit-code
+    /// selection must not rely on it.
+    pub fn rank(self) -> u8 {
+        match self {
+            Severity::Blocker => 3,
+            Severity::Attention => 2,
+            Severity::Note => 1,
+        }
+    }
+
+    /// Exit code contribution. A completed scan returns the highest severity.
+    pub fn exit_code(self) -> i32 {
+        match self {
+            Severity::Blocker => 2,
+            Severity::Attention => 1,
+            Severity::Note => 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    SecretInPlaintext,
+    BrokenSymlink,
+    SkillDrift,
+    SkillDuplicate,
+    InvalidFrontmatter,
+    McpDivergent,
+    ConfigUnparseable,
+    ConfigUnreadable,
+    UnusedAgent,
+    PathAbsent,
+}
+
+impl FindingKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            FindingKind::SecretInPlaintext => "secret",
+            FindingKind::BrokenSymlink => "broken",
+            FindingKind::SkillDrift => "drift",
+            FindingKind::SkillDuplicate => "duplicate",
+            FindingKind::InvalidFrontmatter => "frontmatter",
+            FindingKind::McpDivergent => "divergent",
+            FindingKind::ConfigUnparseable => "parse",
+            FindingKind::ConfigUnreadable => "unreadable",
+            FindingKind::UnusedAgent => "unused",
+            FindingKind::PathAbsent => "absent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentKind {
+    Cli,
+    Desktop,
+    IdeExtension,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallState {
+    Installed,
+    ConfigOnly,
+    NotFound,
+}
+
+/// Where an agent can be installed. One vendor may ship more than one, and each
+/// surface has its own binary or bundle and its own configuration location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface {
+    Cli,
+    Desktop,
+    Ide,
+}
+
+impl Surface {
+    pub fn label(self) -> &'static str {
+        match self {
+            Surface::Cli => "cli",
+            Surface::Desktop => "desktop",
+            Surface::Ide => "ide",
+        }
+    }
+}
+
+/// One installation surface, judged on its own signals. A CLI with no binary but
+/// a config directory is config-only; a desktop app is installed when its bundle
+/// exists, even if its config lives somewhere the CLI never touches.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SurfaceState {
+    pub surface: Surface,
+    pub state: InstallState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    pub roots: Vec<RootInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transport {
+    Stdio,
+    Http,
+    Sse,
+    /// Runs inside the host application's own process, with no command line;
+    /// Cherry Studio's built-in servers are the first case.
+    InProcess,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Provenance {
+    pub file: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+impl Provenance {
+    pub fn new(file: impl Into<String>, line: Option<u32>) -> Self {
+        Self {
+            file: file.into(),
+            line,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RootInfo {
+    pub path: String,
+    pub exists: bool,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    pub kind: AgentKind,
+    /// A product its vendor has retired. Reported only while configuration for
+    /// it still exists, so a row always names something on this machine.
+    #[serde(default)]
+    pub discontinued: bool,
+    pub state: InstallState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Union of every surface's roots, retained for callers that only need paths.
+    pub roots: Vec<RootInfo>,
+    /// Per-surface detection: cli, desktop, ide. Empty never happens once detect runs.
+    pub surfaces: Vec<SurfaceState>,
+    /// Servers and skills declared in the agent's own configuration.
+    pub mcp_servers: usize,
+    pub skills: usize,
+    /// Entries the agent also loads from another vendor's file or a shared hub.
+    pub mcp_shared: usize,
+    pub skills_shared: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McpServer {
+    pub name: String,
+    pub agent: String,
+    /// This row exists because `agent` reads someone else's file, not because
+    /// the server is configured in that agent's own configuration.
+    pub shared: bool,
+    pub transport: Transport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub args: Vec<String>,
+    /// Always serialised, even when empty: clients render these maps and an
+    /// omitted key is not the same shape as an empty one.
+    pub env: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    pub enabled: bool,
+    pub source: Provenance,
+    /// Names of env vars / headers whose value was replaced before serialising.
+    /// Always present: the inspector distinguishes "nothing redacted" from a
+    /// field the server never sent.
+    pub redacted: Vec<String>,
+    /// The declaration belongs to an application database, not a config file.
+    /// The app owns that write, so no edit can be planned for it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub read_only: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+// Cross-agent comparison lives in `mcp::value_deltas`, which names the config
+// values that differ instead of hashing them into an opaque fingerprint.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillState {
+    /// One real copy, reachable by every listed agent.
+    Shared,
+    /// Several distinct copies with identical content.
+    Duplicate,
+    /// Several distinct copies whose content differs.
+    Drift,
+    /// A single unshared copy.
+    Single,
+}
+
+/// Where a skill copy's content lives, decided once in the core from the
+/// registry's declared roots so every front end and the CLI read one answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyPlace {
+    /// The shared `~/.agents/skills` hub.
+    Hub,
+    /// Inside a root the owning agent declares.
+    Config,
+    /// Anywhere else: another app's data or a checkout.
+    Outside,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillCopy {
+    pub dir: String,
+    pub real_path: String,
+    pub hash: String,
+    pub agents: Vec<String>,
+    /// Agents whose own configuration this copy lives under.
+    pub owners: Vec<String>,
+    pub is_symlink: bool,
+    /// Where the copy resolves: the shared hub, the owning agent's own
+    /// configuration, or elsewhere. Absent for a broken link, which resolves
+    /// nowhere. The single answer every front end reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<CopyPlace>,
+    pub valid: bool,
+    /// Why the copy cannot be trusted, or why it differs from its directory
+    /// (see `mismatch`). Set only when there is something to say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// The frontmatter `name` disagrees with the directory name. Clients load
+    /// such a skill with a warning, so it is a mismatch, not an invalid copy.
+    #[serde(default)]
+    pub mismatch: bool,
+    /// A symlink whose target does not exist. The copy carries no content, so
+    /// it exists to show the link itself rather than to be compared.
+    #[serde(default)]
+    pub broken: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Skill {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub state: SkillState,
+    pub copies: Vec<SkillCopy>,
+    /// Every agent that reaches a copy, including readers of a shared source.
+    pub agents: Vec<String>,
+    /// Agents with a copy in their own skills directory. `agents` minus this is
+    /// the set that merely also reads it.
+    pub owners: Vec<String>,
+    pub bytes: u64,
+    pub lines: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Finding {
+    pub severity: Severity,
+    pub kind: FindingKind,
+    /// Registry ids of the agents this finding is about, for the row's marks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<String>,
+    pub title: String,
+    pub detail: String,
+    pub evidence: Provenance,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remediation: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeResult {
+    Found,
+    Absent,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Probe {
+    pub path: String,
+    pub label: String,
+    pub result: ProbeResult,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Counters {
+    pub agents: usize,
+    pub agents_installed: usize,
+    /// Agents with a CLI actually installed, and with a desktop app installed.
+    /// `agents_installed` counts the union, so a vendor shipping both counts once.
+    pub agents_cli: usize,
+    pub agents_desktop: usize,
+    /// Distinct server names, not one row per reading agent.
+    pub mcp_servers: usize,
+    /// Every agent/file row behind those names, own and shared.
+    pub mcp_declarations: usize,
+    pub skills: usize,
+    pub findings: usize,
+    pub blockers: usize,
+    pub attention: usize,
+    pub notes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageCause {
+    NotInstalled,
+    DaemonNotRunning,
+    TokenRejected,
+    ApiVersionNotUnderstood,
+    Timeout,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageState {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<UsageCause>,
+    /// Fleet output tokens as the daemon reports them. Summing per-agent rows
+    /// would understate the total whenever some agents carry no token data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Per-agent usage keyed by our agent id, when it can be mapped.
+    pub by_agent: BTreeMap<String, AgentUsage>,
+    /// Harnesses Agents View names that match no registry row. Reported rather
+    /// than dropped: their usage is inside the fleet total but has no row here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmapped: Vec<UnmappedHarness>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnmappedHarness {
+    pub name: String,
+    pub sessions: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AgentUsage {
+    pub sessions: u64,
+    /// Unknown until the API reports it. Not reported is `None`, never `0`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub schema: u32,
+    pub generated_at: String,
+    pub host: String,
+    pub duration_ms: u128,
+    pub counters: Counters,
+    pub agents: Vec<Agent>,
+    pub mcp: Vec<McpServer>,
+    pub skills: Vec<Skill>,
+    pub findings: Vec<Finding>,
+    pub probes: Vec<Probe>,
+    /// Fetched when usage is shown, never by a scan, so an export without it is
+    /// still a complete inventory of the filesystem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<UsageState>,
+}
+
+impl Snapshot {
+    /// Worst severity across findings; `None` when clean.
+    pub fn worst(&self) -> Option<Severity> {
+        self.findings
+            .iter()
+            .map(|f| f.severity)
+            .max_by_key(|s| s.rank())
+    }
+    pub fn exit_code(&self) -> i32 {
+        self.worst().map(|s| s.exit_code()).unwrap_or(0)
+    }
+}

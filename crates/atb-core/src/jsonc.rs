@@ -1,0 +1,458 @@
+//! Comment-preserving JSON / JSONC reading and editing.
+//!
+//! Rewriting a user's commented `opencode.json` through a plain parser is data
+//! loss, so reads strip comments for parsing while edits are textual splices into
+//! the original source. Every edit is re-parsed before it is offered.
+
+use crate::model::Provenance;
+
+#[derive(Debug, Clone)]
+pub struct JsoncDoc {
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub enum EditError {
+    NotFound(String),
+    Malformed(String),
+}
+
+impl std::fmt::Display for EditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EditError::NotFound(k) => write!(f, "key not found: {k}"),
+            EditError::Malformed(m) => write!(f, "malformed json: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for EditError {}
+
+/// Replace comments and trailing commas so `serde_json` accepts the document.
+pub fn strip_comments(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                let end = string_end(b, i).unwrap_or(b.len() - 1);
+                out.push_str(&src[i..=end.min(b.len() - 1)]);
+                i = end + 1;
+            }
+            b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < b.len() && b[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(b.len());
+                out.push(' ');
+            }
+            other => {
+                out.push(other as char);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Remove trailing commas before `}` and `]`, which JSONC permits.
+pub fn strip_trailing_commas(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'"' {
+            if let Some(end) = string_end(b, i) {
+                out.push_str(&src[i..=end.min(b.len() - 1)]);
+                i = end + 1;
+                continue;
+            }
+        }
+        if b[i] == b',' {
+            let mut j = i + 1;
+            while j < b.len() && (b[j] as char).is_whitespace() {
+                j += 1;
+            }
+            if j < b.len() && (b[j] == b'}' || b[j] == b']') {
+                i += 1;
+                continue;
+            }
+        }
+        out.push(b[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn string_end(b: &[u8], start: usize) -> Option<usize> {
+    let mut i = start + 1;
+    let mut escaped = false;
+    while i < b.len() {
+        if escaped {
+            escaped = false;
+        } else if b[i] == b'\\' {
+            escaped = true;
+        } else if b[i] == b'"' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_ws_comments(b: &[u8], mut i: usize) -> usize {
+    loop {
+        while i < b.len() && (b[i] as char).is_whitespace() {
+            i += 1;
+        }
+        if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(b.len());
+            continue;
+        }
+        return i;
+    }
+}
+
+/// Span of the value that follows `key` inside the document's root object.
+pub fn value_span(src: &str, key: &str) -> Option<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut i = skip_ws_comments(b, 0);
+    if i >= b.len() || b[i] != b'{' {
+        return None;
+    }
+    i += 1;
+    loop {
+        i = skip_ws_comments(b, i);
+        if i >= b.len() {
+            return None;
+        }
+        if b[i] == b'}' {
+            return None;
+        }
+        if b[i] != b'"' {
+            // Not a plain object member; give up rather than misfire.
+            return None;
+        }
+        let key_end = string_end(b, i)?;
+        let name = &src[i + 1..key_end];
+        i = skip_ws_comments(b, key_end + 1);
+        if i >= b.len() || b[i] != b':' {
+            return None;
+        }
+        i = skip_ws_comments(b, i + 1);
+        let (start, end) = value_bounds(b, i)?;
+        if name == key {
+            return Some((start, end));
+        }
+        i = skip_ws_comments(b, end);
+        if i < b.len() && b[i] == b',' {
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+}
+
+/// Byte bounds of a JSON value starting at `i` (inclusive start, exclusive end).
+fn value_bounds(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if i >= b.len() {
+        return None;
+    }
+    match b[i] {
+        b'{' | b'[' => {
+            let close = if b[i] == b'{' { b'}' } else { b']' };
+            let mut depth = 0usize;
+            let mut j = i;
+            while j < b.len() {
+                match b[j] {
+                    b'"' => {
+                        j = string_end(b, j)?;
+                    }
+                    c if c == b[i] => depth += 1,
+                    c if c == close => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some((i, j + 1));
+                        }
+                    }
+                    _ => {
+                        if j + 1 < b.len() && b[j] == b'/' && b[j + 1] == b'/' {
+                            while j < b.len() && b[j] != b'\n' {
+                                j += 1;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            None
+        }
+        b'"' => {
+            let end = string_end(b, i)?;
+            Some((i, end + 1))
+        }
+        _ => {
+            let mut j = i;
+            while j < b.len() && !matches!(b[j], b',' | b'}' | b']') {
+                j += 1;
+            }
+            Some((i, j))
+        }
+    }
+}
+
+/// Insert or replace `name` inside the object stored under `key`, preserving all
+/// comments and formatting outside the touched member.
+pub fn upsert_member(
+    src: &str,
+    key: &str,
+    name: &str,
+    value_json: &str,
+) -> Result<String, EditError> {
+    let member = format!("{}: {}", serde_json::to_string(name).unwrap(), value_json);
+    match value_span(src, key) {
+        Some((start, end)) => {
+            // Replace an existing member of the same name if present.
+            if let Some((ms, me)) = member_span(src, start, end, name) {
+                let mut out = String::with_capacity(src.len() + member.len());
+                out.push_str(&src[..ms]);
+                out.push_str(&member);
+                out.push_str(&src[me..]);
+                return Ok(out);
+            }
+            let indent = indent_for(src, start + 1);
+            let inner = src[start + 1..end - 1].trim_end();
+            let needs_comma = !inner.trim_end().ends_with('{') && !inner.trim().is_empty();
+            let insertion = if needs_comma {
+                format!(",\n{indent}{member}")
+            } else if inner.trim().is_empty() {
+                format!("\n{indent}{member}\n")
+            } else {
+                format!(",\n{indent}{member}")
+            };
+            let mut out = String::with_capacity(src.len() + insertion.len());
+            out.push_str(&src[..end - 1]);
+            out.push_str(&insertion);
+            out.push_str(&src[end - 1..]);
+            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+            Ok(out)
+        }
+        None => {
+            // No such key: add the whole object.
+            let span =
+                root_span(src).ok_or_else(|| EditError::Malformed("no root object".into()))?;
+            let indent = indent_for(src, span.0 + 1);
+            let block = format!(
+                "{}{}: {{\n{}{}\n{indent}}}",
+                indent,
+                serde_json::to_string(key).unwrap(),
+                indent,
+                member,
+                indent = indent
+            );
+            let inner = src[span.0 + 1..span.1 - 1].trim_end();
+            let insertion = if inner.trim().is_empty() {
+                format!("\n{block}\n")
+            } else {
+                format!(",\n{block}")
+            };
+            let mut out = String::with_capacity(src.len() + insertion.len());
+            out.push_str(&src[..span.1 - 1]);
+            out.push_str(&insertion);
+            out.push_str(&src[span.1 - 1..]);
+            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+            Ok(out)
+        }
+    }
+}
+
+/// Remove `name` from the object stored under `key`.
+pub fn remove_member(src: &str, key: &str, name: &str) -> Result<String, EditError> {
+    let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
+    let (ms, me) = member_span(src, start, end, name)
+        .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
+    // Swallow the separating comma that precedes or follows the removed member.
+    let b = src.as_bytes();
+    let mut del_start = ms;
+    let mut j = ms;
+    while j > start && (b[j - 1] as char).is_whitespace() {
+        j -= 1;
+    }
+    if j > start && b[j - 1] == b',' {
+        del_start = j - 1;
+        while del_start > start && matches!(b[del_start - 1], b' ' | b'\t') {
+            del_start -= 1;
+        }
+    } else {
+        let mut k = me;
+        while k < end && (b[k] as char).is_whitespace() {
+            k += 1;
+        }
+        if k < end && b[k] == b',' {
+            let mut out = String::new();
+            out.push_str(&src[..ms]);
+            out.push_str(&src[k + 1..]);
+            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+            return Ok(out);
+        }
+    }
+    let mut out = String::new();
+    out.push_str(&src[..del_start]);
+    out.push_str(&src[me..]);
+    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+    Ok(out)
+}
+
+fn root_span(src: &str) -> Option<(usize, usize)> {
+    let b = src.as_bytes();
+    let start = skip_ws_comments(b, 0);
+    if start >= b.len() || b[start] != b'{' {
+        return None;
+    }
+    value_bounds(b, start)
+}
+
+/// Span of `name`'s member (key through value) inside the object `[start, end)`.
+fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut i = skip_ws_comments(b, start + 1);
+    while i < end {
+        i = skip_ws_comments(b, i);
+        if i >= end - 1 {
+            return None;
+        }
+        if b[i] != b'"' {
+            return None;
+        }
+        let k_end = string_end(b, i)?;
+        let key_name = &src[i + 1..k_end];
+        let mut j = skip_ws_comments(b, k_end + 1);
+        if j >= end || b[j] != b':' {
+            return None;
+        }
+        j = skip_ws_comments(b, j + 1);
+        let (_, v_end) = value_bounds(b, j)?;
+        if key_name == name {
+            return Some((i, v_end));
+        }
+        i = skip_ws_comments(b, v_end);
+        if i < end && b[i] == b',' {
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
+fn indent_for(src: &str, object_start: usize) -> String {
+    // Infer one level of indentation from the first indented line inside the object.
+    let rest = &src[object_start..];
+    for line in rest.lines().take(6) {
+        let ws: String = line
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        if !ws.is_empty() {
+            return format!("{ws}  ");
+        }
+    }
+    "  ".to_string()
+}
+
+fn reparse(text: &str) -> Result<(), EditError> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .map(|_| ())
+        .map_err(|e| EditError::Malformed(e.to_string()))
+}
+
+pub fn parse_jsonc(src: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(&strip_comments(&strip_trailing_commas(src))).map_err(|e| e.to_string())
+}
+
+/// Approximate the line a byte offset falls on, for provenance.
+pub fn line_of(src: &str, offset: usize) -> Option<u32> {
+    if offset > src.len() {
+        return None;
+    }
+    Some(src[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1)
+}
+
+pub fn provenance(src: &str, file: &str, key: &str) -> Provenance {
+    let offset = src.find(&format!("\"{key}\"")).unwrap_or(0);
+    Provenance::new(file, line_of(src, offset))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DOC: &str = r#"{
+  // hand-maintained, keep this comment
+  "theme": "dark",
+  "mcp": {
+    "context7": { "type": "remote", "url": "https://x" }
+  }
+}"#;
+
+    #[test]
+    fn stripping_keeps_urls() {
+        let parsed = parse_jsonc(DOC).unwrap();
+        assert_eq!(parsed["mcp"]["context7"]["url"], "https://x");
+    }
+
+    #[test]
+    fn insert_preserves_comment_and_is_valid() {
+        let out = upsert_member(
+            DOC,
+            "mcp",
+            "posthog",
+            r#"{"type":"remote","url":"https://y"}"#,
+        )
+        .unwrap();
+        assert!(out.contains("// hand-maintained, keep this comment"));
+        let parsed = parse_jsonc(&out).unwrap();
+        assert_eq!(parsed["mcp"]["posthog"]["url"], "https://y");
+        assert_eq!(parsed["mcp"]["context7"]["url"], "https://x");
+    }
+
+    #[test]
+    fn replace_updates_in_place() {
+        let out = upsert_member(
+            DOC,
+            "mcp",
+            "context7",
+            r#"{"type":"remote","url":"https://z"}"#,
+        )
+        .unwrap();
+        let parsed = parse_jsonc(&out).unwrap();
+        assert_eq!(parsed["mcp"]["context7"]["url"], "https://z");
+        assert!(out.contains("keep this comment"));
+    }
+
+    #[test]
+    fn remove_drops_member() {
+        let out = remove_member(DOC, "mcp", "context7").unwrap();
+        let parsed = parse_jsonc(&out).unwrap();
+        assert!(parsed["mcp"].get("context7").is_none());
+        assert!(out.contains("keep this comment"));
+    }
+}

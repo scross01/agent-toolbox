@@ -1,0 +1,358 @@
+import React, { Component, useCallback, useEffect, useMemo, useState } from "react";
+import { applyPlan, loadSnapshot, loadUsage, mergeUsage, planMcpToggle, type Loaded } from "./api";
+import type { McpServer, Plan, Selection, View } from "./types";
+import {
+  CommandPalette,
+  DiffSheet,
+  Inspector,
+  copyText,
+  relativeTime,
+} from "./parts";
+import { AgentsView, FindingsView, McpView, Overview, SkillsView, UsageView } from "./views";
+
+const NAV: Array<{ view: View; label: string }> = [
+  { view: "overview", label: "Overview" },
+  { view: "agents", label: "Agents" },
+  { view: "mcp", label: "MCP" },
+  { view: "skills", label: "Skills" },
+  { view: "usage", label: "Usage" },
+  { view: "findings", label: "Findings" },
+];
+
+/// A render error in one region must not blank the panel: the shell, the rail
+/// and every other destination stay usable.
+class Boundary extends Component<
+  { label: string; className?: string; children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("Agent Toolbox render error", error);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className={this.props.className ?? "canvas-inner"}>
+          <div className="empty">
+            <span className="title">{this.props.label} could not be rendered</span>
+            <p className="mono" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+              {String(this.state.error)}
+            </p>
+            <button className="btn" onClick={() => this.setState({ error: null })}>
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const SOURCE_NOTE: Record<Loaded["source"], string | null> = {
+  tauri: null,
+  server: null,
+  static: "Loaded a saved snapshot; Rescan needs the local server or the desktop app.",
+  demo: "Sample data: no snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+};
+
+export default function App() {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [view, setView] = useState<View>("overview");
+  const [selection, setSelection] = useState<Selection>(null);
+  const [palette, setPalette] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [density, setDensity] = useState<"compact" | "comfortable">("compact");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [scanning, setScanning] = useState(false);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setScanning(true);
+    try {
+      const next = await loadSnapshot();
+      setLoaded(next);
+      setToast(null);
+      setScanning(false);
+      // The scan is complete without usage. Fetch it separately so an idle or
+      // unresponsive Agents View cannot hold up the inventory.
+      const usage = await loadUsage();
+      if (usage) {
+        setLoaded((current) =>
+          current && current.startedAt === next.startedAt
+            ? { ...current, snapshot: mergeUsage(current.snapshot, usage) }
+            : current,
+        );
+      }
+    } catch (error) {
+      setToast(`Scan failed: ${String(error)}`);
+    } finally {
+      setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--row", density === "compact" ? "28px" : "36px");
+  }, [density]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const meta = event.metaKey || event.ctrlKey;
+      if (meta && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+      }
+      if (meta && event.key.toLowerCase() === "i") {
+        event.preventDefault();
+        setInspectorOpen((open) => !open);
+      }
+      if (event.key === "Escape") {
+        setPalette(false);
+        setPlan(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const startToggle = useCallback(
+    async (server: McpServer, enabled: boolean) => {
+      try {
+        const next = await planMcpToggle(server.agent, server.name, enabled);
+        setPlan(next);
+      } catch (error) {
+        setToast(`Cannot compute a diff: ${String(error)}`);
+      }
+    },
+    [],
+  );
+
+  const commitPlan = useCallback(async () => {
+    if (!plan) return;
+    setApplying(true);
+    try {
+      const op = plan.op;
+      const applied = await applyPlan(plan.id);
+      setPlan(null);
+      setToast(
+        `Applied ${op}. Backup kept${applied.backup ? ` at ${applied.backup}` : ""}; undo with atb undo.`,
+      );
+      await refresh();
+    } catch (error) {
+      setToast(`Apply failed: ${String(error)}`);
+    } finally {
+      setApplying(false);
+    }
+  }, [plan, refresh]);
+
+  const counts = useMemo(() => {
+    if (!loaded) return null;
+    const c = loaded.snapshot.counters;
+    return {
+      agents: c.agents,
+      mcp: c.mcp_servers,
+      skills: c.skills,
+      findings: c.findings,
+      blockers: c.blockers,
+      usage: loaded.snapshot.usage?.available
+        ? loaded.snapshot.agents.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0)
+        : null,
+    };
+  }, [loaded]);
+
+  if (!loaded) {
+    return (
+      <div className="app" style={{ gridTemplateColumns: "var(--rail) minmax(0,1fr) 0" }}>
+        <div className="topstrip" />
+        <aside className="rail" />
+        <main className="canvas">
+          <div className="canvas-inner">
+            <h1 className="page-title">Inventorying this machine…</h1>
+            <p className="dim">Probing registry paths and reading configuration on disk.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const { snapshot } = loaded;
+  const note = SOURCE_NOTE[loaded.source];
+
+  const shared = {
+    snapshot,
+    selection,
+    onSelect: setSelection,
+    onToggleServer: startToggle,
+    onRescan: refresh,
+    onNavigate: setView,
+  };
+
+  return (
+    <div
+      className="app"
+      style={{
+        gridTemplateColumns: inspectorOpen
+          ? "var(--rail) minmax(0,1fr) var(--inspector)"
+          : "var(--rail) minmax(0,1fr) 0",
+      }}
+    >
+      <header className="topstrip">
+        <div className="breadcrumb">
+          <span>Agent Toolbox</span>
+          <span aria-hidden="true">/</span>
+          <b>{NAV.find((item) => item.view === view)?.label}</b>
+          {note ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {loaded.source === "demo" ? "sample data" : "saved snapshot"}</span> : null}
+        </div>
+
+        <button className="searchbox" onClick={() => setPalette(true)} aria-label="Open search">
+          <span>Search agents, servers, skills…</span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <button
+          className="iconbtn"
+          onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}
+          title="Row density"
+        >
+          {density === "compact" ? "Compact" : "Comfortable"}
+        </button>
+        <button
+          className="iconbtn"
+          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          title="Theme"
+        >
+          {theme === "dark" ? "Daylight" : "Night"}
+        </button>
+        <button className="btn primary" onClick={refresh} disabled={scanning}>
+          {scanning ? "Scanning…" : "Rescan"}
+        </button>
+      </header>
+
+      <aside className="rail">
+        <div className="rail-brand">
+          <span className="name">Agent Toolbox</span>
+          <span className="ver">atb 0.1.0 · {snapshot.host}</span>
+        </div>
+        <nav className="rail-nav" aria-label="Destinations">
+          {NAV.map((item) => {
+            const count =
+              counts === null
+                ? null
+                : item.view === "agents"
+                  ? counts.agents
+                  : item.view === "mcp"
+                    ? counts.mcp
+                    : item.view === "skills"
+                      ? counts.skills
+                      : item.view === "usage"
+                        ? counts.usage
+                        : item.view === "findings"
+                          ? counts.findings
+                          : null;
+            const alert = item.view === "findings" && counts !== null && counts.blockers > 0;
+            return (
+              <button
+                key={item.view}
+                className={`rail-item ${view === item.view ? "active" : ""}`}
+                aria-current={view === item.view ? "page" : undefined}
+                onClick={() => setView(item.view)}
+              >
+                {item.label}
+                {count !== null || item.view === "usage" ? (
+                  <span className={`count ${alert ? "alert" : ""}`}>
+                    {count === null ? "—" : count.toLocaleString()}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="rail-foot">
+          <span>
+            Scanned {snapshot.probes.length} locations · {relativeTime(snapshot.generated_at)}
+          </span>
+          <button className="iconbtn" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={refresh}>
+            Rescan
+          </button>
+        </div>
+      </aside>
+
+      <main className="canvas">
+        {scanning ? <div className="scanbar" role="status" aria-label="Scanning" /> : null}
+        {note ? (
+          <div className="canvas-inner" style={{ paddingBottom: 0 }}>
+            <div className="filterbar" style={{ marginTop: 0, borderLeftColor: "var(--lamp-attention)" }}>
+              <b>{loaded.source === "demo" ? "Sample data" : "Saved snapshot"}</b>
+              <span className="dim">· {note}</span>
+            </div>
+          </div>
+        ) : null}
+
+        <Boundary label="This view">
+          {view === "overview" ? <Overview {...shared} /> : null}
+          {view === "agents" ? <AgentsView {...shared} /> : null}
+          {view === "mcp" ? <McpView {...shared} /> : null}
+          {view === "skills" ? <SkillsView {...shared} /> : null}
+          {view === "usage" ? <UsageView {...shared} /> : null}
+          {view === "findings" ? <FindingsView {...shared} /> : null}
+        </Boundary>
+      </main>
+
+      {inspectorOpen ? (
+        <Boundary label="The inspector" className="inspector">
+          <Inspector
+            snapshot={snapshot}
+            selection={selection}
+            onClose={() => {
+              if (selection) setSelection(null);
+              else setInspectorOpen(false);
+            }}
+            onToggleServer={startToggle}
+            onAskApply={setPlan}
+          />
+        </Boundary>
+      ) : null}
+
+      {palette ? (
+        <CommandPalette
+          snapshot={snapshot}
+          onClose={() => setPalette(false)}
+          onNavigate={setView}
+          onSelect={setSelection}
+          onRescan={refresh}
+        />
+      ) : null}
+
+      {plan ? (
+        <DiffSheet plan={plan} busy={applying} onClose={() => setPlan(null)} onApply={commitPlan} />
+      ) : null}
+
+      {toast ? (
+        <div className="toast" role="status">
+          <span>{toast}</span>
+          <button className="iconbtn" onClick={() => setToast(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export { copyText };

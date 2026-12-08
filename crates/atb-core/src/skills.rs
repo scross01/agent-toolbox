@@ -1,0 +1,532 @@
+//! Skills scanning.
+//!
+//! A skill is a directory with a `SKILL.md`. Sharing happens three ways at once —
+//! a shared directory (`.agents/skills`), symlinks into it, and independent
+//! copies — so identity is the pair (name, resolved real path). Same content at
+//! the same real path is *shared*, never duplicated.
+
+use crate::model::{
+    CopyPlace, Finding, FindingKind, Probe, ProbeResult, Provenance, Skill, SkillCopy, SkillState,
+};
+use crate::paths;
+use crate::registry;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct SkillsReadout {
+    pub skills: Vec<Skill>,
+    pub findings: Vec<Finding>,
+    pub probes: Vec<Probe>,
+}
+
+struct Acc {
+    description: Option<String>,
+    copies: Vec<SkillCopy>,
+    bytes: u64,
+    lines: u64,
+}
+
+pub fn read_all() -> SkillsReadout {
+    let mut out = SkillsReadout {
+        skills: Vec::new(),
+        findings: Vec::new(),
+        probes: Vec::new(),
+    };
+    let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
+    // The one shared skills directory every agent is encouraged to link into.
+    let shared_root = {
+        let dir = paths::expand("~/.agents/skills");
+        fs::canonicalize(&dir).unwrap_or(dir)
+    };
+    // Each owning agent's declared roots, canonicalised like a copy's real path
+    // so the two compare directly. The registry is the only source of this list.
+    let mut agent_roots: BTreeMap<&'static str, Vec<PathBuf>> = BTreeMap::new();
+    for source in registry::SKILL_SOURCES {
+        for &owner in source.owners {
+            if agent_roots.contains_key(owner) {
+                continue;
+            }
+            let roots = registry::declared_roots(owner)
+                .into_iter()
+                .map(|raw| {
+                    let path = paths::root(raw);
+                    fs::canonicalize(&path).unwrap_or(path)
+                })
+                .collect();
+            agent_roots.insert(owner, roots);
+        }
+    }
+
+    for source in registry::SKILL_SOURCES {
+        let dir = paths::expand(source.path);
+        let display = paths::display(&dir);
+
+        if !paths::exists(&dir) {
+            out.probes.push(Probe {
+                path: display,
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            continue;
+        }
+
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(err) => {
+                out.probes.push(Probe {
+                    path: display.clone(),
+                    label: source.label.to_string(),
+                    result: ProbeResult::Unreadable,
+                    detail: Some(err.to_string()),
+                });
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::ConfigUnreadable,
+                        format!("{} skills directory cannot be read", source.label),
+                        format!("{display}: {err}"),
+                        Provenance::new(display, None),
+                        None,
+                    )
+                    .about(source.owners.iter().copied()),
+                );
+                continue;
+            }
+        };
+
+        out.probes.push(Probe {
+            path: display.clone(),
+            label: source.label.to_string(),
+            result: ProbeResult::Found,
+            detail: None,
+        });
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let meta = match fs::symlink_metadata(&path) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            let is_symlink = meta.file_type().is_symlink();
+
+            let resolved = if is_symlink {
+                match fs::canonicalize(&path) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        out.findings.push(
+                            Finding::new(
+                                FindingKind::BrokenSymlink,
+                                format!("{} is a broken symlink", paths::display(&path)),
+                                format!(
+                                    "{} does not resolve to an existing directory.",
+                                    paths::display(&path)
+                                ),
+                                Provenance::new(paths::display(&path), None),
+                                Some(format!("rm {}", shell_quote(&path.display().to_string()))),
+                            )
+                            .about(source.owners.iter().copied()),
+                        );
+                        // The link is still evidence. Report it as a copy with no
+                        // content so the row can show the broken link itself.
+                        let dir_name = path
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        let target = fs::read_link(&path)
+                            .map(|t| paths::display(&t))
+                            .unwrap_or_default();
+                        let mut agents: Vec<String> =
+                            source.owners.iter().map(|s| s.to_string()).collect();
+                        for reader in registry::shared_readers(source.path) {
+                            if !agents.iter().any(|a| a == reader) {
+                                agents.push(reader.to_string());
+                            }
+                        }
+                        acc.entry(dir_name)
+                            .or_insert_with(|| Acc {
+                                description: None,
+                                copies: Vec::new(),
+                                bytes: 0,
+                                lines: 0,
+                            })
+                            .copies
+                            .push(SkillCopy {
+                                dir: paths::display(&path),
+                                real_path: target,
+                                hash: String::new(),
+                                agents,
+                                owners: source.owners.iter().map(|s| s.to_string()).collect(),
+                                is_symlink: true,
+                                place: None,
+                                valid: false,
+                                problem: Some("does not resolve".into()),
+                                broken: true,
+                                mismatch: false,
+                            });
+                        continue;
+                    }
+                }
+            } else {
+                // Canonicalise both cases so `shared` compares like with like.
+                fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+            };
+
+            if !resolved.is_dir() {
+                continue;
+            }
+            let manifest = resolved.join("SKILL.md");
+            let Ok(text) = fs::read_to_string(&manifest) else {
+                continue;
+            };
+
+            let dir_name = path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let front = parse_frontmatter(&text, &dir_name);
+            let hash = hex(&Sha256::digest(text.as_bytes()));
+            let bytes = text.len() as u64;
+            let lines = text.lines().count() as u64;
+
+            if !front.valid {
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::InvalidFrontmatter,
+                        format!("skill `{}` has invalid frontmatter", dir_name),
+                        front
+                            .problem
+                            .clone()
+                            .unwrap_or_else(|| "missing name or description".into()),
+                        Provenance::new(paths::display(&manifest), Some(1)),
+                        None,
+                    )
+                    .about(source.owners.iter().copied()),
+                );
+            } else if front.mismatch {
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::InvalidFrontmatter,
+                        format!("skill `{}` name does not match its directory", dir_name),
+                        format!(
+                            "`{}` is declared in `{}`; clients load the skill and warn.",
+                            front.name, dir_name
+                        ),
+                        Provenance::new(paths::display(&manifest), Some(1)),
+                        None,
+                    )
+                    .about(source.owners.iter().copied()),
+                );
+            }
+
+            let mut agents: Vec<String> = source.owners.iter().map(|s| s.to_string()).collect();
+            for reader in registry::shared_readers(source.path) {
+                if !agents.iter().any(|a| a == reader) {
+                    agents.push(reader.to_string());
+                }
+            }
+            let owner_roots: Vec<PathBuf> = source
+                .owners
+                .iter()
+                .filter_map(|owner| agent_roots.get(owner))
+                .flatten()
+                .cloned()
+                .collect();
+            let place = place_of(&resolved, &shared_root, &owner_roots);
+            let copy = SkillCopy {
+                dir: paths::display(&path),
+                place: Some(place),
+                real_path: paths::display(&resolved),
+                hash,
+                agents,
+                owners: source.owners.iter().map(|s| s.to_string()).collect(),
+                is_symlink,
+                valid: front.valid,
+                problem: front.problem,
+                broken: false,
+                mismatch: front.mismatch,
+            };
+
+            let acc_entry = acc.entry(front.name.clone()).or_insert_with(|| Acc {
+                description: front.description.clone(),
+                copies: Vec::new(),
+                bytes,
+                lines,
+            });
+            if acc_entry.description.is_none() {
+                acc_entry.description = front.description;
+            }
+            acc_entry.copies.push(copy);
+            acc_entry.bytes = acc_entry.bytes.max(bytes);
+            acc_entry.lines = acc_entry.lines.max(lines);
+        }
+    }
+
+    for (name, entry) in acc {
+        let mut agents: Vec<String> = entry
+            .copies
+            .iter()
+            .flat_map(|c| c.agents.iter().cloned())
+            .collect();
+        agents.sort();
+        agents.dedup();
+
+        let mut owners: Vec<String> = entry
+            .copies
+            .iter()
+            .flat_map(|c| c.owners.iter().cloned())
+            .collect();
+        owners.sort();
+        owners.dedup();
+
+        // A broken link has no content to compare; it never makes a skill
+        // duplicated or drifted.
+        let mut real_paths: Vec<&str> = entry
+            .copies
+            .iter()
+            .filter(|copy| !copy.broken)
+            .map(|c| c.real_path.as_str())
+            .collect();
+        real_paths.sort();
+        real_paths.dedup();
+
+        let state = if real_paths.is_empty() {
+            // Only broken links: no content, so nothing is shared or compared.
+            SkillState::Single
+        } else if real_paths.len() == 1 {
+            if agents.len() > 1 {
+                SkillState::Shared
+            } else {
+                SkillState::Single
+            }
+        } else {
+            let hashes: BTreeMap<&str, &str> = entry
+                .copies
+                .iter()
+                .filter(|copy| !copy.broken)
+                .map(|c| (c.hash.as_str(), c.real_path.as_str()))
+                .collect();
+            if hashes.len() == 1 {
+                SkillState::Duplicate
+            } else {
+                SkillState::Drift
+            }
+        };
+
+        match state {
+            SkillState::Drift => out.findings.push(
+                Finding::new(
+                    FindingKind::SkillDrift,
+                    format!("skill `{name}` has diverged across agents"),
+                    format!(
+                        "{} distinct copies with different content: {}",
+                        real_paths.len(),
+                        real_paths.join(", ")
+                    ),
+                    Provenance::new(real_paths[0].to_string(), None),
+                    None,
+                )
+                .about(owners.iter().cloned()),
+            ),
+            SkillState::Duplicate => out.findings.push(
+                Finding::new(
+                    FindingKind::SkillDuplicate,
+                    format!("skill `{name}` is duplicated"),
+                    format!(
+                        "{} identical copies that could share one: {}",
+                        real_paths.len(),
+                        real_paths.join(", ")
+                    ),
+                    Provenance::new(real_paths[0].to_string(), None),
+                    None,
+                )
+                .about(owners.iter().cloned()),
+            ),
+            _ => {}
+        }
+
+        out.skills.push(Skill {
+            name,
+            description: entry.description,
+            state,
+            copies: entry.copies,
+            owners,
+            agents,
+            bytes: entry.bytes,
+            lines: entry.lines,
+        });
+    }
+
+    out.skills.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Where a copy's resolved directory sits: in the shared hub, inside one of the
+/// owning agent's declared roots, or anywhere else. The one rule the copy stamp
+/// reads, so the interface cannot derive a different answer from a different
+/// source.
+fn place_of(resolved: &Path, shared_root: &Path, owner_roots: &[PathBuf]) -> CopyPlace {
+    if resolved.starts_with(shared_root) {
+        CopyPlace::Hub
+    } else if owner_roots.iter().any(|root| resolved.starts_with(root)) {
+        CopyPlace::Config
+    } else {
+        CopyPlace::Outside
+    }
+}
+
+/// What a SKILL.md's frontmatter says, and whether it is usable as written.
+struct Frontmatter {
+    name: String,
+    description: Option<String>,
+    /// A description is present, so clients load the skill.
+    valid: bool,
+    /// `name` disagrees with the directory. The spec forbids it, but clients
+    /// load the skill and warn, so it is not an invalid copy.
+    mismatch: bool,
+    problem: Option<String>,
+}
+
+fn parse_frontmatter(text: &str, dir_name: &str) -> Frontmatter {
+    let mut name = dir_name.to_string();
+    let mut description = None;
+    let trimmed = text.strip_prefix('\u{feff}').unwrap_or(text);
+
+    if !trimmed.starts_with("---") {
+        return Frontmatter {
+            name,
+            description,
+            valid: false,
+            mismatch: false,
+            problem: Some("no frontmatter block".into()),
+        };
+    }
+    let rest = &trimmed[3..];
+    let Some(end) = rest.find("\n---") else {
+        return Frontmatter {
+            name,
+            description,
+            valid: false,
+            mismatch: false,
+            problem: Some("unterminated frontmatter".into()),
+        };
+    };
+    let block = &rest[..end];
+
+    for line in block.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"').trim_matches('\'').trim();
+        match key.trim() {
+            "name" if !value.is_empty() => name = value.to_string(),
+            "description" if !value.is_empty() => description = Some(value.to_string()),
+            _ => {}
+        }
+    }
+
+    let mismatch = name != dir_name;
+    let valid = description.is_some();
+    let problem = if !valid {
+        Some("missing description".into())
+    } else if mismatch {
+        Some(format!(
+            "name `{name}` does not match its directory `{dir_name}`"
+        ))
+    } else {
+        None
+    };
+    Frontmatter {
+        name,
+        description,
+        valid,
+        mismatch,
+        problem,
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn shell_quote(s: &str) -> String {
+    if s.chars().all(|c| c.is_alphanumeric() || "/._-".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+pub fn manifest_path(real: &Path) -> std::path::PathBuf {
+    real.join("SKILL.md")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_place_follows_its_owner_roots() {
+        let hub = PathBuf::from("/home/u/.agents/skills");
+        let roots = [PathBuf::from(
+            "/home/u/Library/Application Support/CherryStudio",
+        )];
+        let place = |path: &str| place_of(Path::new(path), &hub, &roots);
+        assert_eq!(place("/home/u/.agents/skills/demo"), CopyPlace::Hub);
+        assert_eq!(
+            place("/home/u/Library/Application Support/CherryStudio/Data/Skills/demo"),
+            CopyPlace::Config
+        );
+        assert_eq!(place("/Users/someone/checkout/demo"), CopyPlace::Outside);
+        // A sibling with a shared prefix is not inside the root.
+        assert_eq!(
+            place("/home/u/Library/Application Support/CherryStudioOther/demo"),
+            CopyPlace::Outside
+        );
+    }
+
+    #[test]
+    fn frontmatter_is_parsed() {
+        let text = "---\nname: demo\ndescription: \"Does a thing\"\n---\n\nbody\n";
+        let front = parse_frontmatter(text, "demo");
+        assert_eq!(front.name, "demo");
+        assert_eq!(front.description.as_deref(), Some("Does a thing"));
+        assert!(front.valid, "{:?}", front.problem);
+        assert!(!front.mismatch);
+        assert!(front.problem.is_none());
+    }
+
+    #[test]
+    fn name_mismatch_loads_with_a_marker() {
+        let text = "---\nname: other\ndescription: x\n---\n";
+        let front = parse_frontmatter(text, "demo");
+        // Clients load a mismatched name with a warning, so the copy stays valid.
+        assert!(front.valid);
+        assert!(front.mismatch);
+        assert!(front.problem.unwrap().contains("does not match"));
+    }
+
+    #[test]
+    fn missing_description_is_invalid() {
+        let front = parse_frontmatter("---\nname: demo\n---\n", "demo");
+        assert!(!front.valid);
+        assert!(!front.mismatch);
+        assert_eq!(front.problem.as_deref(), Some("missing description"));
+    }
+
+    #[test]
+    fn missing_frontmatter_is_invalid() {
+        let front = parse_frontmatter("# just markdown\n", "demo");
+        assert!(!front.valid);
+        assert!(!front.mismatch);
+    }
+}

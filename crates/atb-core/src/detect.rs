@@ -1,0 +1,278 @@
+//! Agent detection.
+//!
+//! Each installation surface is judged on its own signals. A CLI is installed
+//! when its binary is on `$PATH`; a desktop app is installed when its bundle
+//! exists; either is config-only when only a config directory does. The two are
+//! reported separately because a vendor can ship both, and because a desktop
+//! app's configuration frequently lives somewhere the CLI never touches
+//! (Freebuff: `~/.freebuff` for the CLI, `~/Library/Application Support/Freebuff`
+//! for the app; Claude: `~/.claude.json` against the app's own
+//! `claude_desktop_config.json`).
+
+use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
+use crate::paths;
+use crate::registry::{self, AgentDef};
+
+fn roots_of(list: &[&'static str]) -> Vec<RootInfo> {
+    list.iter()
+        .map(|raw| {
+            let path = paths::root(raw);
+            RootInfo {
+                path: paths::display(&path),
+                exists: path.exists(),
+                label: (*raw).to_string(),
+            }
+        })
+        .collect()
+}
+
+/// The one rule every surface shares: a present binary or bundle is installed;
+/// otherwise an existing config root is config-only; otherwise it is absent.
+fn resolve(present: bool, roots: &[RootInfo]) -> InstallState {
+    if present {
+        InstallState::Installed
+    } else if roots.iter().any(|root| root.exists) {
+        InstallState::ConfigOnly
+    } else {
+        InstallState::NotFound
+    }
+}
+
+/// The agent's row state: the best of its surfaces.
+pub fn aggregate(surfaces: &[SurfaceState]) -> InstallState {
+    if surfaces
+        .iter()
+        .any(|surface| surface.state == InstallState::Installed)
+    {
+        InstallState::Installed
+    } else if surfaces
+        .iter()
+        .any(|surface| surface.state == InstallState::ConfigOnly)
+    {
+        InstallState::ConfigOnly
+    } else {
+        InstallState::NotFound
+    }
+}
+
+pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
+    let binary = agent.bins.iter().find_map(|b| paths::which(b));
+    let app = if agent.app.is_empty() {
+        None
+    } else {
+        let bundle = paths::app_bundle(agent.app);
+        bundle.exists().then_some(bundle)
+    };
+    // The desktop surface names its own executable, which is not always the
+    // bundle's name (Unsloth runs `unsloth-studio`).
+    let desktop_binary = app.as_deref().and_then(paths::bundle_executable);
+
+    let cli_roots = roots_of(agent.roots);
+    let declared_desktop_roots = registry::desktop_roots(agent.id);
+    // A vendor that keeps one config for both surfaces declares it on the agent;
+    // `desktop_roots` exists only to point at a location the CLI does not use.
+    let app_roots = if declared_desktop_roots.is_empty() {
+        cli_roots.clone()
+    } else {
+        roots_of(declared_desktop_roots)
+    };
+
+    let mut surfaces: Vec<SurfaceState> = Vec::new();
+
+    // A GUI editor's executable is a launcher, not a second CLI surface, so IDE
+    // extensions never get one.
+    if !agent.bins.is_empty() && agent.kind != AgentKind::IdeExtension {
+        surfaces.push(SurfaceState {
+            surface: Surface::Cli,
+            state: resolve(binary.is_some(), &cli_roots),
+            binary: binary.as_deref().map(paths::display),
+            app: None,
+            roots: cli_roots.clone(),
+        });
+    }
+
+    // The desktop surface is probed at its own config location, which may be
+    // entirely separate from the CLI's.
+    if !agent.app.is_empty() || !declared_desktop_roots.is_empty() {
+        let surface = if agent.kind == AgentKind::IdeExtension {
+            Surface::Ide
+        } else {
+            Surface::Desktop
+        };
+        surfaces.push(SurfaceState {
+            surface,
+            state: resolve(app.is_some(), &app_roots),
+            binary: desktop_binary.as_deref().map(paths::display),
+            app: app.as_deref().map(paths::display),
+            roots: app_roots,
+        });
+    }
+
+    // Neither a binary nor a bundle is named: the agent is visible only through
+    // its configuration (an IDE extension's storage, say).
+    if surfaces.is_empty() {
+        let surface = if agent.kind == AgentKind::IdeExtension {
+            Surface::Ide
+        } else {
+            Surface::Desktop
+        };
+        surfaces.push(SurfaceState {
+            surface,
+            state: resolve(binary.is_some(), &cli_roots),
+            binary: binary.as_deref().map(paths::display),
+            app: None,
+            roots: cli_roots.clone(),
+        });
+    }
+
+    let state = aggregate(&surfaces);
+
+    // Union of every surface's roots, for callers that only need paths.
+    let mut roots = cli_roots;
+    for surface in &surfaces {
+        for root in &surface.roots {
+            if !roots.iter().any(|existing| existing.path == root.path) {
+                roots.push(root.clone());
+            }
+        }
+    }
+
+    let primary_binary = surfaces.iter().find_map(|surface| surface.binary.clone());
+
+    let usage_entry = usage.and_then(|usage| usage.by_agent.get(agent.id));
+
+    Agent {
+        id: agent.id.to_string(),
+        name: agent.name.to_string(),
+        kind: agent.kind,
+        discontinued: registry::discontinued(agent.id),
+        state,
+        binary: primary_binary,
+        version: None,
+        roots,
+        surfaces,
+        mcp_servers: 0,
+        skills: 0,
+        mcp_shared: 0,
+        skills_shared: 0,
+        last_used: usage_entry.and_then(|u| u.last_used.clone()),
+        sessions: usage_entry.map(|u| u.sessions),
+        tokens: usage_entry.and_then(|u| u.tokens),
+        cost_usd: usage_entry.and_then(|u| u.cost_usd),
+    }
+}
+
+/// A discontinued product is listed only while some configuration for it still
+/// exists. Its registry row then names leftover state; without that evidence the
+/// row would be a row about nothing, so it is dropped rather than shown as absent.
+fn listed(agent: &Agent) -> bool {
+    !agent.discontinued || agent.roots.iter().any(|root| root.exists)
+}
+
+pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
+    let mut agents: Vec<Agent> = registry::AGENTS
+        .iter()
+        .map(|a| detect(a, usage))
+        .filter(listed)
+        .collect();
+    // Installed first, then config-only, then absent; by name within a group.
+    let rank = |s: InstallState| match s {
+        InstallState::Installed => 0,
+        InstallState::ConfigOnly => 1,
+        InstallState::NotFound => 2,
+    };
+    agents.sort_by(|a, b| rank(a.state).cmp(&rank(b.state)).then(a.name.cmp(&b.name)));
+    agents
+}
+
+pub fn kind_label(kind: AgentKind) -> &'static str {
+    match kind {
+        AgentKind::Cli => "cli",
+        AgentKind::Desktop => "desktop",
+        AgentKind::IdeExtension => "ide",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root(exists: bool) -> RootInfo {
+        RootInfo {
+            path: "~/.thing".into(),
+            exists,
+            label: ".thing".into(),
+        }
+    }
+
+    fn surface(surface: Surface, state: InstallState) -> SurfaceState {
+        SurfaceState {
+            surface,
+            state,
+            binary: None,
+            app: None,
+            roots: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_present_binary_beats_an_absent_config() {
+        assert_eq!(resolve(true, &[root(false)]), InstallState::Installed);
+        assert_eq!(resolve(true, &[]), InstallState::Installed);
+    }
+
+    #[test]
+    fn config_without_a_binary_is_config_only() {
+        assert_eq!(resolve(false, &[root(true)]), InstallState::ConfigOnly);
+        assert_eq!(resolve(false, &[root(false)]), InstallState::NotFound);
+    }
+
+    fn agent_with(discontinued: bool, root_exists: bool) -> Agent {
+        Agent {
+            id: "x".into(),
+            name: "X".into(),
+            kind: AgentKind::Cli,
+            discontinued,
+            state: InstallState::NotFound,
+            binary: None,
+            version: None,
+            roots: vec![root(root_exists)],
+            surfaces: Vec::new(),
+            mcp_servers: 0,
+            skills: 0,
+            mcp_shared: 0,
+            skills_shared: 0,
+            last_used: None,
+            sessions: None,
+            tokens: None,
+            cost_usd: None,
+        }
+    }
+
+    #[test]
+    fn a_discontinued_agent_is_listed_only_while_its_configuration_exists() {
+        // A current product is listed on every signal, including "not found".
+        assert!(listed(&agent_with(false, false)));
+        // A retired one is evidence: its leftover configuration, never its absence.
+        assert!(listed(&agent_with(true, true)));
+        assert!(!listed(&agent_with(true, false)));
+    }
+
+    #[test]
+    fn aggregate_reports_installed_when_either_surface_is() {
+        let both = [
+            surface(Surface::Cli, InstallState::Installed),
+            surface(Surface::Desktop, InstallState::NotFound),
+        ];
+        assert_eq!(aggregate(&both), InstallState::Installed);
+
+        let config_only = [
+            surface(Surface::Cli, InstallState::ConfigOnly),
+            surface(Surface::Desktop, InstallState::NotFound),
+        ];
+        assert_eq!(aggregate(&config_only), InstallState::ConfigOnly);
+
+        let none = [surface(Surface::Desktop, InstallState::NotFound)];
+        assert_eq!(aggregate(&none), InstallState::NotFound);
+    }
+}

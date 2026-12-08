@@ -1,0 +1,568 @@
+//! Usage from Agents View's documented HTTP API.
+//!
+//! Decision D2: this module never opens `~/.agentsview/sessions.db`. It reads the
+//! daemon's runtime record, probes `/api/ping`, and speaks HTTP. Probing is
+//! passive — nothing here starts a daemon, and the token is used in memory only.
+
+use crate::model::{AgentUsage, UnmappedHarness, UsageCause, UsageState};
+use crate::paths;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_millis(1200);
+
+struct Daemon {
+    addr: String,
+    api_version: Option<String>,
+    require_auth: bool,
+}
+
+/// The endpoint chosen in `~/.config/agent-toolbox/config.toml`, if any.
+pub fn configured_endpoint() -> Option<String> {
+    crate::config::Config::load().agentsview_url
+}
+
+pub fn fetch() -> UsageState {
+    let dir = paths::home().join(".agentsview");
+    let daemon = discover(&dir);
+    let configured = configured_endpoint();
+    let from_config = configured.is_some();
+
+    // The config file wins; the daemon's runtime record is the fallback.
+    let endpoint = configured.clone().or_else(|| {
+        daemon
+            .as_ref()
+            .map(|entry| format!("http://{}", entry.addr))
+    });
+
+    let Some(endpoint) = endpoint else {
+        let cause = if dir.exists() {
+            UsageCause::DaemonNotRunning
+        } else {
+            UsageCause::NotInstalled
+        };
+        return UsageState {
+            available: false,
+            cause: Some(cause),
+            total_tokens: None,
+            endpoint: None,
+            path: Some(paths::display(&dir)),
+            detail: Some(if cause == UsageCause::NotInstalled {
+                "Agents View is not installed. Usage is read from its API, so nothing else is affected.".into()
+            } else {
+                "Agents View is installed but its daemon is not running. Usage comes from its API, not its database.".into()
+            }),
+            by_agent: BTreeMap::new(),
+            unmapped: Vec::new(),
+        };
+    };
+
+    let addr = endpoint
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+
+    // The advertised version describes the daemon record, so the gate only
+    // applies when that record is what supplied the address.
+    if !from_config {
+        if let Some(daemon) = &daemon {
+            if daemon
+                .api_version
+                .as_deref()
+                .and_then(|v| v.parse::<u32>().ok())
+                .is_none()
+            {
+                return unavailable(
+                    UsageCause::ApiVersionNotUnderstood,
+                    &endpoint,
+                    Some(format!(
+                        "Agents View did not advertise a numeric api_version (got {:?}).",
+                        daemon.api_version
+                    )),
+                );
+            }
+        }
+    }
+
+    let mut token = daemon
+        .as_ref()
+        .filter(|entry| entry.require_auth)
+        .and_then(|_| read_token(&dir));
+
+    let mut ping = http_get(&addr, "/api/ping", token.as_deref());
+    // A configured endpoint may want the token the daemon record did not mention.
+    if matches!(&ping, Ok((401, _)) | Ok((403, _))) && token.is_none() {
+        if let Some(discovered) = read_token(&dir) {
+            token = Some(discovered);
+            ping = http_get(&addr, "/api/ping", token.as_deref());
+        }
+    }
+
+    let ping = match ping {
+        Ok((status, body)) => {
+            if status == 401 || status == 403 {
+                return unavailable(
+                    UsageCause::TokenRejected,
+                    &endpoint,
+                    Some("Agents View rejected the token.".into()),
+                );
+            }
+            if status != 200 {
+                return unavailable(
+                    UsageCause::DaemonNotRunning,
+                    &endpoint,
+                    Some(format!("ping returned HTTP {status}")),
+                );
+            }
+            body
+        }
+        Err(err) => {
+            let detail = if from_config {
+                format!(
+                    "{err} (endpoint from {})",
+                    paths::display(&crate::config::path())
+                )
+            } else {
+                err
+            };
+            return unavailable(UsageCause::DaemonNotRunning, &endpoint, Some(detail));
+        }
+    };
+
+    if ping.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return unavailable(
+            UsageCause::DaemonNotRunning,
+            &endpoint,
+            Some("ping did not report ok".into()),
+        );
+    }
+
+    let mut by_agent: BTreeMap<String, AgentUsage> = BTreeMap::new();
+    let mut unmapped: BTreeMap<String, UnmappedHarness> = BTreeMap::new();
+
+    match http_get(&addr, "/api/v1/agents", token.as_deref()) {
+        Ok((200, body)) => absorb_agents(&body, &mut by_agent, &mut unmapped),
+        Ok((401, _)) | Ok((403, _)) => {
+            return unavailable(
+                UsageCause::TokenRejected,
+                &endpoint,
+                Some("Agents View rejected the token.".into()),
+            );
+        }
+        _ => {}
+    }
+
+    // Tokens and cost are the one thing `/api/v1/agents` does not carry. The
+    // usage summary reports them per agent (and a fleet total) over a window, so
+    // ask for the whole archive rather than the default 30 days: the session
+    // counts beside them are not windowed either.
+    let mut total_tokens = None;
+    match http_get(
+        &addr,
+        "/api/v1/usage/summary?from=1970-01-01",
+        token.as_deref(),
+    ) {
+        Ok((200, body)) => {
+            total_tokens = absorb_usage_summary(&body, &mut by_agent, &mut unmapped);
+            absorb_daily(&body, &mut by_agent);
+        }
+        // Daemons older than the usage endpoint still expose the analytics
+        // summary, whose shape has shipped both as a list and as a named map.
+        _ => {
+            if let Ok((200, body)) = http_get(&addr, "/api/v1/analytics/summary", token.as_deref())
+            {
+                absorb_analytics_summary(&body, &mut by_agent, &mut unmapped);
+            }
+        }
+    }
+
+    let mut unmapped: Vec<UnmappedHarness> = unmapped.into_values().collect();
+    unmapped.sort_by(|a, b| {
+        b.sessions
+            .cmp(&a.sessions)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    UsageState {
+        available: true,
+        cause: None,
+        total_tokens,
+        endpoint: Some(endpoint),
+        path: Some(paths::display(&dir)),
+        detail: None,
+        by_agent,
+        unmapped,
+    }
+}
+
+fn unavailable(cause: UsageCause, endpoint: &str, detail: Option<String>) -> UsageState {
+    UsageState {
+        available: false,
+        cause: Some(cause),
+        total_tokens: None,
+        endpoint: Some(endpoint.to_string()),
+        path: Some(paths::display(&paths::home().join(".agentsview"))),
+        detail,
+        by_agent: BTreeMap::new(),
+        unmapped: Vec::new(),
+    }
+}
+
+/// A harness Agents View names that maps to no registry row. Keeping it makes
+/// the gap between the agent rows and the fleet total explainable.
+fn unmapped_entry<'a>(
+    map: &'a mut BTreeMap<String, UnmappedHarness>,
+    name: &str,
+) -> &'a mut UnmappedHarness {
+    map.entry(name.to_string())
+        .or_insert_with(|| UnmappedHarness {
+            name: name.to_string(),
+            sessions: 0,
+            tokens: None,
+        })
+}
+
+/// `/api/v1/agents`: the session count that matches `/api/v1/sessions`.
+fn absorb_agents(
+    body: &Value,
+    by_agent: &mut BTreeMap<String, AgentUsage>,
+    unmapped: &mut BTreeMap<String, UnmappedHarness>,
+) {
+    let Some(list) = body.get("agents").and_then(Value::as_array) else {
+        return;
+    };
+    for item in list {
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let sessions = item
+            .get("session_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        match crate::registry::usage_agent_id(name) {
+            Some(id) => by_agent.entry(id.to_string()).or_default().sessions += sessions,
+            None => unmapped_entry(unmapped, name).sessions += sessions,
+        }
+    }
+}
+
+/// `/api/v1/usage/summary`: per-agent output tokens and microdollar cost, plus
+/// the fleet token total. Only agents already in `by_agent` are filled, so a
+/// harness with no session row never appears as a zero-session row. The summary's
+/// own `sessionCounts` counts usage records, not indexed sessions, and is ignored.
+fn absorb_usage_summary(
+    body: &Value,
+    by_agent: &mut BTreeMap<String, AgentUsage>,
+    unmapped: &mut BTreeMap<String, UnmappedHarness>,
+) -> Option<u64> {
+    let Some(agents) = body.get("agentTotals").and_then(Value::as_array) else {
+        return body
+            .get("totals")
+            .and_then(|totals| totals.get("outputTokens"))
+            .and_then(Value::as_u64);
+    };
+    for item in agents {
+        let Some(name) = item.get("agent").and_then(Value::as_str) else {
+            continue;
+        };
+        let tokens = item.get("outputTokens").and_then(Value::as_u64);
+        let Some(id) = crate::registry::usage_agent_id(name) else {
+            if let Some(tokens) = tokens {
+                unmapped_entry(unmapped, name).tokens = Some(tokens);
+            }
+            continue;
+        };
+        let Some(entry) = by_agent.get_mut(id) else {
+            continue;
+        };
+        if let Some(tokens) = tokens {
+            entry.tokens = Some(tokens);
+        }
+        if let Some(microdollars) = item
+            .get("cost")
+            .and_then(|cost| cost.get("microdollars"))
+            .and_then(Value::as_u64)
+        {
+            entry.cost_usd = Some(microdollars as f64 / 1_000_000.0);
+        }
+    }
+    body.get("totals")
+        .and_then(|totals| totals.get("outputTokens"))
+        .and_then(Value::as_u64)
+}
+
+/// `daily[].agentBreakdowns` is the only per-agent activity the API exposes, so
+/// the newest day an agent appears in becomes its last-used date.
+fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUsage>) {
+    let Some(days) = body.get("daily").and_then(Value::as_array) else {
+        return;
+    };
+    for day in days {
+        let Some(date) = day.get("date").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(items) = day.get("agentBreakdowns").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in items {
+            let Some(name) = item.get("agent").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(entry) =
+                crate::registry::usage_agent_id(name).and_then(|id| by_agent.get_mut(id))
+            else {
+                continue;
+            };
+            if entry.last_used.as_deref().is_none_or(|seen| date > seen) {
+                entry.last_used = Some(date.to_string());
+            }
+        }
+    }
+}
+
+/// The pre-usage-summary shape. It never carried per-agent cost here, but when
+/// it does report tokens they are attached the same way.
+fn absorb_analytics_summary(
+    body: &Value,
+    by_agent: &mut BTreeMap<String, AgentUsage>,
+    unmapped: &mut BTreeMap<String, UnmappedHarness>,
+) {
+    let Some(agents) = body.get("agents") else {
+        return;
+    };
+    let entries: Vec<(&str, &Value)> = match agents.as_array() {
+        Some(list) => list
+            .iter()
+            .filter_map(|item| {
+                item.get("name")
+                    .and_then(Value::as_str)
+                    .map(|name| (name, item))
+            })
+            .collect(),
+        None => agents
+            .as_object()
+            .map(|map| {
+                map.iter()
+                    .map(|(name, item)| (name.as_str(), item))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    for (name, item) in entries {
+        let tokens = item
+            .get("output_tokens")
+            .or_else(|| item.get("total_output_tokens"))
+            .and_then(Value::as_u64);
+        let cost = item
+            .get("cost_usd")
+            .or_else(|| item.get("cost"))
+            .and_then(Value::as_f64);
+        let Some(entry) = crate::registry::usage_agent_id(name).and_then(|id| by_agent.get_mut(id))
+        else {
+            let unknown = unmapped_entry(unmapped, name);
+            unknown.sessions += item
+                .get("sessions")
+                .or_else(|| item.get("session_count"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if let Some(tokens) = tokens {
+                unknown.tokens = Some(tokens);
+            }
+            continue;
+        };
+        if let Some(tokens) = tokens {
+            entry.tokens = Some(tokens);
+        }
+        if let Some(cost) = cost {
+            entry.cost_usd = Some(cost);
+        }
+    }
+}
+
+fn discover(dir: &PathBuf) -> Option<Daemon> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("daemon.") || !name.ends_with(".json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let Some(addr) = value.get("address").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let meta = value.get("metadata");
+        let api_version = meta
+            .and_then(|m| m.get("api_version"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let require_auth = meta
+            .and_then(|m| m.get("require_auth"))
+            .and_then(|v| v.as_str())
+            .map(|s| s == "true")
+            .unwrap_or(false);
+        // Only loopback daemons are used; never reach across the network.
+        if !addr.starts_with("127.0.0.1")
+            && !addr.starts_with("localhost")
+            && !addr.starts_with("[::1]")
+        {
+            continue;
+        }
+        return Some(Daemon {
+            addr: addr.to_string(),
+            api_version,
+            require_auth,
+        });
+    }
+    None
+}
+
+/// Read the token at call time. Never logged, never stored.
+fn read_token(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("config.toml")).ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("auth_token") {
+            let rest = rest.trim_start().strip_prefix('=')?.trim();
+            return Some(rest.trim_matches('"').to_string());
+        }
+    }
+    None
+}
+
+fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value), String> {
+    let mut stream = connect(addr)?;
+    let mut request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
+    );
+    if let Some(token) = token {
+        request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+    }
+    request.push_str("\r\n");
+
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+
+    let text = String::from_utf8_lossy(&raw);
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_ref(), ""));
+    let status: u16 = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+
+    // De-chunk if the server ignored Accept-Encoding and used chunked framing.
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        dechunk(body)
+    } else {
+        body.to_string()
+    };
+
+    let value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    Ok((status, value))
+}
+
+fn connect(addr: &str) -> Result<TcpStream, String> {
+    let socket = addr
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .next()
+        .ok_or_else(|| "no address".to_string())?;
+    let stream = TcpStream::connect_timeout(&socket, TIMEOUT).map_err(|e| e.to_string())?;
+    // The connect timeout covers only the handshake. A listener that accepts and
+    // then says nothing would otherwise wedge the caller forever.
+    stream
+        .set_read_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    Ok(stream)
+}
+
+fn dechunk(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some((size_line, tail)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size_line.trim(), 16).unwrap_or(0);
+        if size == 0 {
+            break;
+        }
+        let take = tail.len().min(size);
+        out.push_str(&tail[..take]);
+        rest = tail[take..].trim_start_matches("\r\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary() -> Value {
+        serde_json::json!({
+            "agentTotals": [
+                { "agent": "codex", "outputTokens": 10, "cost": { "microdollars": 500_000 } },
+                { "agent": "forge", "outputTokens": 7, "cost": { "microdollars": 0 } }
+            ],
+            "totals": { "outputTokens": 17 },
+            "daily": [
+                { "date": "2026-12-01", "agentBreakdowns": [{ "agent": "codex" }] },
+                { "date": "2026-12-05", "agentBreakdowns": [{ "agent": "codex" }] },
+                { "date": "2026-11-20", "agentBreakdowns": [{ "agent": "codex" }] }
+            ]
+        })
+    }
+
+    #[test]
+    fn agents_endpoint_counts_sessions_and_names_unmapped_harnesses() {
+        let body = serde_json::json!({ "agents": [
+            { "name": "codex", "session_count": 3 },
+            { "name": "freebuff", "session_count": 70 },
+            { "name": "forge", "session_count": 4 }
+        ]});
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        absorb_agents(&body, &mut by_agent, &mut unmapped);
+        assert_eq!(by_agent["codex"].sessions, 3);
+        // Agents View's `freebuff` is the CLI, not the desktop app.
+        assert_eq!(by_agent["freebuff-cli"].sessions, 70);
+        assert!(!by_agent.contains_key("freebuff"));
+        assert_eq!(unmapped["forge"].sessions, 4);
+    }
+
+    #[test]
+    fn summary_fills_tokens_cost_and_last_used() {
+        let mut by_agent = BTreeMap::from([(
+            "codex".to_string(),
+            AgentUsage {
+                sessions: 3,
+                ..Default::default()
+            },
+        )]);
+        let mut unmapped = BTreeMap::new();
+        let total = absorb_usage_summary(&summary(), &mut by_agent, &mut unmapped);
+        absorb_daily(&summary(), &mut by_agent);
+        let codex = &by_agent["codex"];
+        assert_eq!(codex.tokens, Some(10));
+        assert_eq!(codex.cost_usd, Some(0.5));
+        assert_eq!(codex.last_used.as_deref(), Some("2026-12-05"));
+        assert_eq!(total, Some(17));
+        assert_eq!(unmapped["forge"].tokens, Some(7));
+    }
+}

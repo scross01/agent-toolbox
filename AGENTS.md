@@ -1,0 +1,88 @@
+# AGENTS.md
+
+Working notes for coding agents in this repository. They summarise where things
+live and what must not break; `PRODUCT.md`, `DESIGN.md` and the invariants skill
+below are the authority when this file and they disagree.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `crates/atb-core` | The engine: registry, detection, config parsing, MCP and skills models, findings, writes. Every fact the product shows is produced here. |
+| `crates/atb-cli` | Package `atb-cli`, binary `atb`. A thin caller of the core; every GUI capability has a flag here. |
+| `src-tauri` | Tauri 2 shell package `atb-desktop`. Its `#[tauri::command]`s are thin callers of the core. |
+| `ui` | React + TypeScript + Vite. Renders core output; it never reads files or parses configs. |
+
+`Cargo.toml` at the root is a workspace of all three Rust crates.
+
+## Read before changing behaviour
+
+- `PRODUCT.md` — the product, and two binding decisions: **D1** (one severity
+  model, assigned in the core) and **D2** (usage from Agents View's HTTP API,
+  never its database).
+- `DESIGN.md` — the vocabulary: five lamps, four port states, three severities,
+  the palette, the layout shell, the copy rules.
+- `.agents/skills/agent-toolbox-invariants/SKILL.md` — the operational form of
+  both, with the traps that have already bitten (APFS case-insensitivity,
+  healthy symlink farms, JSONC comments, `npx skills` ids).
+
+If a change needs a decision to be false, stop and ask. Never edit a decision to
+make code fit.
+
+## Commands
+
+```sh
+cargo build                                   # workspace, debug
+cargo test --workspace                        # 51 core + 3 CLI tests
+cargo clippy --workspace --all-targets
+cargo run -p atb-cli -- skills                # CLI args go after --
+npm --prefix ui run build                     # tsc --noEmit + vite build
+npm run desktop:build -- --bundles app        # Tauri CLI: bundled .app
+```
+
+The Tauri CLI is a dev dependency of the root `package.json` (`npm install`,
+then `npm run desktop:dev` or `desktop:build`). Both desktop paths are in
+`README.md`; a cargo-only release build needs `--features custom-protocol`, or
+the binary points at the dev URL and renders blank.
+
+`cargo fmt --check` and `cargo clippy` both run clean; keep them that way rather
+than reformatting unrelated files.
+
+## Non-negotiables
+
+The invariants skill has the full list and the reasoning. The short version:
+
+- **The core owns the facts.** CLI and Tauri commands stay thin; React gets
+  normalised rows plus provenance and never expands `~` or touches the
+  filesystem.
+- **Every row names its source** — absolute path, plus a line where one exists.
+- **Severity is assigned once, in the core,** as a property of the finding kind.
+  The CLI and UI may read it, never set, escalate or suppress it. Filters are
+  presentation: they must not change the rail badge, counters, or exit codes
+  (`0` clean, `1` attention, `2` blocker, `3` scan incomplete).
+- **Agents View is HTTP only.** `/api/v1/agents` and `/api/v1/analytics/*`, or
+  `agentsview … --json`; never `~/.agentsview/sessions.db`. Probing is passive
+  (`/api/ping`); starting its daemon is an explicit user action.
+- **Secrets are detected, redacted by default, and never persisted** — not in
+  app state, logs, exports, error reports or the undo journal.
+- **Every write is previewed and reversible:** dry-run diff → timestamped backup
+  → atomic write → undo entry. Preserve the file's format (`toml_edit` for TOML,
+  comments and key order for JSONC) and never write through a symlink.
+- **Scope is `$HOME`.** Repository-level configs are out of scope; refuse by
+  naming the path.
+- **Unknown is `—`, never `0`.** Unreadable, encrypted and malformed sources are
+  findings with evidence, not empty results.
+
+## Tests
+
+- Tests are `#[cfg(test)]` modules beside the code they cover; there is no
+  separate `tests/` directory or fixture corpus yet.
+- Keep them hermetic: no test scans `$HOME`, reads the developer's real agent
+  configs, or writes outside a scratch directory. Never install skills globally
+  while working here — it changes the inventory the product reports.
+- New finding kind ⇒ severity, evidence, remediation text and a test. New write
+  path ⇒ dry-run, backup and undo assertions. New UI state ⇒ empty, scanning,
+  unreadable, redacted, failure-with-retry.
+- The demo fixture in `ui/src/` is typed against `Skill`/`Agent`, so
+  `npm --prefix ui run build` fails if it drifts from the core model; keep it
+  compiling rather than casting around it.

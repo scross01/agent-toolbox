@@ -1,0 +1,26 @@
+# Build output
+target/
+ui/dist/
+
+# Dependencies
+node_modules/
+
+# Tauri-generated capability schemas (recreated by tauri-build)
+src-tauri/gen/schemas/
+
+# The project's own agent skills are source. Some machines ignore `.agents/`
+# globally, which would drop them and leave .claude/skills symlinks dangling.
+!.agents/
+
+# Local tool state and per-machine settings
+.freebuff/
+.claude/settings.local.json
+
+# Secrets and local overrides
+.env
+.env.local
+.env.*.local
+
+# OS and editor noise
+.DS_Store
+*.log

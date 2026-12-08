@@ -1,0 +1,490 @@
+# Design System
+
+Agent Toolbox is an **Operate** surface: people complete tasks in it, repeatedly,
+beside a terminal. Ambition shows as precision and restraint, not expression.
+The visual world is a bench instrument panel — a machined surface with engraved
+labels, indicator lamps and a jack field. It is code-led: there are no comps,
+and this document is the contract the build is audited against.
+
+## Direction contract
+
+**THESIS.** The machine's agent setup is a patchbay, and this is its panel. The
+one idea this surface owns: *configuration is wiring, and you can see it.* It
+refuses the category default arrangement — a SaaS dashboard of tinted summary
+cards over a decorative hero, with one pastel hue per "integration". Here there
+are no cards floating on a background: there is a panel, engraved rules, lamps
+that mean one thing each, and a grid of ports where a connection either exists
+or it does not.
+
+**OWN-WORLD.** Graphite-green panel ground with warm bone ink at low glare;
+engraved hairline rules instead of shadows; three lamp colours (teal, amber,
+seal-red) that only ever mean healthy, attention, broken; tabular numerals
+everywhere a value can change; a fine 8px dot grid engraved at 4% into the
+panel; squared 3px edges on controls and ports, 6px on regions. The interactive
+colour is ink itself — there is no accent-blue primary button anywhere.
+
+**STORY.** Glancing at the panel, a developer sees how many agents exist, what
+is wired into them, what is drifting, and what is exposed — then can drill into
+any row and either fix it or copy the vendor command. They leave believing the
+tool read the files rather than guessing, because every row carries its path.
+
+**FIRST VIEWPORT.** Full-window panel. A 40px top strip with the breadcrumb and
+search. A 212px left rail of engraved nav items, each with a tabular count. In
+the canvas: a four-counter state strip divided by vertical rules, one sentence of
+scan provenance beneath it, then the findings list — the exposed bearer token in
+`~/.codex/config.toml` sits first, in seal-red, with its path in mono. Below it,
+the dense agent table begins and continues past the fold. A 336px inspector on
+the right shows the selected row's source file and line. No hero, no large
+illustration, no empty decorative space.
+
+**FORM.** An instrument panel / patchbay. Position 1 of the structures
+considered: it is the only one where the MCP matrix *is* the metaphor rather
+than a table that needs a legend to be understood. Chosen over (2) an accession
+ledger, (3) a wiring schematic, (4) a filesystem tree, (5) a two-pane
+mail-client shell, (6) a terminal emulator with chrome. `seed: none (pinned)` —
+the direction was pinned by this brief and no roll was run.
+
+**FINISH.** Unreviewed and undocumented is unfinished; this build ends with the
+finish review, the verdict, DESIGN.md, and every shipping raster carrying its
+provenance.
+
+## Physical scene
+
+*A developer at a desk at 11pm, terminal on the left half of the screen, this
+window on the right, one cool task lamp and no other light.* That forces a dark
+ground at low luminance — it must not outshine the terminal — with warm ink so
+eight hours of glancing does not feel clinical, and lamps bright enough to read
+at a glance but never glowing. A light theme exists for daylight and for
+screenshots in documentation; it is the same panel under daylight, not a
+different product.
+
+## Colour
+
+Strategy: **Restrained** — tinted neutrals, three signal lamps and one inert
+steel lamp for a declared-but-switched-off server. Colour is
+functional. It is never used to identify an agent or a vendor; identity is carried by name,
+glyph and position, so fifteen vendors cannot turn the panel into a colour wheel.
+Two surfaces tint for provenance rather than status — the skills reach strip and
+the `FILE` / `SYMLINK` copy stamp — and both state how a copy is sourced, never
+who the agent is.
+
+### Tokens (dark — default)
+
+| Token | Value | Role |
+|---|---|---|
+| `--panel` | `#121716` | application ground |
+| `--panel-raised` | `#1A211F` | inspector, console, popovers |
+| `--panel-inset` | `#0D1110` | code blocks, matrix gutters, inputs |
+| `--rule` | `#27302D` | hairline separators at 1px |
+| `--rule-strong` | `#39443F` | table header underline, region edges |
+| `--ink` | `#E7E3D9` | primary text, and the focus ring |
+| `--ink-muted` | `#9CA69F` | secondary text, table headers, labels |
+| `--ink-faint` | `#7C8681` | disabled text, empty-state prose (still AA on `--panel`) |
+| `--lamp-ok` | `#56B79C` | installed, wired, healthy |
+| `--lamp-attention` | `#DFA23C` | drift, config-only, stale, divergent definitions |
+| `--lamp-broken` | `#D5655C` | secret exposed, broken link, parse failure |
+| `--lamp-disabled` | `#7FA9C9` | declared but disabled: present in config, not running |
+| `--selection` | `#1F2A27` | selected table row fill |
+| `--grid-ink` | `rgba(231,227,217,0.04)` | engraved dot grid |
+
+### Tokens (light — daylight)
+
+| Token | Value |
+|---|---|
+| `--panel` | `#EDEEE9` |
+| `--panel-raised` | `#F6F7F2` |
+| `--panel-inset` | `#E2E4DE` |
+| `--rule` | `#C9CDC5` |
+| `--rule-strong` | `#A8AFA5` |
+| `--ink` | `#171C1A` |
+| `--ink-muted` | `#4E5753` |
+| `--ink-faint` | `#6A736E` |
+| `--lamp-ok` | `#1F7D66` |
+| `--lamp-attention` | `#8A5A10` |
+| `--lamp-broken` | `#A3342C` |
+| `--lamp-disabled` | `#33587A` |
+| `--selection` | `#DDE1D9` |
+
+### Colour rules
+
+1. **Lamps carry status, never identity.** A vendor gets one glyph, never a hue.
+2. **Status is always lamp + icon + word.** `● Installed`, `◐ Config only`,
+   `○ Not found`, `⚠ Drift`, `✕ Broken`. Colour is the third signal, not the
+   first, and the interface is readable in greyscale.
+3. **Focus ring is `--ink`**, 2px, 2px offset, plus a 1px `--panel-inset` inner
+   line so it survives on raised and inset surfaces. It is deliberately not a
+   lamp colour, so focus never reads as a status.
+4. **No gradients, no glass, no coloured glows, no tinted shadows.** Elevation
+   exists only for true overlays (command palette, diff sheet) and is a 1px
+   `--rule-strong` edge plus a flat `rgba(0,0,0,0.35)` scrim.
+5. **Primary action is ink.** A filled `--ink` button with `--panel` text. There
+   is no accent-coloured primary button in this product.
+6. Charts and the usage sparkline use `--ink-muted` strokes with `--lamp-ok`
+   only for the current period; no categorical palettes.
+
+## Typography
+
+- **UI: Archivo** (400 / 500 / 600). A slightly narrow, engineered grotesque
+  with excellent figures, a real 500 weight, and none of the display-serif or
+  geometric-startup signals. Set tighter at display sizes.
+- **Data: Commit Mono** (400 / 500). Paths, filenames, commands, JSON/TOML
+  snippets, session ids, versions, hashes. Quiet and legible at 11–12px, and not
+  the default developer mono.
+- **Engraved labels are Archivo, not mono.** Mono labels are the reflex this
+  panel refuses; micro-labels are uppercase Archivo 600 with tracking.
+
+| Role | Face | Size / line | Weight | Tracking |
+|---|---|---|---|---|
+| Counter numeral | Archivo, tabular | 34 / 36 | 600 | −0.02em |
+| Page title | Archivo | 26 / 30 | 550 | −0.01em |
+| Section title | Archivo | 15 / 20 | 600 | −0.005em |
+| Body | Archivo | 13.5 / 21 | 400 | 0 |
+| Table cell | Archivo | 12.5 / 18 | 400 | 0 |
+| Table header | Archivo caps | 10.5 / 14 | 600 | +0.09em |
+| Micro label | Archivo caps | 10 / 14 | 600 | +0.09em |
+| Data / mono | Commit Mono | 12 / 18 | 400 | 0 |
+| Mono in table | Commit Mono | 11.5 / 16 | 400 | 0 |
+
+All numerals are `font-variant-numeric: tabular-nums`, everywhere, including
+counts in the left rail and durations. A column of numbers that shifts width on
+rescan is a defect.
+
+## Space, grid, edges
+
+- Base unit 4px. Rhythm: 4 · 8 · 12 · 16 · 24 · 32 · 48. Region padding 24px,
+  table cell padding 8px × 12px, rail padding 16px.
+- Row heights: **compact 28px (default)**, comfortable 36px. A density toggle
+  lives in the top strip; compact is the default because the audit moment is
+  comparison across many rows.
+- Radii: **3px** controls and ports, **6px** regions, **0** on tables, rules and
+  the matrix. No pills, no 12px+ radii, no rounded avatars.
+- Borders do the work shadows would do elsewhere. Regions are separated by 1px
+  `--rule`; the only filled separations are `--panel-inset` insets.
+- Engraved grid: 8px dot grid at `--grid-ink`, drawn only on the canvas
+  background, never inside tables or the matrix (there it creates moiré).
+- Minimum canvas width 640px for tables; below 1100px the inspector collapses to
+  an overlay sheet rather than shrinking the table.
+
+## Layout shell
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ top strip 40px   breadcrumb · search ⌘K · density · theme · rescan   │
+├──────────┬────────────────────────────────────────┬──────────────────┤
+│ rail     │ canvas                                 │ inspector 336px  │
+│ 212px    │ fluid, min 640                         │ ⌘I toggles       │
+│          │                                        │                  │
+│ nav +    │  state strip                           │  provenance      │
+│ counts   │  findings                              │  native snippet  │
+│ findings │  table / matrix / graphs               │  actions         │
+│ footer:  │                                        │                  │
+│ last scan│                                        │                  │
+└──────────┴────────────────────────────────────────┴──────────────────┘
+```
+
+**Rail.** Nav items are Agents, MCP, Skills, Usage, Findings — each with a
+right-aligned tabular count in `--ink-muted`. Active item is marked by a 2px
+`--ink` left edge and `--ink` text, not a filled block. Footer holds scan
+provenance: `Scanned 14 locations · 3 min ago` plus a `Rescan` action.
+
+Counts are **unfiltered totals** (see *Severity and state*, below): narrowing a
+table or the matrix never moves a rail count, so the badge can always be trusted
+as the size of the problem. Usage is the one count that can be genuinely unknown;
+it renders as `—`, never `0`, whenever Agents View cannot answer (see *Usage
+unavailable*).
+
+**Inspector.** Not a metadata drawer — the evidence plane. For any selected row:
+source file path in mono, line number, the native snippet as it exists on disk,
+the normalised form beside it, and the actions available for that exact target
+(*Reveal in Finder*, *Edit in file*, *Copy vendor command*, *Delegate to CLI*).
+When nothing is selected it shows the scan's own provenance: which registry
+entries were probed and which paths were absent.
+
+**Navigation is flat.** Five destinations, no nesting, no tabs inside pages.
+Detail lives in the inspector, so the table never loses its place.
+
+## Signature element: the jack field
+
+The MCP matrix is the product's memorable object and must be built as a port
+field, not a table with ticks.
+
+- Rows are servers (sticky first column, 240px, mono name). Columns are agents
+  (sticky header, agent glyph + short name, 40px per port).
+- A port is a 12px circle in a 40px cell:
+  - **Wired** — filled `--lamp-ok`, 1px `--rule-strong` ring.
+  - **Disabled** — half-filled `--lamp-disabled`: declared, but not switched on.
+  - **Absent** — 1px `--rule` ring, no fill, and no text (absence is the field's
+    negative space, not a "0").
+  - **Divergent** — filled `--lamp-attention` with an inner notch: the server
+    exists but with a different command, args, URL, env or headers than its
+    siblings. Divergence is decided on normalised config values, never on the
+    file's text or its format.
+- Hovering a port previews that agent's native snippet in a 6px-raised tooltip
+  surface anchored to the port; clicking selects and drives the inspector.
+- Keyboard: arrow keys move port to port, `Enter` opens the inspector, `c` copies
+  the vendor command for the current agent.
+- A legend sits under the matrix as four inline items in micro-label type — it is
+  a key, not a card row.
+
+The same port vocabulary appears at smaller scale in the skills **reach strip**:
+a row of agent marks, tinted by how that agent reaches the skill — `--lamp-ok`
+through the global shared directory, `--lamp-attention` read from another
+agent's directory, `--lamp-disabled` through a local symlink, `--ink` through a
+local copy. An owned entry wins over one the agent merely reads, and a shared
+directory wins over a borrowed vendor directory the agent also reads — the same
+copy the agent panel's "Also reads" rows name, since both read the one rule.
+The inherited tint therefore means a skill reachable *only* through another
+agent's directory. The tooltip names the agent, the kind and the copy, adding
+"invalid copy" where the frontmatter does not parse, and "broken link" where the
+link does not resolve. It replaces a "5 agents" count with an answer.
+
+### Copy stamps
+
+A skill copy carries a stamp naming what sits at its path — `FILE` for a real
+directory, `SYMLINK` for a link — tinted by where the content resolves. The core
+classifies that place from the registry's declared roots, so the CLI, the desktop
+app and the browser read one answer; the interface only picks the word and tint.
+The word carries the kind, the tint carries the place, and the inspector repeats
+the place in words; the colour is never the only signal.
+
+| Stamp | Tint | Resolves to |
+|---|---|---|
+| `FILE` | `--lamp-ok` | the shared `~/.agents` hub |
+| `SYMLINK` | `--lamp-ok` | the shared `~/.agents` hub, through a link |
+| `FILE` | `--ink-muted` (base stamp) | the agent's own configuration directory |
+| `SYMLINK` | `--ink-muted` | inside the agent's own configuration, e.g. its data directory |
+| `SYMLINK` | `--lamp-attention` | outside the agent's configuration — another app's data or a checkout |
+| `SYMLINK` | `--lamp-broken` | nowhere: the link's target does not exist |
+
+- "The agent's own configuration" means any root the registry declares for that
+  agent, not only its skills directory: a link into the harness's own data
+  directory stays grey. A registry that omits that directory misreports the link
+  as outside, so the roots are part of the finding's correctness, not a UI detail;
+  a registry test enforces that every scanned skill source sits under one of its
+  owner's roots.
+- A broken link is still a copy. The scanner reports it with no content, so the
+  row states the link itself in red rather than leaving it to the finding alone;
+  the inspector shows `does not resolve`. Having no content, it takes no part in
+  drift or duplicate comparison, and the broken-symlink finding remains a
+  blocker.
+- A `⚠ Drift` or `◐ Duplicate` stamp can sit on the same row; that stamp keeps an
+  ink word and an amber glyph (see *Severity and state*), so an amber `SYMLINK`
+  is never read as a state.
+
+## Components
+
+A deliberately small vocabulary; nothing is styled ad hoc.
+
+- **Region** — 1px rule, 6px radius, `--panel-raised` when it must lift above
+  the canvas. No shadow.
+- **StateStrip** — counter + label pairs divided by vertical rules; the numeral
+  is the only 34px type in the product.
+- **FindingRow** — severity glyph, one-line title in `--ink` followed by the
+  marks of the agents the finding is about (six at most, the rest counted
+  `+N`; each mark names its agent), evidence path in mono `--ink-muted`, and a
+  single inline action. Ordered blocker → attention →
+  note, and grouped under a micro-label header that carries the word and count
+  (`Blockers · 2`, `Attention · 3`, `Notes · 5`), so the rank is never
+  colour-only and never repeated on every row. In a flat, filtered list the
+  row's `aria-label` opens with the severity word instead.
+- **DataTable** — sticky header with 1px `--rule-strong` underline, 28px rows,
+  zebra-free, selected row `--selection`, sortable columns, resizable where a
+  column can genuinely vary (paths, names). A discontinued product's row appears
+  only while configuration for it still exists: dimmed ink and `DISCONTINUED`
+  after the name, so the word carries the meaning and not the dim alone.
+- **Matrix / JackField** — as specified above.
+- **Lamp** — glyph + word; the only status primitive.
+- **Stamp** — a compact engraved block in two roles: the three install states
+  (`INSTALLED`, `CONFIG ONLY`, `NOT FOUND`) in the agent table and agent detail
+  header, and the `FILE` / `SYMLINK` copy stamp beside a skill path in the agent
+  panel's skill rows and skill inspector. The copy stamp's tints are the palette
+  above; neither appears anywhere else.
+- **MonoBlock** — `--panel-inset`, 1px `--rule`, copy button top-right, line
+  numbers only for file excerpts (never for commands).
+- **RedactionChip** — `⟨redacted⟩` in mono on `--panel-inset`; a `Reveal` control
+  appears only on explicit user action and is never available in a screenshot
+  or export path.
+- **DiffSheet** — full-height overlay, unified diff, additions in `--lamp-ok` at
+  12% background, removals in `--lamp-broken` at 12%, with the target path in the
+  header and `Apply` as an ink-filled button disabled until the diff finishes
+  computing.
+- **StreamConsole** — `--panel-inset`, mono at 11.5px, labelled with the exact
+  command in the header, streaming lines, `Stop` as a secondary ink-outline
+  button. Failure keeps stderr verbatim and does not auto-dismiss.
+- **CommandPalette** — one search over destinations, agents, servers, skills and
+  actions; grouped by kind; keyboard only.
+- **EmptyState** — a rule-bounded block with a title, one sentence of what was
+  looked for and where, and the next action. Never an illustration.
+
+## Severity and state
+
+Three severities rank findings; five lamps name states. The two vocabularies are
+related but not interchangeable, and collapsing them is how a design drifts into
+colour-only status.
+
+| Severity | Colour family it owns | Set by |
+|---|---|---|
+| `blocker` | seal-red, `✕` | core only |
+| `attention` | amber, `⚠` and `◐` | core only |
+| `note` | muted ink, `○` | core only |
+
+- `●` is **not** a severity. It is the healthy state and appears only on rows
+  that carry no finding at all.
+- The glyph is chosen by the finding kind (`⚠` for drift, `◐` for an inactive
+  server); the colour family is chosen by severity. A row therefore cannot be
+  simultaneously amber `⚠ Drift` and a `note`.
+- On a skill row a state stamp (`⚠ Drift`, `◐ Duplicate`) sits beside a
+  provenance stamp, so its word is ink and only the glyph carries amber. An
+  amber `SYMLINK` therefore never reads as a state, and a state never as a
+  link's provenance.
+- Severity is assigned where the finding is created, in the core, and is
+  read-only in the interface. The GUI may filter but can neither escalate nor
+  suppress: matrix-status filters, table search and severity chips change what
+  is listed, and never the rail badge, the StateStrip counters, the Findings
+  total, or any exit code. Hiding a blocker leaves the badge reading what it
+  read before.
+- A filter is always visible as such — an active-filter bar naming the filter
+  and its result count sits above the content it narrowed, and is the only place
+  a narrowed number may appear.
+- Usage and Agents View counts are exempt from filtering entirely; they belong to
+  another product's truth.
+
+## State language
+
+| State | Presentation |
+|---|---|
+| First run | Panel with the rail present and the canvas showing what will be scanned; `Rescan` is the single ink button. |
+| Scanning | A 2px indeterminate `--ink` line at the top of the canvas plus counters filling in place. Never a full-panel spinner, never skeleton shimmer on a table that already has old data — keep the old data and mark it `Scanning…` in the footer. |
+| No agents found | Treated as a real finding, not an empty state: list the registry paths that were probed and offer *Add a harness*. |
+| Unreadable / malformed file | Row stays visible with a `✕ Broken` lamp; inspector shows the parse error and byte offset. The rest of the matrix still renders. |
+| Skill name ≠ directory | The row keeps its real state (`● Single` / `● Shared`) with a muted `NAME ≠ DIR` marker beside the name, and the finding stays attention. The spec forbids the name, but clients load the skill and warn, so it is not broken. |
+| Secret detected | RedactionChip in the value, blocker finding at the top with the file path, and the row's lamp flips to broken. |
+| Drift | `⚠ Drift` lamp plus the two file paths and a byte-level diff affordance. |
+| Delegated command running | StreamConsole replaces the inspector's action area, not the page. |
+| Delegated failure | StreamConsole stays open with stderr, exit code and a copyable report. |
+| Usage unavailable | The Usage destination names which of four causes applies — Agents View not installed, its daemon not running, its token rejected, or an API version this build does not understand — with the path probed and the endpoint called, then the one matching action. Every other destination stays intact. See *Usage unavailable*, below. |
+
+### Usage unavailable
+
+Agents View is the only optional provider, so this state is designed rather than
+improvised. It has exactly four causes and each one names itself:
+
+| Cause | Detection | Copy | Action |
+|---|---|---|---|
+| **Not installed** | no `agentsview` on `PATH` and no runtime record under `~/.agentsview` | "Agents View is not installed. Usage is read from its API, so nothing else on this panel is affected." | `Copy install command` |
+| **Daemon not running** | `~/.agentsview` exists, no live runtime record, `/api/ping` unreachable | "Agents View is installed but its daemon isn't running. Usage comes from its API, not its database." | `Start Agents View`, `Copy command` |
+| **Token rejected** | the first request returns 401 or 403 | "Agents View rejected the token. Its `auth_token` may have changed since this build read it." | `Recheck`, `Copy command` |
+| **API version not understood** | ping succeeds but the advertised version falls outside the supported range, or a required field is missing | "Agents View answered with an API version this build does not understand (found X, supports Y)." | `Recheck`, `Copy command` |
+
+- **No placeholder zeros.** Unreachable renders `—` and "unknown", never
+  `0 sessions` or `0 tokens`. An unknown written as a zero is a lie the product
+  cannot afford (Principle 4).
+- **`Start Agents View` is always a deliberate click.** It is the only control
+  in the product that launches another process on the user's behalf, it never
+  fires from navigation or a scan, and its copy states that it starts a
+  background service. The passive probe is `/api/ping` only.
+- **The endpoint is editable in place.** A daemon can move ports, so the panel
+  carries an *Agents View endpoint* control: one input (blank with the default as
+  placeholder), `Save endpoint`, and `Clear override`. It writes only
+  `agentsview_url` in `~/.config/agent-toolbox/config.toml`, shows that path, and
+  states whether the address currently comes from the file or from auto-detection.
+  A refused value (non-loopback, a path, `https://`) is reported inline and leaves
+  the file untouched. The control is present in the unavailable states too —
+  "daemon not running" is exactly when pointing at another port matters — and it
+  is absent in demo/static mode, where nothing can write.
+- **Four causes are never merged into one message.** "Usage unavailable" alone is
+  not a design; the user's next action differs completely between an install and
+  a rejected token.
+
+### Usage is a separate resource
+
+A scan is a filesystem read and never calls Agents View. Usage is requested when
+the Usage destination opens, by `atb usage`, and by `atb doctor` (the one scan
+that needs it, for unused-agent notes). The panel renders the inventory first and
+fills usage in when the daemon answers, so an unreachable daemon delays nothing
+that does not need it. Harnesses Agents View names that match no registry row are
+listed as unmapped rather than silently dropped.
+
+`registry::USAGE_ALIASES` maps Agents View's harness names onto registry ids and
+is matched before an id, so an alias can redirect a harness that shares one; a
+test pins the single alias that does (Agents View's `freebuff` is the CLI, the
+registry id `freebuff` is the desktop app).
+
+## Motion
+
+Operate mode earns motion only where it explains a change of state.
+
+- Ports seat on toggle: 90ms `cubic-bezier(0.2, 0, 0, 1)` scale 0.92 → 1.
+- Inspector and palette: 120ms opacity + 4px translate. Nothing slides across
+  the canvas.
+- Row selection is instant — a 60ms background transition at most.
+- Counters do not tick or count up; they change.
+- `prefers-reduced-motion: reduce` sets every duration to 0ms and removes the
+  port scale, with no functionality lost.
+
+## CLI output design
+
+The CLI is an equal peer, so its output is designed, not printed.
+
+- Fixed column model, left to right: lamp glyph, agent, state, MCP count, skills
+  count, path. Columns align by the widest value; mono for path and counts.
+- Lamps in the terminal are `●` `◐` `○` `⚠` `✕` — the same five states as the
+  GUI, so the two surfaces teach each other.
+- Colour only when stdout is a TTY and `NO_COLOR` is unset; `--json` and
+  `--no-color` emit plain text. Piped output is always machine-parseable.
+- `atb doctor` groups by severity and prints one finding per block: title, path,
+  and a copyable remediation command. Exit codes: `0` clean, `1` findings at
+  attention, `2` blockers, `3` scan failure. No flag can change a finding's
+  severity, and no filter can change the exit code.
+- `--json` always emits the **unfiltered** finding set — the same set the exit
+  code is computed from — and adds `"filtered": true` only when a filter did
+  narrow a human-facing view. A script must never read a narrowed list as a
+  clean machine.
+- `atb usage` reports an unreachable daemon; it starts one only with
+  `--start-daemon`, mirroring the panel's explicit control. Nothing else in the
+  CLI has a flag that launches a background service.
+- Progress goes to stderr; results go to stdout. Piping `atb agents | jq` must
+  never require a flag to be clean.
+
+## Copy rules
+
+- Sentence case for headings, labels and buttons. Never title case.
+- Buttons are verbs: `Rescan`, `Apply diff`, `Copy command`, `Undo`.
+- Numbers carry units: `4 agents`, `2.3 MB`, `3 min ago`.
+- Paths, commands and identifiers are mono and always shown in full first, with
+  `~` abbreviated only after the user has seen the absolute form once.
+- Never say "seamless", "powerful", "AI-powered", "effortless", "unlock".
+- Agents are software: "Claude Code is installed", never "Claude Code thinks".
+- A finding states the fact, then the evidence: "Bearer token in plaintext —
+  ~/.codex/config.toml, line 84".
+
+## Refusals
+
+These are absolute in this product, and the finish review audits them:
+
+- No SaaS-dashboard grammar: no tinted metric cards in a 4-up row, no rounded
+  pastel chips, no hero band, no "welcome back".
+- No per-vendor colour identity, no vendor logos recoloured, no emoji.
+- No glassmorphism, gradients, neon glow, or decorative mesh backgrounds.
+- No sparkle/AI iconography, no robot imagery, no mascot.
+- No gamification: no streaks, scores, confetti or progress celebrations.
+- No destructive action without a DiffSheet and an undo entry.
+- No tooltip-only affordance, and no icon without a label in a primary flow.
+- No global loading spinner that hides data already on screen.
+- No placeholder zero where the truthful answer is unknown; unreachable is `—`.
+- No background service started, and no daemon launched, to make a panel look
+  complete.
+
+## Accessibility specifics
+
+- Every interactive target ≥ 28 × 28px; ports get a 32px hit area inside a 40px
+  cell.
+- Focus order follows the visual shell: rail → canvas → inspector.
+- The matrix is a grid with proper row/column semantics and announced
+  coordinates ("context7, Claude Code, wired").
+- Redaction is never the only affordance: screen readers hear "redacted value"
+  plus the finding that explains why.
+- Zoom to 200% keeps the rail and inspector usable by collapsing the inspector
+  into the palette-driven sheet at 1100px.
+- Table headers are real headers with `scope`; a data table that is visually
+  dense is still semantically a table.

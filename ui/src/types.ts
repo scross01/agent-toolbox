@@ -1,0 +1,223 @@
+export type Severity = "blocker" | "attention" | "note";
+
+export type FindingKind =
+  | "secret_in_plaintext"
+  | "broken_symlink"
+  | "skill_drift"
+  | "skill_duplicate"
+  | "invalid_frontmatter"
+  | "mcp_divergent"
+  | "config_unparseable"
+  | "config_unreadable"
+  | "unused_agent"
+  | "path_absent";
+
+export type AgentKind = "cli" | "desktop" | "ide_extension";
+export type InstallState = "installed" | "config_only" | "not_found";
+export type Surface = "cli" | "desktop" | "ide";
+
+export interface SurfaceState {
+  surface: Surface;
+  state: InstallState;
+  binary?: string;
+  app?: string;
+  roots: RootInfo[];
+}
+export type Transport = "stdio" | "http" | "sse" | "in_process";
+export type SkillState = "shared" | "duplicate" | "drift" | "single";
+
+export interface Provenance {
+  file: string;
+  line?: number;
+}
+
+export interface RootInfo {
+  path: string;
+  exists: boolean;
+  label: string;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  kind: AgentKind;
+  /** A retired product: listed only while leftover configuration exists. */
+  discontinued?: boolean;
+  state: InstallState;
+  binary?: string;
+  version?: string;
+  roots: RootInfo[];
+  surfaces: SurfaceState[];
+  mcp_servers: number;
+  skills: number;
+  mcp_shared: number;
+  skills_shared: number;
+  last_used?: string;
+  sessions?: number;
+  tokens?: number;
+  cost_usd?: number;
+}
+
+export interface McpServer {
+  name: string;
+  agent: string;
+  /** Loaded from another vendor's file or a shared hub, not this agent's own. */
+  shared?: boolean;
+  transport: Transport;
+  command?: string;
+  args: string[];
+  env: Record<string, string>;
+  url?: string;
+  headers: Record<string, string>;
+  enabled: boolean;
+  source: Provenance;
+  redacted: string[];
+  /** Stored in the owning app's database: enable/disable happens inside that app. */
+  read_only?: boolean;
+}
+
+interface SkillCopyBase {
+  dir: string;
+  real_path: string;
+  hash: string;
+  agents: string[];
+  owners: string[];
+  is_symlink: boolean;
+  valid: boolean;
+  problem?: string;
+  /** The frontmatter name disagrees with the directory; clients load and warn. */
+  mismatch?: boolean;
+}
+
+/**
+ * A skill copy exactly as the core reports it. The cases are disjoint on
+ * purpose: a broken link has no content, so no place; a live copy always has
+ * one. The demo snapshot is written against this type, so `npm run build` fails
+ * if it keeps a field the model dropped or a broken link without `broken`.
+ */
+export type SkillCopy =
+  | (SkillCopyBase & { broken: true; place?: never })
+  | (SkillCopyBase & { broken?: false; place: "hub" | "config" | "outside" });
+
+export interface Skill {
+  name: string;
+  description?: string;
+  state: SkillState;
+  copies: SkillCopy[];
+  agents: string[];
+  /** Agents with a copy in their own directory; `agents` minus this reads in. */
+  owners: string[];
+  bytes: number;
+  lines: number;
+}
+
+export interface Finding {
+  severity: Severity;
+  kind: FindingKind;
+  /** Registry ids of the agents this finding is about. */
+  agents?: string[];
+  title: string;
+  detail: string;
+  evidence: Provenance;
+  remediation?: string;
+}
+
+export type ProbeResult = "found" | "absent" | "unreadable";
+
+export interface Probe {
+  path: string;
+  label: string;
+  result: ProbeResult;
+  detail?: string;
+}
+
+export interface Counters {
+  agents: number;
+  agents_installed: number;
+  agents_cli: number;
+  agents_desktop: number;
+  mcp_servers: number;
+  mcp_declarations: number;
+  skills: number;
+  findings: number;
+  blockers: number;
+  attention: number;
+  notes: number;
+}
+
+export type UsageCause =
+  | "not_installed"
+  | "daemon_not_running"
+  | "token_rejected"
+  | "api_version_not_understood"
+  | "timeout";
+
+export interface AgentUsage {
+  sessions: number;
+  tokens?: number;
+  cost_usd?: number;
+  last_used?: string;
+}
+
+/** A harness Agents View names that matches no registry row. */
+export interface UnmappedHarness {
+  name: string;
+  sessions: number;
+  tokens?: number;
+}
+
+export interface UsageState {
+  available: boolean;
+  cause?: UsageCause;
+  /** Fleet output tokens; summing rows understates it when agents are unpriced. */
+  total_tokens?: number;
+  endpoint?: string;
+  path?: string;
+  detail?: string;
+  by_agent: Record<string, AgentUsage>;
+  unmapped?: UnmappedHarness[];
+}
+
+export interface Snapshot {
+  schema: number;
+  generated_at: string;
+  host: string;
+  duration_ms: number;
+  counters: Counters;
+  agents: Agent[];
+  mcp: McpServer[];
+  skills: Skill[];
+  findings: Finding[];
+  probes: Probe[];
+  /** Absent until the Usage resource is fetched; a scan never waits on it. */
+  usage?: UsageState;
+}
+
+export interface DiffLine {
+  kind: "context" | "add" | "remove" | "skip";
+  text: string;
+  old_line?: number;
+  new_line?: number;
+}
+
+export interface Plan {
+  /** Plans stay in the Rust process; the UI only ever holds this handle. */
+  id: string;
+  target: string;
+  op: string;
+  diff: DiffLine[];
+  redactions?: number;
+  applied?: boolean;
+  backup?: string;
+}
+
+export type View = "overview" | "agents" | "mcp" | "skills" | "usage" | "findings";
+
+export type Selection =
+  | { kind: "agent"; id: string }
+  | { kind: "server"; name: string; agent: string }
+  /// A server as a whole: which agents have it, not one agent's config for it.
+  | { kind: "server_overview"; name: string }
+  | { kind: "skill"; name: string }
+  | { kind: "finding"; index: number }
+  | null;

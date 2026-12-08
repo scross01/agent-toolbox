@@ -1,0 +1,25 @@
+[package]
+name = "atb-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Agent Toolbox desktop shell"
+
+[lib]
+name = "atb_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Production builds embed `ui/dist` instead of loading the Vite dev server.
+# Without this, `tauri` compiles as a dev app and the window points at
+# http://127.0.0.1:5273, rendering a blank page when nothing serves it.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+atb-core = { path = "../crates/atb-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2", features = [] }
