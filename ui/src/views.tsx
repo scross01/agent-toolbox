@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { AgentMark } from "./agent-mark";
 import { loadConfig, saveConfig } from "./api";
 import type { AppConfig } from "./api";
@@ -258,6 +258,23 @@ const SURFACE_FILTERS: { id: Surface; word: string }[] = [
   { id: "ide", word: "IDE" },
 ];
 
+/// The search field both inventory tables carry; one object so the two cannot
+/// drift in height or frame.
+const FILTER_INPUT_STYLE: CSSProperties = {
+  height: 24,
+  padding: "0 8px",
+  background: "var(--panel-inset)",
+  border: "1px solid var(--rule)",
+  borderRadius: 3,
+  color: "var(--ink)",
+  fontFamily: "var(--ui)",
+  fontSize: 12,
+  // Its own full-width line under the chips: the canvas is narrow, and a field
+  // that jumps between one line and two reads as misplaced.
+  width: "100%",
+  outline: "none",
+};
+
 export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<"all" | "installed" | "config_only" | "not_found">("all");
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
@@ -330,19 +347,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Filter by name or path"
           aria-label="Filter agents"
-          style={{
-            marginLeft: "auto",
-            height: 24,
-            padding: "0 8px",
-            background: "var(--panel-inset)",
-            border: "1px solid var(--rule)",
-            borderRadius: 3,
-            color: "var(--ink)",
-            fontFamily: "var(--ui)",
-            fontSize: 12,
-            width: 220,
-            outline: "none",
-          }}
+          style={FILTER_INPUT_STYLE}
         />
       </div>
 
@@ -594,8 +599,19 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
 
 /* ---------- skills ---------- */
 
+type SkillFilter = "all" | Skill["state"];
+
+const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
+  { id: "all", word: "All" },
+  { id: "single", word: "Single" },
+  { id: "shared", word: "Shared" },
+  { id: "drift", word: "Drift" },
+  { id: "duplicate", word: "Duplicate" },
+];
+
 export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
-  const [filter, setFilter] = useState<"all" | "drift" | "duplicate">("all");
+  const [filter, setFilter] = useState<SkillFilter>("all");
+  const [query, setQuery] = useState("");
 
   if (snapshot.skills.length === 0) {
     return (
@@ -609,11 +625,26 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
     );
   }
 
+  // The search covers what the row shows: the name, the copies' paths and the
+  // agents in Reach. Description stays out — it is not on the table.
+  const q = query.trim().toLowerCase();
   const skills = snapshot.skills.filter((skill) => {
-    if (filter === "all") return true;
-    if (filter === "drift") return skill.state === "drift";
-    return skill.state === "duplicate";
+    if (filter !== "all" && skill.state !== filter) return false;
+    if (!q) return true;
+    if (skill.name.toLowerCase().includes(q)) return true;
+    if (
+      (skill.copies ?? []).some(
+        (copy) => copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
+      )
+    ) {
+      return true;
+    }
+    return (skill.agents ?? []).some((id) =>
+      (snapshot.agents.find((agent) => agent.id === id)?.name ?? id).toLowerCase().includes(q),
+    );
   });
+
+  const narrowed = filter !== "all" || q.length > 0;
 
   return (
     <div className="canvas-inner">
@@ -625,24 +656,37 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
       </div>
 
       <div className="chips">
-        <button className={`chip ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>
-          All
-        </button>
-        <button className={`chip ${filter === "drift" ? "on" : ""}`} onClick={() => setFilter("drift")}>
-          Drift
-        </button>
-        <button
-          className={`chip ${filter === "duplicate" ? "on" : ""}`}
-          onClick={() => setFilter("duplicate")}
-        >
-          Duplicate
-        </button>
+        {SKILL_FILTERS.map((state) => (
+          <button
+            key={state.id}
+            className={`chip ${filter === state.id ? "on" : ""}`}
+            onClick={() => setFilter(state.id)}
+            aria-pressed={filter === state.id}
+          >
+            {state.word}
+          </button>
+        ))}
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter by name, path or agent"
+          aria-label="Filter skills"
+          style={FILTER_INPUT_STYLE}
+        />
       </div>
 
-      {filter !== "all" ? (
+      {narrowed ? (
         <div className="filterbar">
-          Filter: <b>{filter}</b>
-          <span className="dim">· {skills.length} shown of {snapshot.counters.skills}</span>
+          Filter: <b>{filter === "all" ? "all states" : filter}</b>
+          {q ? (
+            <>
+              {" "}matching <b>“{query.trim()}”</b>
+            </>
+          ) : null}
+          <span className="dim">
+            · {skills.length} shown of {snapshot.counters.skills}. Rail counts and findings are
+            unfiltered.
+          </span>
         </div>
       ) : null}
 
@@ -692,6 +736,13 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
           </tbody>
         </table>
       </div>
+
+      {skills.length === 0 ? (
+        <EmptyState title="No skill matches this filter">
+          {snapshot.counters.skills} names are in the inventory; none match the current filter. Clear
+          it to see them all.
+        </EmptyState>
+      ) : null}
     </div>
   );
 }

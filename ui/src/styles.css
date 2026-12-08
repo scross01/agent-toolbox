@@ -636,6 +636,13 @@ table.data tbody tr.muted td.mono {
   border-color: color-mix(in srgb, var(--lamp-attention) 40%, var(--rule));
 }
 
+/* The app's own settings switched this skill off: the copy is still installed,
+   so the stamp is dashed rather than red — nothing is missing or broken. */
+.stamp.off {
+  border-style: dashed;
+  color: var(--ink-muted);
+}
+
 /* A name/directory mismatch is a warning clients load through, not a failure:
    muted micro type beside the name, never a lamp that overrides the state. */
 .mismatch {
@@ -931,6 +938,24 @@ table.jack tbody tr.rowsel:hover td.name {
   color: var(--ink);
 }
 
+/* The shared hub is read by most agents, so one capsule carries their count in
+   place of their marks: wider than a mark but no wider for thirty agents than
+   for three, and tinted by the same provenance rule as the marks. */
+.reach .init.group {
+  width: auto;
+  min-width: 30px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--lamp-ok) 38%, var(--rule));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lamp-ok) 9%, transparent);
+  color: var(--lamp-ok);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
 /* A skill the app has switched off greys that agent's mark instead of adding a
    label to the row. The title and the inspector's copy line carry the words, so
    the grey is never the only signal. */
@@ -1191,6 +1216,7 @@ table.jack tbody tr.rowsel:hover td.name {
 
 .filterbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 12px;

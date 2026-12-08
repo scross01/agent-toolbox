@@ -144,7 +144,15 @@ function shortPath(path: string, kind: "file" | "dir") {
 /// so a drift or duplicate is labelled where it is rather than under a group
 /// heading, and the copy label is short enough ("File", "Symlink") for both
 /// stamps to sit on the line.
-function SkillList({ entries, agentId }: { entries: Skill[]; agentId: string }) {
+function SkillList({
+  entries,
+  agentId,
+  appName,
+}: {
+  entries: Skill[];
+  agentId: string;
+  appName: string;
+}) {
   const rows = useMemo(() => {
     const rank = (state: string) => {
       const i = SKILL_STATE_ORDER.indexOf(state);
@@ -161,6 +169,9 @@ function SkillList({ entries, agentId }: { entries: Skill[]; agentId: string }) 
         // One rule with the reach strip: owned, then shared, then borrowed.
         const copy = reachFor(entry.copies ?? [], agentId)?.copy;
         const kind = copy ? copyKind(copy) : null;
+        // The app can switch a skill off without removing it: the copy stays on
+        // disk, so the row says so rather than letting the list imply it loads.
+        const off = (entry.disabled_in ?? []).includes(agentId);
         const flag =
           entry.state === "drift"
             ? { word: "Drift", glyph: "⚠" }
@@ -186,6 +197,15 @@ function SkillList({ entries, agentId }: { entries: Skill[]; agentId: string }) 
               ) : (
                 <span className="stamp">link</span>
               )}
+              {off ? (
+                <span
+                  className="stamp off"
+                  title={`switched off in ${appName}; the copy stays installed`}
+                  aria-label={`switched off in ${appName}`}
+                >
+                  off
+                </span>
+              ) : null}
               <NameMismatch skill={entry} />
             </span>
             {copy ? (
@@ -640,18 +660,84 @@ export function reachFor(
   return best;
 }
 
+/// The shared hub as one mark: the count, with the group named in its tooltip.
+/// Wider than a single agent mark, and no wider for thirty agents than for
+/// three, so the strip stops growing with the hub.
+function ReachCapsule({
+  copy,
+  agents,
+  allAgents,
+  switchedOff,
+}: {
+  copy: SkillCopy;
+  agents: string[];
+  allAgents: Agent[];
+  switchedOff: number;
+}) {
+  const names = agents.map((id) => allAgents.find((a) => a.id === id)?.name ?? id);
+  const note = copy.broken
+    ? " · broken link"
+    : !copy.valid
+      ? " · invalid copy"
+      : copy.mismatch
+        ? " · name ≠ dir"
+        : "";
+  const offNote = switchedOff ? ` · ${switchedOff} switched off in the app` : "";
+  // The names are the answer the count would otherwise hide; wrap them so the
+  // tooltip stays a few lines instead of one long ribbon.
+  const lanes: string[] = [];
+  for (let i = 0; i < names.length; i += 6) {
+    lanes.push(names.slice(i, i + 6).join(", "));
+  }
+  return (
+    <span
+      className="init group"
+      role="img"
+      aria-label={`${agents.length} agents reach this through the shared directory`}
+      title={[
+        `${agents.length} agents · ${REACH_WORD.global} · ${copy.dir}${note}${offNote}`,
+        ...lanes,
+      ].join("\n")}
+    >
+      +{agents.length}
+    </span>
+  );
+}
+
 export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }) {
-  const ids = Array.from(new Set((skill.copies ?? []).flatMap((copy) => copy.agents)));
+  const copies = skill.copies ?? [];
+  const ids = Array.from(new Set(copies.flatMap((copy) => copy.agents)));
+  const off = skill.disabled_in ?? [];
+  // The ~/.agents hub is read by most agents, so its agents are one capsule with
+  // a count rather than a wall of brand marks: the strip stays a provenance
+  // line. An agent an app switched off is not part of the group — it is drawn on
+  // its own, muted, because the capsule means "loads this skill".
+  const hub = copies.find((copy) => !copy.owners.length && copy.place === "hub");
+  const hubIds = hub ? ids.filter((id) => reachFor(copies, id)?.copy === hub) : [];
+  const grouped = hubIds.filter((id) => !off.includes(id));
+  const capsule = hub && grouped.length > 1 ? { copy: hub, agents: grouped } : null;
+  const inCapsule = new Set(capsule?.agents ?? []);
+  const nameOf = (id: string) => allAgents.find((a) => a.id === id)?.name ?? id;
+  // Marks read in agent-name order, and the group comes last: the capsule is the
+  // remainder of the strip, not the first agent in it.
+  const marks = ids
+    .filter((id) => !inCapsule.has(id))
+    .sort(
+      (a, b) =>
+        nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base" }) ||
+        a.localeCompare(b),
+    );
+
   return (
     <span className="reach" aria-label={`Visible to ${ids.length} agents`}>
-      {ids.map((id) => {
+      {marks.map((id) => {
         const agent = allAgents.find((a) => a.id === id);
-        const reach = reachFor(skill.copies ?? [], id);
+        const reach = reachFor(copies, id);
         if (!reach) return null;
         const { copy, kind } = reach;
         // The setting lives in the app's own file, so the mark for that agent
         // greys out; the row keeps its state and the copy is still counted.
-        const off = (skill.disabled_in ?? []).includes(id);
+        const switchedOff = off.includes(id);
         const note = copy.broken
           ? " · broken link"
           : !copy.valid
@@ -662,17 +748,25 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
         const name = agent?.name ?? id;
         return (
           <span
-            className={`init ${kind}${off ? " off" : ""}`}
+            className={`init ${kind}${switchedOff ? " off" : ""}`}
             key={id}
             title={`${name} · ${REACH_WORD[kind]} · ${copy.dir}${note}${
-              off ? " · switched off in the app" : ""
+              switchedOff ? " · switched off in the app" : ""
             }`}
-            aria-label={off ? `${name}: switched off in the app` : undefined}
+            aria-label={switchedOff ? `${name}: switched off in the app` : undefined}
           >
             <AgentMark id={id} size={11} />
           </span>
         );
       })}
+      {capsule ? (
+        <ReachCapsule
+          copy={capsule.copy}
+          agents={capsule.agents}
+          allAgents={allAgents}
+          switchedOff={hubIds.length - grouped.length}
+        />
+      ) : null}
     </span>
   );
 }
@@ -973,7 +1067,7 @@ export function Inspector({
                   None installed in this agent's own directories.
                 </span>
               ) : (
-                <SkillList entries={agentSkills} agentId={agent.id} />
+                <SkillList entries={agentSkills} agentId={agent.id} appName={agent.name} />
               )}
             </div>
 
@@ -984,7 +1078,11 @@ export function Inspector({
                   No other agent's skills directory is read.
                 </span>
               ) : (
-                <SkillList entries={agentSkillsShared} agentId={agent.id} />
+                <SkillList
+                  entries={agentSkillsShared}
+                  agentId={agent.id}
+                  appName={agent.name}
+                />
               )}
             </div>
           </>
@@ -1169,6 +1267,11 @@ export function Inspector({
               {(skill.copies ?? []).map((copy) => {
                 const readers = copy.agents.filter((id) => !copy.owners.includes(id));
                 const kind = copyKind(copy);
+                // The setting belongs to the app, so a shared copy can be off for
+                // one of its readers: name every agent whose settings name it.
+                const offHere = copy.agents.filter((id) =>
+                  (skill.disabled_in ?? []).includes(id),
+                );
                 return (
                 <div key={copy.dir} className="copyblock">
                   <span className="pathrow">
@@ -1199,7 +1302,9 @@ export function Inspector({
                       ? ` · read by ${readers.length} agent${readers.length === 1 ? "" : "s"}`
                       : ""}
                     {!copy.valid ? " · invalid" : ""}
-                    {copy.disabled ? " · switched off in the app" : ""}
+                    {offHere.length
+                      ? ` · switched off in ${offHere.map(agentName).join(", ")}`
+                      : ""}
                   </span>
                   {copy.problem && !copy.valid ? (
                     <Lamp tone="broken" glyph="✕">

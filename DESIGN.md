@@ -227,16 +227,26 @@ field, not a table with ticks.
   a key, not a card row.
 
 The same port vocabulary appears at smaller scale in the skills **reach strip**:
-a row of agent marks, tinted by how that agent reaches the skill — `--lamp-ok`
-through the global shared directory, `--lamp-attention` read from another
-agent's directory, `--lamp-disabled` through a local symlink, `--ink` through a
-local copy. An owned entry wins over one the agent merely reads, and a shared
-directory wins over a borrowed vendor directory the agent also reads — the same
-copy the agent panel's "Also reads" rows name, since both read the one rule.
-The inherited tint therefore means a skill reachable *only* through another
-agent's directory. The tooltip names the agent, the kind and the copy, adding
-"invalid copy" where the frontmatter does not parse, and "broken link" where the
-link does not resolve. It replaces a "5 agents" count with an answer.
+agent marks tinted by how that agent reaches the skill — `--lamp-ok` through the
+global shared directory, `--lamp-attention` read from another agent's directory,
+`--lamp-disabled` through a local symlink, `--ink` through a local copy. An owned
+entry wins over one the agent merely reads, and a shared directory wins over a
+borrowed vendor directory the agent also reads — the same copy the agent panel's
+"Also reads" rows name, since both read the one rule. The inherited tint
+therefore means a skill reachable *only* through another agent's directory. A
+mark's tooltip names the agent, the kind and the copy, adding "invalid copy"
+where the frontmatter does not parse, and "broken link" where the link does not
+resolve.
+
+Marks sit in agent-name order. Most agents read the `~/.agents` hub, so that
+group is not drawn mark by mark: one **capsule** stands for it at the end of the
+strip — an oblong wider than one mark but far narrower than the run it replaces,
+the same width whether three agents or thirty sit behind it. It carries the
+count as `+36` — the plus says "and the rest of the group" — in mono type, takes
+the hub's `--lamp-ok` tint and border, and its tooltip names the hub directory
+and every agent in the group, so the count still has an answer. An agent an app
+switched off in its own settings is drawn as an individual muted mark rather
+than folded into the capsule, because the capsule means "loads this skill".
 
 ### Copy stamps
 
@@ -273,16 +283,23 @@ the place in words; the colour is never the only signal.
 
 A skill an app has switched off in its own settings is shown in the Reach
 column, not on the state: that agent's mark turns muted grey, and its title
-reads `switched off in the app`. The copy is installed, still counted, and may
+reads `switched off in the app`. That app's own panel also stamps the skill's
+row `OFF` beside its copy stamp, so its skill list does not read as "all of
+these load". The copy is installed, still counted, and may
 still be loaded by another agent, so nothing is added to the row's lamp, its
 copy count or its size. The core reads the setting from the app's own file —
-Augure Desktop lists the skill by name, Codex names the path of its `SKILL.md` —
-and reports it per copy, so the same skill in another agent's directory keeps
-its mark.
+Augure Desktop and Hermes list names, Gemini, Qwen, Copilot and Crush list names
+in JSON, Claude Code maps a name to `off`, Codex names a skill or the path of
+its `SKILL.md`, and Mistral Vibe lists exact, glob or `re:` patterns — and
+applies it to the app, not only to a copy it owns: a skill the app reads from
+the shared hub is off for that app, while another app's copy keeps its mark.
+Vibe's default agent can override both lists in its own file, so that file is
+read too. The per-agent fact is `disabled_in` on the skill; the copy stamp stays
+with the owning app.
 
 Grey is never the only signal: the mark's title and accessible name say the
-fact, the inspector's copy line says `switched off in the app`, and `atb skills`
-appends `· off in Augure Desktop` to the state word. Off is not a sixth lamp and
+fact, the inspector's copy line names the app (`switched off in Gemini CLI`),
+and `atb skills` appends `· off in Augure Desktop` to the state word. Off is not a sixth lamp and
 not a severity: a switched-off skill keeps whatever state its copies earn.
 
 ### Edit states on an MCP row
@@ -403,7 +420,7 @@ colour-only status.
 | Skill name ≠ directory | The row keeps its real state (`● Single` / `● Shared`) with a muted `NAME ≠ DIR` marker beside the name, and the finding stays attention. The spec forbids the name, but clients load the skill and warn, so it is not broken. |
 | Secret detected | RedactionChip in the value, blocker finding at the top with the file path, and the row's lamp flips to broken. |
 | Drift | `⚠ Drift` lamp plus the two file paths and a byte-level diff affordance. |
-| Skill switched off in an app | The row keeps its state lamp; that agent's mark in Reach turns muted grey and its title says `switched off in the app`. The inspector's copy line repeats it in words. The copy stays in the inventory, in the counts and in the size totals — only that app skips it. |
+| Skill switched off in an app | The row keeps its state lamp; that agent's mark in Reach turns muted grey and its title says `switched off in the app` (a hub agent keeps its own mark instead of joining the capsule). The app's agent panel stamps the skill's row `OFF`, and the inspector's copy line names the app. The copy stays in the inventory, in the counts and in the size totals — only that app skips it. |
 | Config key in an unknown shape | The row's source reports `unreadable` when nothing could be read, or `found` with the same detail when some entries were read; a `shape` blocker names the file and key. The table never shows `0 servers` for it. |
 | Session counts unknown | The usage summary answered but the agents list failed on both attempts (one retry). Tokens, cost and last used still render; every session cell and the Sessions total show `—`, and the reason — e.g. `Agents View answered HTTP 503` — is named under the counters. |
 | Delegated command running | StreamConsole replaces the inspector's action area, not the page. |

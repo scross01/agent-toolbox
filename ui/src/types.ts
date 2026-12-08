@@ -120,7 +120,7 @@ export interface Skill {
   agents: string[];
   /** Agents with a copy in their own directory; `agents` minus this reads in. */
   owners: string[];
-  /** Owners whose settings switch this skill off; the copy stays installed. */
+  /** Agents whose settings switch this skill off, including a shared reader. */
   disabled_in?: string[];
   bytes: number;
   lines: number;

@@ -1599,23 +1599,36 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
 /// How a toggle file spells the skills it switches off.
 #[derive(Clone, Copy)]
 pub enum SkillToggleFormat {
-    /// A YAML list of skill names, e.g. Augure's `skills.disabled`.
+    /// A YAML list of skill names, e.g. Augure's and Hermes' `skills.disabled`.
     YamlNames,
-    /// Codex's `[[skills.config]]`: one table per skill, with `path` pointing at
-    /// its `SKILL.md` and `enabled = false` switching it off. Keyed by path, so
-    /// a renamed skill directory keeps its setting.
+    /// A JSON list of skill names, e.g. Gemini's `skills.disabled`.
+    JsonNames,
+    /// A JSON object mapping a skill name to a visibility word, e.g. Claude
+    /// Code's `skillOverrides`. Only `"off"` switches a skill off.
+    JsonSkillOverrides,
+    /// Codex's `[[skills.config]]`: one table per skill, with `name` or `path`
+    /// pointing at it and `enabled = false` switching it off. The tables are
+    /// ordered rules: when several match, the last one wins.
     TomlSkillConfig,
+    /// Mistral Vibe's `disabled_skills` and `enabled_skills`: TOML lists of
+    /// filters, each an exact name, a glob or a `re:` regex. A non-empty
+    /// `enabled_skills` is an allow-list. The agent `default_agent` selects can
+    /// override both lists in its own `agents/<name>.toml`.
+    TomlSkillFilters,
 }
 
 /// A file that records, beside the skill directories, which skills an agent has
 /// switched off in its own settings. The copy stays on disk; only that agent
-/// skips it.
+/// skips it. The setting belongs to the app, so it also applies to a skill the
+/// app reads from the shared hub and does not own.
 pub struct SkillToggleSource {
     pub path: ScanPath,
     pub agent: &'static str,
     /// Dotted key in the file that holds the entries.
     pub key: &'static str,
     pub format: SkillToggleFormat,
+    /// The app matches a name in any letter case (Copilot CLI, Qwen Code).
+    pub ignore_case: bool,
     pub label: &'static str,
 }
 
@@ -1625,6 +1638,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         agent: "augure-desktop",
         key: "skills.disabled",
         format: SkillToggleFormat::YamlNames,
+        ignore_case: false,
         label: "Augure Desktop",
     },
     SkillToggleSource {
@@ -1632,7 +1646,68 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         agent: "codex",
         key: "skills.config",
         format: SkillToggleFormat::TomlSkillConfig,
+        ignore_case: false,
         label: "Codex",
+    },
+    SkillToggleSource {
+        // Hermes is modelled on Unix only, so its settings file is too.
+        path: unix("~/.hermes/config.yaml"),
+        agent: "hermes",
+        key: "skills.disabled",
+        format: SkillToggleFormat::YamlNames,
+        ignore_case: false,
+        label: "Hermes",
+    },
+    SkillToggleSource {
+        path: common("~/.gemini/settings.json"),
+        agent: "gemini",
+        key: "skills.disabled",
+        format: SkillToggleFormat::JsonNames,
+        ignore_case: false,
+        label: "Gemini CLI",
+    },
+    SkillToggleSource {
+        path: common("~/.qwen/settings.json"),
+        agent: "qwen",
+        key: "skills.disabled",
+        format: SkillToggleFormat::JsonNames,
+        // Qwen Code matches a skill name in any letter case.
+        ignore_case: true,
+        label: "Qwen Code",
+    },
+    SkillToggleSource {
+        path: common("~/.copilot/settings.json"),
+        agent: "copilot",
+        key: "disabledSkills",
+        format: SkillToggleFormat::JsonNames,
+        // Copilot CLI matches a skill name in any letter case.
+        ignore_case: true,
+        label: "Copilot CLI",
+    },
+    SkillToggleSource {
+        path: common("~/.config/crush/crush.json"),
+        agent: "crush",
+        key: "options.disabled_skills",
+        format: SkillToggleFormat::JsonNames,
+        ignore_case: false,
+        label: "Crush",
+    },
+    SkillToggleSource {
+        path: common("~/.claude/settings.json"),
+        agent: "claude",
+        key: "skillOverrides",
+        format: SkillToggleFormat::JsonSkillOverrides,
+        ignore_case: false,
+        label: "Claude Code",
+    },
+    SkillToggleSource {
+        path: common("~/.vibe/config.toml"),
+        agent: "vibe",
+        // The reader also reads the paired `enabled_skills` key.
+        key: "disabled_skills",
+        format: SkillToggleFormat::TomlSkillFilters,
+        ignore_case: false,
+        label: "Mistral Vibe",
     },
 ];
 

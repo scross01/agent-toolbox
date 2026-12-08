@@ -320,8 +320,9 @@ pub struct Skill {
     /// Agents with a copy in their own skills directory. `agents` minus this is
     /// the set that merely also reads it.
     pub owners: Vec<String>,
-    /// Owners whose settings list this skill as switched off. Derived from the
-    /// copies, so the interface reads one fact instead of re-deriving it.
+    /// Agents whose settings switch this skill off, by name or path. The
+    /// setting belongs to the app, so this includes an agent that only reads a
+    /// shared copy. Derived in the core, so the interface reads one fact.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_in: Vec<String>,
     pub bytes: u64,
