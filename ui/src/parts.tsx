@@ -1162,7 +1162,7 @@ export function Inspector({
                 <span className="value plain" style={{ color: "var(--ink-muted)" }}>
                   {server.shared
                     ? `${serverOwner} declares this server; Agent Toolbox edits it in that agent's own file.`
-                    : `${server.source.file} is a format Agent Toolbox reads but cannot write yet. Change it in the file.`}
+                    : `${server.source.file} is a file Agent Toolbox reads but cannot edit. Change it in the file.`}
                 </span>
               ) : (
                 <button className="btn" onClick={() => onToggleServer(server, !server.enabled)}>

@@ -38,7 +38,7 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
     // a YAML source is readable but its toggle would have nothing to write.
     if !server.writable {
         return Err(format!(
-            "{} is a format Agent Toolbox reads but does not write yet",
+            "{} is a file Agent Toolbox reads but cannot edit",
             server.source.file
         ));
     }

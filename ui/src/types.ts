@@ -82,7 +82,8 @@ export interface McpServer {
   read_only?: boolean;
   /**
    * The core says a toggle can be planned here: this agent's own file, in a
-   * format the editor writes. Shared rows and read-only formats are false.
+   * file the editor writes, under a key it can address. Shared rows, YAML and a
+   * bare or nested server map are false.
    */
   writable: boolean;
 }

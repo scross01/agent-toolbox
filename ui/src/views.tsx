@@ -546,7 +546,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
                                       ? ""
                                       : server.shared
                                         ? " · owned by another agent"
-                                        : " · read-only format"
+                                        : " · read-only file"
                                 }${
                                   divergent.has(name)
                                     ? ` · differs in ${divergent.get(name)!.join(", ")}`

@@ -311,12 +311,12 @@ core decides and the surfaces only read the answer.
 |---|---|---|
 | `file` | muted ink | this agent's own config file, in a format the editor writes (JSON, JSONC, TOML): editable here |
 | `shared` | muted ink | read in from another agent's file: only that owner can toggle it |
-| `read` | `--lamp-attention` | a file in a format Agent Toolbox reads but does not write yet (YAML) |
+| `read` | `--lamp-attention` | a file Agent Toolbox reads but cannot edit: YAML, or a server map at the root or under a nested key |
 | `app` | `--lamp-attention` | stored in the application's own database: change it inside the app |
 
 Double-click toggles only a `file` row. The inspector shows the toggle for those
 and states the reason for the other three. `read` is not `app`: the first is a
-format gap that may close, the second is a write another product owns. A row that
+limit of this editor that may close, the second is a write another product owns. A row that
 is not writable here is still listed in full — with its port state, provenance and
 secret marks — because the inventory is the fact, not the affordance.
 

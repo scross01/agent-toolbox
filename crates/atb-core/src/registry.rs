@@ -55,12 +55,22 @@ impl McpFormat {
             McpFormat::Yaml | McpFormat::YamlList => false,
         }
     }
+
+    /// Whether a toggle can be planned for a file of this format whose server
+    /// map sits under `key`. A bare map (AiderDesk) has no key to upsert under,
+    /// and the writers do not follow a dotted key, so both are read-only: the
+    /// UI must not offer an edit the editor would refuse.
+    pub fn writable_under(self, key: &str) -> bool {
+        self.writable() && !key.is_empty() && !key.contains('.')
+    }
 }
 
 pub struct McpSource {
     pub path: ScanPath,
     pub format: McpFormat,
-    /// Top-level key holding the server map, in that vendor's spelling.
+    /// Key holding the server map, in that vendor's spelling. A dotted key is a
+    /// path into a nested map (`mcp.servers`); an empty key means the file is
+    /// the server map itself (AiderDesk).
     pub key: &'static str,
     pub owners: &'static [&'static str],
     pub label: &'static str,
@@ -306,9 +316,11 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         // ~/.codeium/windsurf holds the MCP config and skills on every platform;
         // the IDE's own data is %APPDATA%\Windsurf before the Devin Desktop
-        // rename and %APPDATA%\Devin after it, and both are read.
+        // rename and %APPDATA%\Devin after it, and both are read. The renamed
+        // engine also keeps its config and skills in ~/.config/devin on Unix.
         roots: &[
             common(".codeium/windsurf"),
+            unix(".config/devin"),
             windows("AppData/Roaming/Windsurf"),
             windows("AppData/Roaming/devin"),
         ],
@@ -724,6 +736,105 @@ pub const AGENTS: &[AgentDef] = &[
         app: "",
         linux_app: "",
     },
+    // xAI's Grok Build keeps its terminal settings, hooks and skill links in one
+    // dot-directory. Its servers are `[mcp_servers.<name>]` tables, the shape the
+    // TOML reader already handles for Codex. Only the terminal surface is
+    // declared: the Agents Window reads Cursor's MCP file, which is Cursor's.
+    AgentDef {
+        id: "grok",
+        name: "Grok Build",
+        kind: AgentKind::Cli,
+        bins: &["grok"],
+        roots: &[common(".grok")],
+        app: "",
+        linux_app: "",
+    },
+    // MiniMax Code's CLI is `mcode`. Its desktop app bundles the same engine and
+    // its app-support folder holds only caches, so this one data directory
+    // covers both. The directory is `~/.minimax` on every platform, relocatable
+    // through MINIMAX_DATA_DIR, which the scanner does not expand.
+    AgentDef {
+        id: "minimax",
+        name: "MiniMax Code",
+        kind: AgentKind::Cli,
+        bins: &["mcode"],
+        roots: &[common(".minimax")],
+        app: "MiniMax Code",
+        linux_app: "",
+    },
+    // Devin for Terminal moved its MCP file out of `config.json` in v3000.3. It
+    // shares that file with the renamed Windsurf engine, so both own it.
+    AgentDef {
+        id: "devin",
+        name: "Devin for Terminal",
+        kind: AgentKind::Cli,
+        bins: &["devin"],
+        roots: &[unix(".config/devin"), windows("AppData/Roaming/devin")],
+        app: "",
+        linux_app: "",
+    },
+    // Tabnine's CLI keeps its settings and its skill library in one agent
+    // directory under ~/.tabnine.
+    AgentDef {
+        id: "tabnine",
+        name: "Tabnine CLI",
+        kind: AgentKind::Cli,
+        bins: &["tabnine"],
+        roots: &[common(".tabnine")],
+        app: "",
+        linux_app: "",
+    },
+    // Rovo Dev's commands run through Atlassian's `acli`; its user state is one
+    // directory.
+    AgentDef {
+        id: "rovodev",
+        name: "Rovo Dev",
+        kind: AgentKind::Cli,
+        bins: &["acli"],
+        roots: &[common(".rovodev")],
+        app: "",
+        linux_app: "",
+    },
+    // AiderDesk is a desktop app, but its MCP file and skills are plain files
+    // in one home directory, so the bundle name is only a detection signal.
+    AgentDef {
+        id: "aider-desk",
+        name: "AiderDesk",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".aider-desk")],
+        app: "AiderDesk",
+        linux_app: "",
+    },
+    AgentDef {
+        id: "openinterpreter",
+        name: "Open Interpreter",
+        kind: AgentKind::Cli,
+        bins: &["interpreter"],
+        roots: &[common(".openinterpreter")],
+        app: "",
+        linux_app: "",
+    },
+    // gptme documents only the XDG location, so no Windows directory is
+    // guessed for it.
+    AgentDef {
+        id: "gptme",
+        name: "gptme",
+        kind: AgentKind::Cli,
+        bins: &["gptme"],
+        roots: &[unix(".config/gptme")],
+        app: "",
+        linux_app: "",
+    },
+    AgentDef {
+        id: "openclaw",
+        name: "OpenClaw",
+        kind: AgentKind::Cli,
+        bins: &["openclaw"],
+        roots: &[common(".openclaw")],
+        app: "",
+        linux_app: "",
+    },
 ];
 
 /// Configuration owned by a desktop app rather than its CLI. These are the
@@ -1050,15 +1161,15 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["augment"],
         label: "Augment",
     },
-    // Devin Desktop, the renamed Windsurf, reads its user MCP config from
-    // ~/.config/devin on Unix and %APPDATA%\devin on Windows. The older
+    // Devin for Terminal and Devin Desktop, the renamed Windsurf, both keep
+    // their user servers in this file, so both own it. The older
     // ~/.codeium/windsurf file is still imported on every platform.
     McpSource {
         path: unix("~/.config/devin/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
-        owners: &["windsurf"],
-        label: "Windsurf",
+        owners: &["devin", "windsurf"],
+        label: "Devin · Windsurf",
     },
     McpSource {
         path: common("~/.codeium/windsurf/mcp_config.json"),
@@ -1071,8 +1182,8 @@ pub const MCP_SOURCES: &[McpSource] = &[
         path: windows("AppData/Roaming/devin/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
-        owners: &["windsurf"],
-        label: "Windsurf",
+        owners: &["devin", "windsurf"],
+        label: "Devin · Windsurf",
     },
     McpSource {
         path: unix("~/.config/zed/settings.json"),
@@ -1243,6 +1354,73 @@ pub const MCP_SOURCES: &[McpSource] = &[
         key: "mcpServers",
         owners: &["continue"],
         label: "Continue",
+    },
+    // Grok Build keeps its server list in the same file as its hooks and
+    // compatibility settings, one `[mcp_servers.<name>]` table per server.
+    McpSource {
+        path: common("~/.grok/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["grok"],
+        label: "Grok Build",
+    },
+    // MiniMax Code keeps its servers beside its skills in the data directory.
+    McpSource {
+        path: common("~/.minimax/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["minimax"],
+        label: "MiniMax Code",
+    },
+    // Tabnine's CLI settings hold the server map beside its other settings.
+    McpSource {
+        path: common("~/.tabnine/agent/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["tabnine"],
+        label: "Tabnine CLI",
+    },
+    McpSource {
+        path: common("~/.rovodev/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["rovodev"],
+        label: "Rovo Dev",
+    },
+    // AiderDesk's file is the server map itself, with no `mcpServers` wrapper.
+    // The empty key starts the reader at the root, and it leaves the file
+    // read-only, because no writer can upsert under no key.
+    McpSource {
+        path: common("~/.aider-desk/mcp-servers.json"),
+        format: McpFormat::Json,
+        key: "",
+        owners: &["aider-desk"],
+        label: "AiderDesk",
+    },
+    McpSource {
+        path: common("~/.openinterpreter/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["openinterpreter"],
+        label: "Open Interpreter",
+    },
+    // gptme nests its `[[mcp.servers]]` tables under `[mcp]`, so the key is a
+    // path and its rows are read-only.
+    McpSource {
+        path: unix("~/.config/gptme/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp.servers",
+        owners: &["gptme"],
+        label: "gptme",
+    },
+    // OpenClaw writes JSON5, so comments and trailing commas are stripped
+    // before parsing, and its servers sit under the nested `mcp.servers` key.
+    McpSource {
+        path: common("~/.openclaw/openclaw.json"),
+        format: McpFormat::Jsonc,
+        key: "mcp.servers",
+        owners: &["openclaw"],
+        label: "OpenClaw",
     },
 ];
 
@@ -1587,6 +1765,62 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["forge"],
         label: "Forge",
     },
+    // Grok Build reads the shared hub and installs links to it here, the same
+    // way Forge does; its `[skills] paths` setting can add more directories,
+    // which are not declared because the file does not say where they are.
+    SkillSource {
+        path: common("~/.grok/skills"),
+        owners: &["grok"],
+        label: "Grok Build",
+    },
+    // MiniMax Code's installed skills. Its `.builtin-skills` folder is the seed
+    // set the app ships and rewrites, not a user library, so it stays out.
+    SkillSource {
+        path: common("~/.minimax/skills"),
+        owners: &["minimax"],
+        label: "MiniMax Code",
+    },
+    // Devin for Terminal and the renamed Windsurf engine read the same library.
+    SkillSource {
+        path: unix("~/.config/devin/skills"),
+        owners: &["devin", "windsurf"],
+        label: "Devin",
+    },
+    SkillSource {
+        path: windows("AppData/Roaming/devin/skills"),
+        owners: &["devin", "windsurf"],
+        label: "Devin",
+    },
+    SkillSource {
+        path: common("~/.tabnine/agent/skills"),
+        owners: &["tabnine"],
+        label: "Tabnine CLI",
+    },
+    SkillSource {
+        path: common("~/.rovodev/skills"),
+        owners: &["rovodev"],
+        label: "Rovo Dev",
+    },
+    SkillSource {
+        path: common("~/.aider-desk/skills"),
+        owners: &["aider-desk"],
+        label: "AiderDesk",
+    },
+    SkillSource {
+        path: common("~/.openinterpreter/skills"),
+        owners: &["openinterpreter"],
+        label: "Open Interpreter",
+    },
+    SkillSource {
+        path: unix("~/.config/gptme/skills"),
+        owners: &["gptme"],
+        label: "gptme",
+    },
+    SkillSource {
+        path: common("~/.openclaw/skills"),
+        owners: &["openclaw"],
+        label: "OpenClaw",
+    },
 ];
 
 /// Agents that load a file they do not own. The file belongs to one vendor (or
@@ -1756,6 +1990,11 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "cherry",
             "junie",
             "hanzo",
+            // Devin, Open Interpreter and OpenClaw document the hub as their
+            // personal skill root.
+            "devin",
+            "openinterpreter",
+            "openclaw",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -2110,6 +2349,48 @@ mod tests {
             .any(|source| source.path.raw.ends_with("zot/skills")));
     }
 
+    /// Grok Build and MiniMax Code each keep their server list and skill links
+    /// in one data directory, and neither vendor documents a Windows location
+    /// for them, so both are home-relative on every platform.
+    #[test]
+    fn grok_and_minimax_declare_their_config_and_skills() {
+        let grok_mcp = super::MCP_SOURCES
+            .iter()
+            .find(|source| source.label == "Grok Build")
+            .expect("Grok Build declares its server file");
+        assert_eq!(grok_mcp.path.raw, "~/.grok/config.toml");
+        assert_eq!(grok_mcp.key, "mcp_servers");
+        assert!(matches!(grok_mcp.format, super::McpFormat::Toml));
+        assert_eq!(grok_mcp.owners, ["grok"]);
+
+        let minimax_mcp = super::MCP_SOURCES
+            .iter()
+            .find(|source| source.label == "MiniMax Code")
+            .expect("MiniMax Code declares its server file");
+        assert_eq!(minimax_mcp.path.raw, "~/.minimax/mcp.json");
+        assert_eq!(minimax_mcp.key, "mcpServers");
+        assert!(matches!(minimax_mcp.format, super::McpFormat::Json));
+        assert_eq!(minimax_mcp.owners, ["minimax"]);
+
+        for (id, root, skills) in [
+            ("grok", ".grok", "~/.grok/skills"),
+            ("minimax", ".minimax", "~/.minimax/skills"),
+        ] {
+            let def = agent(id).unwrap_or_else(|| panic!("{id} is a registry agent"));
+            assert!(
+                def.roots.iter().any(|declared| declared.raw == root),
+                "{id} declares {root}"
+            );
+            let source = SKILL_SOURCES
+                .iter()
+                .find(|source| source.path.raw == skills)
+                .unwrap_or_else(|| panic!("{id} declares {skills}"));
+            assert!(source.owners.contains(&id), "{skills} belongs to {id}");
+        }
+
+        assert!(agent("minimax").is_some_and(|def| def.bins.contains(&"mcode")));
+    }
+
     /// Both installs are called Freebuff, so the labels have to carry the
     /// surface; otherwise two rows in the list read as the same product twice.
     #[test]
@@ -2206,22 +2487,115 @@ mod tests {
         }
     }
 
-    /// The capability the UI offers must come from the declared format: a YAML
-    /// row is readable but its toggle would be refused.
+    /// The capability the UI offers must come from the declared format and key:
+    /// a YAML row is readable but its toggle would be refused, and so is a file
+    /// whose server map has no key to write under or sits on a dotted path.
     #[test]
-    fn only_the_formats_the_editor_writes_are_writable() {
+    fn only_the_sources_the_editor_can_write_are_writable() {
         for source in super::MCP_SOURCES {
             let yaml = matches!(
                 source.format,
                 super::McpFormat::Yaml | super::McpFormat::YamlList
             );
+            let writable = !yaml && !source.key.is_empty() && !source.key.contains('.');
             assert_eq!(
-                !source.format.writable(),
-                yaml,
+                source.format.writable_under(source.key),
+                writable,
                 "{} ({})",
                 source.label,
                 source.path.raw
             );
+        }
+
+        for path in [
+            "~/.aider-desk/mcp-servers.json",
+            "~/.openclaw/openclaw.json",
+            "~/.config/gptme/config.toml",
+        ] {
+            let source = super::MCP_SOURCES
+                .iter()
+                .find(|source| source.path.raw == path)
+                .unwrap_or_else(|| panic!("a source is declared for {path}"));
+            assert!(
+                !source.format.writable_under(source.key),
+                "{path} must not offer an edit"
+            );
+        }
+    }
+
+    /// Each surveyed CLI names its own binary, its data directory, its server
+    /// file and its skill library, so a dropped or renamed path fails here
+    /// rather than as a missing row on the user's machine.
+    #[test]
+    fn the_surveyed_clis_declare_their_files() {
+        for (id, bin, mcp, key, skills) in [
+            (
+                "devin",
+                "devin",
+                "~/.config/devin/mcp_config.json",
+                "mcpServers",
+                "~/.config/devin/skills",
+            ),
+            (
+                "tabnine",
+                "tabnine",
+                "~/.tabnine/agent/settings.json",
+                "mcpServers",
+                "~/.tabnine/agent/skills",
+            ),
+            (
+                "rovodev",
+                "acli",
+                "~/.rovodev/mcp.json",
+                "mcpServers",
+                "~/.rovodev/skills",
+            ),
+            (
+                "aider-desk",
+                "",
+                "~/.aider-desk/mcp-servers.json",
+                "",
+                "~/.aider-desk/skills",
+            ),
+            (
+                "openinterpreter",
+                "interpreter",
+                "~/.openinterpreter/config.toml",
+                "mcp_servers",
+                "~/.openinterpreter/skills",
+            ),
+            (
+                "gptme",
+                "gptme",
+                "~/.config/gptme/config.toml",
+                "mcp.servers",
+                "~/.config/gptme/skills",
+            ),
+            (
+                "openclaw",
+                "openclaw",
+                "~/.openclaw/openclaw.json",
+                "mcp.servers",
+                "~/.openclaw/skills",
+            ),
+        ] {
+            let def = agent(id).unwrap_or_else(|| panic!("{id} is a registry agent"));
+            if !bin.is_empty() {
+                assert!(def.bins.contains(&bin), "{id} declares the {bin} binary");
+            }
+
+            let source = super::MCP_SOURCES
+                .iter()
+                .find(|source| source.path.raw == mcp)
+                .unwrap_or_else(|| panic!("{id} declares {mcp}"));
+            assert!(source.owners.contains(&id), "{mcp} belongs to {id}");
+            assert_eq!(source.key, key, "{mcp} key");
+
+            let library = SKILL_SOURCES
+                .iter()
+                .find(|source| source.path.raw == skills)
+                .unwrap_or_else(|| panic!("{id} declares {skills}"));
+            assert!(library.owners.contains(&id), "{skills} belongs to {id}");
         }
     }
 

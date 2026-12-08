@@ -515,7 +515,7 @@ fn cmd_mcp(
                     p.amber("app")
                 } else if !s.writable {
                     // Shared rows belong to another agent's file; the rest are
-                    // formats Agent Toolbox reads but does not write.
+                    // files the editor reads but cannot write.
                     p.dim(if s.shared { "shared" } else { "read" })
                 } else {
                     p.dim("file")
@@ -545,7 +545,7 @@ fn cmd_mcp(
         p.dim("edit:"),
         p.dim("file — editable here"),
         p.dim("shared — read in from another agent's file"),
-        p.dim("read — a format Agent Toolbox reads but cannot write yet"),
+        p.dim("read — a file Agent Toolbox reads but cannot edit"),
         p.amber("app"),
         p.dim("— stored in the app's database; change it inside the app"),
     );

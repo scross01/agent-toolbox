@@ -105,7 +105,7 @@ pub fn read_all() -> McpReadout {
                     registry::shared_readers(source.path.raw),
                     &display,
                     &raw,
-                    Some(source.format),
+                    Some((source.format, source.key)),
                 )
             }
             Err(detail) => {
@@ -367,12 +367,14 @@ fn publish(
     readers: &[&str],
     display: &str,
     raw: &str,
-    // `None` for an application database: the app owns that write, so the row
-    // is neither a config file nor writable here.
-    format: Option<McpFormat>,
+    // The source's format and its key, or `None` for an application database:
+    // the app owns that write, so the row is neither a config file nor writable
+    // here. A bare map and a dotted key are read, but no writer can plan their
+    // toggle, so those rows report themselves as read-only too.
+    file: Option<(McpFormat, &str)>,
 ) {
-    let read_only = format.is_none();
-    let writable = format.is_some_and(McpFormat::writable);
+    let read_only = file.is_none();
+    let writable = file.is_some_and(|(format, key)| format.writable_under(key));
     for (name, entry) in parsed {
         let mut base = normalise(&name, entry, owners, readers, display, raw);
         base.read_only = read_only;
@@ -589,7 +591,14 @@ fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::Table
 
 fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
-    let Some(found) = json_key(&value, key) else {
+    // An empty key means the file is the server map itself (AiderDesk), so the
+    // root object is read instead of a member of it.
+    let found = if key.is_empty() {
+        Some(&value)
+    } else {
+        json_key(&value, key)
+    };
+    let Some(found) = found else {
         if key_parent_present(&value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
@@ -601,8 +610,13 @@ fn read_json(raw: &str, key: &str) -> Result<Read, String> {
         if empty_shape(found) {
             return Ok(Read::absent());
         }
+        let where_ = if key.is_empty() {
+            "the file".to_string()
+        } else {
+            format!("`{key}`")
+        };
         return Ok(Read::wrong(format!(
-            "`{key}` is present but not a mapping of servers"
+            "{where_} is present but not a mapping of servers"
         )));
     };
     let mut read = Read::default();
@@ -694,11 +708,25 @@ fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
+/// Look a key up flat first, then as a dotted path, so gptme's
+/// `[[mcp.servers]]` tables read the same as a top-level table.
+fn toml_item<'a>(doc: &'a toml_edit::DocumentMut, key: &str) -> Option<&'a toml_edit::Item> {
+    if let Some(found) = doc.get(key) {
+        return Some(found);
+    }
+    let mut parts = key.split('.');
+    let mut item = doc.get(parts.next()?)?;
+    for part in parts {
+        item = item.as_table_like()?.get(part)?;
+    }
+    Some(item)
+}
+
 fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
     let doc: toml_edit::DocumentMut = raw
         .parse()
         .map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let Some(item) = doc.get(key) else {
+    let Some(item) = toml_item(&doc, key) else {
         return Ok(Read::absent());
     };
 
@@ -1061,6 +1089,66 @@ disabled = true
         assert!(!servers[2].1.enabled);
     }
 
+    /// Grok Build keeps hooks and compatibility flags in the same TOML file as
+    /// its `[mcp_servers.<name>]` tables; only the tables are servers, and its
+    /// command and args are read like Codex's.
+    #[test]
+    fn grok_toml_servers_are_read_beside_its_other_settings() {
+        let raw = "[compat.claude]\nhooks = false\n\n[mcp_servers.playwright]\ncommand = \"npx\"\nargs = [\"@playwright/mcp@latest\"]\n";
+        let servers = read_toml(raw, "mcp_servers").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "playwright");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+        assert_eq!(servers[0].1.args, vec!["@playwright/mcp@latest"]);
+        assert!(servers[0].1.enabled);
+    }
+
+    /// AiderDesk writes the server map as the whole file, with no wrapper key.
+    #[test]
+    fn a_bare_server_map_is_read_from_the_root() {
+        let raw = r#"{"context7":{"command":"npx","args":["-y","@upstash/context7-mcp"]}}"#;
+        let servers = read_json(raw, "").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "context7");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+        assert_eq!(servers[0].1.args, vec!["-y", "@upstash/context7-mcp"]);
+    }
+
+    /// gptme nests its table array under `[mcp]`, so the declared key is a path.
+    #[test]
+    fn gptme_nested_toml_servers_are_read() {
+        let raw = "[mcp]\nenabled = true\n\n[[mcp.servers]]\nname = \"time\"\ncommand = \"uvx\"\nargs = [\"mcp-server-time\"]\n";
+        let servers = read_toml(raw, "mcp.servers").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "time");
+        assert_eq!(servers[0].1.command.as_deref(), Some("uvx"));
+        assert_eq!(servers[0].1.args, vec!["mcp-server-time"]);
+    }
+
+    /// OpenClaw nests its servers one level down under `mcp`.
+    #[test]
+    fn openclaw_nested_key_is_read() {
+        let raw = r#"{"mcp":{"servers":{"files":{"command":"npx","args":["server-files"]}}}}"#;
+        let servers = read_json(raw, "mcp.servers").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "files");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+    }
+
+    /// MiniMax Code keeps a `mcpServers` map in its data directory.
+    #[test]
+    fn minimax_json_servers_are_read() {
+        let raw = r#"{"mcpServers":{"agentmail":{"command":"npx","args":["-y","agentmail-mcp"],"env":{"API_KEY":"plain-secret-value"}}}}"#;
+        let servers = read_json(raw, "mcpServers").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "agentmail");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+        assert_eq!(
+            servers[0].1.env.get("API_KEY").map(String::as_str),
+            Some("plain-secret-value")
+        );
+    }
+
     #[test]
     fn gemini_http_url_reads_as_http() {
         let raw = r#"{"mcpServers":{"context7":{"httpUrl":"https://mcp.context7.com/mcp"}}}"#;
@@ -1198,9 +1286,26 @@ disabled = true
             &[],
             "~/.config/goose/config.yaml",
             "",
-            Some(McpFormat::Yaml),
+            Some((McpFormat::Yaml, "extensions")),
         );
         assert!(!out.servers[0].writable, "a YAML row is not editable here");
+
+        // A dotted key is read, but no writer follows the path.
+        let mut nested = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut nested,
+            vec![("x".into(), Entry::new())],
+            &["openclaw"],
+            &[],
+            "~/.openclaw/openclaw.json",
+            "",
+            Some((McpFormat::Jsonc, "mcp.servers")),
+        );
+        assert!(!nested.servers[0].writable, "a dotted key is not editable");
 
         let mut database = McpReadout {
             servers: Vec::new(),
