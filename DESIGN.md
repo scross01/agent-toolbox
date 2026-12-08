@@ -408,7 +408,7 @@ listed as unmapped rather than silently dropped.
 `registry::USAGE_ALIASES` maps Agents View's harness names onto registry ids and
 is matched before an id, so an alias can redirect a harness that shares one; a
 test pins the single alias that does (Agents View's `freebuff` is the CLI, the
-registry id `freebuff` is the desktop app).
+registry id `freebuff` is Freebuff Desktop).
 
 ## Motion
 

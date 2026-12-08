@@ -517,7 +517,7 @@ pub const AGENTS: &[AgentDef] = &[
     // configuration, so they are separate agents rather than two surfaces.
     AgentDef {
         id: "freebuff",
-        name: "Freebuff",
+        name: "Freebuff Desktop",
         kind: AgentKind::Desktop,
         bins: &[],
         roots: &[],
@@ -1323,6 +1323,20 @@ mod tests {
     /// trees, so one row cannot describe both: the CLI keeps a binary and the
     /// Codex-style state, the app keeps a bundle and its Application Support
     /// data, and neither inherits the other's surface.
+    /// Both installs are called Freebuff, so the labels have to carry the
+    /// surface; otherwise two rows in the list read as the same product twice.
+    #[test]
+    fn the_two_freebuff_installs_are_named_apart() {
+        assert_eq!(
+            agent("freebuff").map(|def| def.name),
+            Some("Freebuff Desktop")
+        );
+        assert_eq!(
+            agent("freebuff-cli").map(|def| def.name),
+            Some("Freebuff CLI")
+        );
+    }
+
     #[test]
     fn augure_is_two_agents_with_their_own_surfaces() {
         let cli = agent("augure-cli").expect("the CLI is a registry agent");

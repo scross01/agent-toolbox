@@ -187,8 +187,8 @@ matches no registry id would otherwise be dropped on the floor.
 (`kilo-legacy` → `kilo`, `augure-code` → `augure-cli`, `freebuff` →
 `freebuff-cli`, `freebuff-desktop` → `freebuff`), so their sessions attach to
 the right row. An alias is consulted before the registry id, because
-Agents View's `freebuff` is the CLI while the registry id `freebuff` is the
-desktop app. A harness with no registry row (`forge`, `zed`, `deepseek-harness`,
+Agents View's `freebuff` is the CLI while the registry id `freebuff` is
+Freebuff Desktop. A harness with no registry row (`forge`, `zed`, `deepseek-harness`,
 `vscode-copilot`) is left unmapped rather than guessed onto an unrelated agent,
 and is listed in the usage response so the gap is visible instead of silent.
 

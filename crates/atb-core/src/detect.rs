@@ -7,9 +7,9 @@
 //! config-only when only a config directory does. The two are
 //! reported separately because a vendor can ship both, and because a desktop
 //! app's configuration frequently lives somewhere the CLI never touches
-//! (Freebuff: `~/.freebuff` for the CLI, `~/Library/Application Support/Freebuff`
-//! for the app; Claude: `~/.claude.json` against the app's own
-//! `claude_desktop_config.json`).
+//! (Freebuff Desktop: `~/Library/Application Support/Freebuff` for the app,
+//! `~/.config/manicode` for the CLI; Claude: `~/.claude.json` against the app's
+//! own `claude_desktop_config.json`).
 
 use crate::desktop;
 use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
