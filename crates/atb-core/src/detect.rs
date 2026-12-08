@@ -2,13 +2,15 @@
 //!
 //! Each installation surface is judged on its own signals. A CLI is installed
 //! when its binary is on `$PATH`; a desktop app is installed when its bundle
-//! exists; either is config-only when only a config directory does. The two are
+//! exists on macOS or its verified desktop entry exists on Linux; either is
+//! config-only when only a config directory does. The two are
 //! reported separately because a vendor can ship both, and because a desktop
 //! app's configuration frequently lives somewhere the CLI never touches
 //! (Freebuff: `~/.freebuff` for the CLI, `~/Library/Application Support/Freebuff`
 //! for the app; Claude: `~/.claude.json` against the app's own
 //! `claude_desktop_config.json`).
 
+use crate::desktop;
 use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
 use crate::paths;
 use crate::registry::{self, AgentDef};
@@ -56,16 +58,35 @@ pub fn aggregate(surfaces: &[SurfaceState]) -> InstallState {
 }
 
 pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
+    detect_in(agent, usage, &desktop::Catalog::load())
+}
+
+fn detect_in(agent: &AgentDef, usage: Option<&UsageState>, catalog: &desktop::Catalog) -> Agent {
     let binary = agent.bins.iter().find_map(|b| paths::which(b));
-    let app = if agent.app.is_empty() {
+    // macOS names a desktop application as a bundle; Linux names it as a
+    // desktop entry. Either is the surface's install signal, and neither is
+    // guessed: a directory that only happens to exist is not an installation.
+    let bundle = if agent.app.is_empty() {
         None
     } else {
         let bundle = paths::app_bundle(agent.app);
         bundle.exists().then_some(bundle)
     };
+    let entry = if agent.linux_app.is_empty() {
+        None
+    } else {
+        catalog.find(agent.linux_app)
+    };
+    let app = bundle
+        .clone()
+        .or_else(|| entry.map(|entry| entry.file.clone()));
     // The desktop surface names its own executable, which is not always the
-    // bundle's name (Unsloth runs `unsloth-studio`).
-    let desktop_binary = app.as_deref().and_then(paths::bundle_executable);
+    // bundle's name (Unsloth runs `unsloth-studio`); a desktop entry names it in
+    // `Exec=`, already resolved to a file that exists.
+    let desktop_binary = match &bundle {
+        Some(bundle) => paths::bundle_executable(bundle),
+        None => entry.and_then(|entry| entry.exec.clone()),
+    };
 
     let cli_roots = roots_of(agent.roots);
     let declared_desktop_roots = registry::desktop_roots(agent.id);
@@ -93,7 +114,7 @@ pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
 
     // The desktop surface is probed at its own config location, which may be
     // entirely separate from the CLI's.
-    if !agent.app.is_empty() || !declared_desktop_roots.is_empty() {
+    if !agent.app.is_empty() || !agent.linux_app.is_empty() || !declared_desktop_roots.is_empty() {
         let surface = if agent.kind == AgentKind::IdeExtension {
             Surface::Ide
         } else {
@@ -170,9 +191,12 @@ fn listed(agent: &Agent) -> bool {
 }
 
 pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
+    // One walk of the applications directories, however many agents look up an
+    // entry in it.
+    let catalog = desktop::Catalog::load();
     let mut agents: Vec<Agent> = registry::AGENTS
         .iter()
-        .map(|a| detect(a, usage))
+        .map(|a| detect_in(a, usage, &catalog))
         .filter(listed)
         .collect();
     // Installed first, then config-only, then absent; by name within a group.
@@ -196,6 +220,41 @@ pub fn kind_label(kind: AgentKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A desktop entry is the Linux install signal: one verified entry makes the
+    /// desktop surface installed even though no `.app` bundle exists.
+    #[test]
+    fn a_verified_desktop_entry_reads_as_an_installed_desktop_app() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("cherry.desktop"),
+            "[Desktop Entry]\nName=Cherry Studio\nExec=/nowhere/Cherry\n",
+        )
+        .unwrap();
+
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        let def = registry::agent("cherry").expect("cherry is a registry agent");
+        let agent = detect_in(def, None, &catalog);
+
+        assert_eq!(agent.state, InstallState::Installed);
+        let surface = agent
+            .surfaces
+            .iter()
+            .find(|surface| surface.surface == Surface::Desktop)
+            .expect("a desktop surface");
+        assert!(surface
+            .app
+            .as_deref()
+            .is_some_and(|path| path.ends_with("cherry.desktop")));
+        assert_eq!(
+            surface.binary, None,
+            "an absent Exec target names no binary"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn root(exists: bool) -> RootInfo {
         RootInfo {

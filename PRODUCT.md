@@ -81,7 +81,8 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 **Scan.** Known harness locations come from a declarative registry seeded from
 Agents View's 84-entry registry of agent roots, extended with each harness's
 MCP and skills paths. Detection combines three signals rather than one:
-binary-on-PATH, config-root presence, and desktop app bundle presence. All three
+binary-on-PATH, config-root presence, and desktop app presence — the bundle on
+macOS, the desktop entry on Linux. All three
 are reported separately, because a leftover `~/.cursor` is not an installation.
 Executables under `~/.cmuxterm` are skipped by name: cmux puts per-terminal
 wrapper scripts there, so one is never reported as an agent's binary and the real

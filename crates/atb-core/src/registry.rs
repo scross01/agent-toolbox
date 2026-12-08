@@ -19,6 +19,10 @@ pub struct AgentDef {
     pub roots: &'static [&'static str],
     /// macOS application bundle name, without `.app`.
     pub app: &'static str,
+    /// The `Name=` of the verified Linux desktop entry that launches the app,
+    /// empty when none. Linux has no application bundle, so this is the desktop
+    /// surface's install signal there; see `desktop::Catalog`.
+    pub linux_app: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +66,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["claude"],
         roots: &[".claude"],
         app: "Claude",
+        linux_app: "",
     },
     AgentDef {
         id: "codex",
@@ -70,6 +75,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["codex"],
         roots: &[".codex"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "opencode",
@@ -78,6 +84,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["opencode"],
         roots: &[".config/opencode", ".local/share/opencode"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "kilo",
@@ -89,6 +96,7 @@ pub const AGENTS: &[AgentDef] = &[
         // Kilo's own.
         roots: &[".config/kilo", ".kilocode", ".kilo"],
         app: "Kilo",
+        linux_app: "",
     },
     AgentDef {
         id: "crush",
@@ -98,6 +106,7 @@ pub const AGENTS: &[AgentDef] = &[
         // Skills live under ~/.config/crush; ~/.crush holds the rest.
         roots: &[".crush", ".config/crush"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "vibe",
@@ -106,6 +115,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["vibe"],
         roots: &[".vibe"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "poolside",
@@ -114,6 +124,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["pool"],
         roots: &[".config/poolside"],
         app: "",
+        linux_app: "",
     },
     // Retired by its vendor. Kept for leftover configuration only; see
     // `discontinued`.
@@ -124,6 +135,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["continue"],
         roots: &[".continue"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "ollama",
@@ -132,6 +144,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["ollama"],
         roots: &[".ollama"],
         app: "Ollama",
+        linux_app: "",
     },
     // Retired by its vendor. Kept for leftover configuration only; see
     // `discontinued`.
@@ -142,6 +155,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["gemini"],
         roots: &[".gemini"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "copilot",
@@ -150,6 +164,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["copilot"],
         roots: &[".copilot"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "qwen",
@@ -158,6 +173,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["qwen"],
         roots: &[".qwen"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "amp",
@@ -166,6 +182,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["amp"],
         roots: &[".local/share/amp", ".config/amp"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "aider",
@@ -174,6 +191,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["aider"],
         roots: &[".aider"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "goose",
@@ -183,6 +201,7 @@ pub const AGENTS: &[AgentDef] = &[
         // ~/.goose is the older skills directory; both are Goose's own.
         roots: &[".config/goose", ".goose"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "augment",
@@ -191,6 +210,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["augment"],
         roots: &[".augment"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "cursor",
@@ -199,6 +219,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["cursor-agent"],
         roots: &[".cursor"],
         app: "Cursor",
+        linux_app: "",
     },
     AgentDef {
         id: "zed",
@@ -207,6 +228,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["zed"],
         roots: &[".config/zed"],
         app: "Zed",
+        linux_app: "",
     },
     AgentDef {
         id: "windsurf",
@@ -215,6 +237,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[".codeium/windsurf"],
         app: "Windsurf",
+        linux_app: "",
     },
     AgentDef {
         id: "antigravity",
@@ -225,6 +248,7 @@ pub const AGENTS: &[AgentDef] = &[
         // runtime, skills included, under ~/.agent.
         roots: &[".antigravity-ide", ".agent"],
         app: "Antigravity",
+        linux_app: "",
     },
     AgentDef {
         id: "factory",
@@ -233,6 +257,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["droid"],
         roots: &[".factory"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "kimi",
@@ -241,6 +266,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["kimi"],
         roots: &[".kimi", ".kimi-code"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "iflow",
@@ -249,6 +275,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["iflow"],
         roots: &[".iflow"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "zencoder",
@@ -257,6 +284,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["zencoder"],
         roots: &[".zencoder"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "openhands",
@@ -265,6 +293,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["openhands"],
         roots: &[".openhands"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "kiro",
@@ -273,6 +302,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["kiro"],
         roots: &[".kiro"],
         app: "Kiro",
+        linux_app: "",
     },
     AgentDef {
         id: "trae",
@@ -281,6 +311,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["trae"],
         roots: &[".trae"],
         app: "Trae",
+        linux_app: "",
     },
     AgentDef {
         id: "junie",
@@ -289,6 +320,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["junie"],
         roots: &[".junie"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "mimocode",
@@ -298,6 +330,7 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[".mimocode", ".local/share/mimocode"],
         // The desktop app is branded Xiaomi MiMo AI and bundles the same engine.
         app: "Xiaomi MiMo AI",
+        linux_app: "",
     },
     AgentDef {
         id: "nanocoder",
@@ -306,6 +339,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["nanocoder"],
         roots: &[".nanocoder"],
         app: "",
+        linux_app: "",
     },
     // The editor itself, which is what holds an MCP list and hosts the Copilot,
     // Cline and Roo Code extensions below. Its `code` launcher is not a second
@@ -317,6 +351,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &["Library/Application Support/Code/User"],
         app: "Visual Studio Code",
+        linux_app: "",
     },
     AgentDef {
         id: "cline",
@@ -328,6 +363,7 @@ pub const AGENTS: &[AgentDef] = &[
             ".cline",
         ],
         app: "",
+        linux_app: "",
     },
     // Retired by its vendor. Kept for leftover configuration only; see
     // `discontinued`.
@@ -341,6 +377,7 @@ pub const AGENTS: &[AgentDef] = &[
             ".roo",
         ],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "zcode",
@@ -349,6 +386,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["zcode"],
         roots: &[".zcode"],
         app: "ZCode",
+        linux_app: "",
     },
     AgentDef {
         id: "hermes",
@@ -357,6 +395,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["hermes"],
         roots: &[".hermes"],
         app: "",
+        linux_app: "Hermes",
     },
     AgentDef {
         id: "commandcode",
@@ -365,6 +404,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["commandcode"],
         roots: &[".commandcode"],
         app: "Command Code",
+        linux_app: "",
     },
     AgentDef {
         id: "pi",
@@ -373,6 +413,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["pi"],
         roots: &[".pi"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "qoder",
@@ -381,6 +422,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["qoder"],
         roots: &[".qoder"],
         app: "Qoder",
+        linux_app: "",
     },
     AgentDef {
         id: "codebuddy",
@@ -389,6 +431,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["codebuddy"],
         roots: &[".codebuddy"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "cherry",
@@ -397,6 +440,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[".cherrystudio"],
         app: "Cherry Studio",
+        linux_app: "Cherry Studio",
     },
     AgentDef {
         id: "jan",
@@ -405,6 +449,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[".jan"],
         app: "Jan",
+        linux_app: "",
     },
     AgentDef {
         id: "chatgpt",
@@ -413,6 +458,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[],
         app: "ChatGPT",
+        linux_app: "",
     },
     AgentDef {
         id: "openworker",
@@ -421,6 +467,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[".config/coworker"],
         app: "OpenWorker",
+        linux_app: "",
     },
     AgentDef {
         id: "warp",
@@ -429,6 +476,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[".warp"],
         app: "Warp",
+        linux_app: "",
     },
     // Meta's Muse agent app keeps no global config on disk: its settings live in
     // user defaults and its MCP servers come from a project `.mcp.json`, which is
@@ -440,6 +488,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[],
         app: "Muse",
+        linux_app: "",
     },
     // Nod runs a local VM (Lima) per install and keeps everything inside it, so
     // there is no file on this side to point at either.
@@ -450,6 +499,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[],
         app: "Nod",
+        linux_app: "",
     },
     // Freebuff's desktop app and its CLI are separate installs with separate
     // configuration, so they are separate agents rather than two surfaces.
@@ -460,6 +510,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[],
         app: "Freebuff",
+        linux_app: "Freebuff",
     },
     AgentDef {
         id: "freebuff-cli",
@@ -468,6 +519,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["freebuff"],
         roots: &[".config/manicode"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "antigravity-cli",
@@ -476,6 +528,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["agy"],
         roots: &[],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "jcode",
@@ -484,6 +537,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["jcode"],
         roots: &[".jcode"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "omp",
@@ -492,6 +546,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["omp"],
         roots: &[".omp"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "smallcode",
@@ -500,6 +555,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["smallcode"],
         roots: &[".config/smallcode", ".smallcode"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "augure",
@@ -508,6 +564,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["augure"],
         roots: &[".config/augure"],
         app: "Augure",
+        linux_app: "",
     },
     AgentDef {
         id: "unsloth",
@@ -516,6 +573,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["unsloth"],
         roots: &[".unsloth"],
         app: "Unsloth",
+        linux_app: "",
     },
     AgentDef {
         id: "hanzo",
@@ -524,6 +582,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["hanzo"],
         roots: &[".hanzo"],
         app: "",
+        linux_app: "",
     },
     AgentDef {
         id: "codebuff",
@@ -532,6 +591,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &["codebuff"],
         roots: &[],
         app: "",
+        linux_app: "",
     },
 ];
 
@@ -542,11 +602,13 @@ pub const AGENTS: &[AgentDef] = &[
 /// A table rather than a match so the ids can be held to `AGENTS`: an id that
 /// names no agent detaches its app's configuration with nothing to show for it.
 const DESKTOP_ROOTS: &[(&str, &[&str])] = &[
-    // The app keeps its data under Application Support and ~/.config.
+    // The app keeps its data under Application Support on macOS, under
+    // ~/.config on Linux; ~/.config/freebuff-desktop is the CLI's desktop state.
     (
         "freebuff",
         &[
             "Library/Application Support/Freebuff",
+            ".config/Freebuff",
             ".config/freebuff-desktop",
         ],
     ),
@@ -554,7 +616,14 @@ const DESKTOP_ROOTS: &[(&str, &[&str])] = &[
     ("claude", &["Library/Application Support/Claude"]),
     // The app's agents, skill library and database all live under its data dir;
     // ~/.cherrystudio is only its preference file.
-    ("cherry", &["Library/Application Support/CherryStudio"]),
+    // Linux builds keep the same internal layout under ~/.config.
+    (
+        "cherry",
+        &[
+            "Library/Application Support/CherryStudio",
+            ".config/CherryStudio",
+        ],
+    ),
     ("kilo", &["Library/Application Support/Kilo Desktop"]),
     ("commandcode", &["Library/Application Support/Command Code"]),
     ("augure", &["Library/Application Support/Augure"]),
@@ -1151,7 +1220,7 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{agent, desktop_roots, usage_agent_id, SKILL_SOURCES, USAGE_ALIASES};
+    use super::{agent, desktop_roots, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES};
     use crate::paths;
 
     /// The symlink-place rule decides whether a link points inside the agent's
@@ -1251,6 +1320,20 @@ mod tests {
         unknown.sort_unstable();
         unknown.dedup();
         assert!(unknown.is_empty(), "unknown agent ids: {unknown:?}");
+    }
+
+    /// Two agents claiming one entry would report the same installation twice.
+    #[test]
+    fn every_linux_app_entry_is_declared_once() {
+        let mut seen: Vec<&str> = Vec::new();
+        for agent in AGENTS.iter().filter(|agent| !agent.linux_app.is_empty()) {
+            assert!(
+                !seen.contains(&agent.linux_app),
+                "two agents claim the desktop entry {}",
+                agent.linux_app
+            );
+            seen.push(agent.linux_app);
+        }
     }
 
     #[test]

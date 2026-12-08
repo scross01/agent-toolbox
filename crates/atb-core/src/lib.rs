@@ -5,6 +5,7 @@
 //! about what is installed. Nothing in the UI layer parses a config file.
 
 pub mod config;
+pub mod desktop;
 pub mod detect;
 pub mod edit;
 pub mod findings;

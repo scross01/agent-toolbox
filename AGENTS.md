@@ -33,12 +33,17 @@ make code fit.
 
 ```sh
 cargo build                                   # workspace, debug
-cargo test --workspace                        # 51 core + 3 CLI tests
+cargo test --workspace                        # 63 core + 3 CLI tests
 cargo clippy --workspace --all-targets
 cargo run -p atb-cli -- skills                # CLI args go after --
 npm --prefix ui run build                     # tsc --noEmit + vite build
 npm run desktop:build -- --bundles app        # Tauri CLI: bundled .app
 ```
+
+On Linux, Homebrew's `pkg-config` (a dependency of brew's `rust`) sees only
+Homebrew's prefix, so the workspace build stops in `gdk-sys`; export
+`PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig` before
+any `cargo` command there. The other Linux prerequisites are in `README.md`.
 
 The Tauri CLI is a dev dependency of the root `package.json` (`npm install`,
 then `npm run desktop:dev` or `desktop:build`). Both desktop paths are in

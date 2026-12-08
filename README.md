@@ -29,6 +29,42 @@ That builds `ui/dist`, compiles release with the `custom-protocol` feature — t
 
 For a bare binary without the bundle: `cargo build --release -p atb-desktop --features custom-protocol`, then `./target/release/atb-desktop`.
 
+### Linux prerequisites
+
+Rust comes from Homebrew (`brew install rust`) or rustup, and the Tauri shell
+needs the WebKitGTK 4.1 development headers:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+Homebrew's `pkg-config` arrives with brew's `rust` and searches only Homebrew's
+own prefix, so the GTK and WebKit `.pc` files under `/usr` are invisible and the
+build stops in `gdk-sys`. Point it at them before building:
+
+```sh
+export PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+```
+
+Linux bundles are `deb`, `rpm` and `appimage`, so the packaging step is
+`npm run desktop:build -- --bundles deb` rather than the macOS `--bundles app`.
+
+AppImage needs one more thing. Tauri hands the AppDir to `linuxdeploy`, whose GTK
+plugin installs GLib's schemas with
+`cp /usr/share/glib-2.0/schemas --archive --parents --target-directory=<AppDir>/`.
+Where the system `cp` is uutils coreutils (Ubuntu 26.04 packages it as
+`coreutils-from-uutils`; `cp --version` says "uutils coreutils"), that call answers
+`cp: … are the same file` and copies nothing, so the bundle aborts with
+`failed to run linuxdeploy`. Put GNU coreutils in front of it for the build:
+
+```sh
+brew install coreutils
+export PATH="/home/linuxbrew/.linuxbrew/opt/coreutils/libexec/gnubin:$PATH"
+
+npm run desktop:build -- --bundles deb,appimage
+```
+
 ## CLI (`atb`)
 
 The CLI is the engine the desktop app runs on; it scans this machine's agent directories and needs no config of its own.

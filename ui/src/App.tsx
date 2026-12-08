@@ -55,6 +55,10 @@ class Boundary extends Component<
   }
 }
 
+/// The palette opens on ⌘K on macOS and Ctrl K everywhere else, so the hint in
+/// the search box names the key the platform actually has.
+const SEARCH_SHORTCUT = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
+
 const SOURCE_NOTE: Record<Loaded["source"], string | null> = {
   tauri: null,
   server: null,
@@ -222,7 +226,7 @@ export default function App() {
 
         <button className="searchbox" onClick={() => setPalette(true)} aria-label="Open search">
           <span>Search agents, servers, skills…</span>
-          <kbd>⌘K</kbd>
+          <kbd>{SEARCH_SHORTCUT}</kbd>
         </button>
 
         <button
