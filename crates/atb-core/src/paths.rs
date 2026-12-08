@@ -1,10 +1,20 @@
 //! Path helpers. `~` expansion is done here and nowhere else.
 
+use crate::platform::Os;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+/// The user's home directory: `HOME` on Unix, `USERPROFILE` on Windows. Each
+/// falls back to the other — Git Bash exports `HOME`, but as a POSIX path that a
+/// native Windows build cannot resolve, so the native variable wins there.
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
+    let vars: &[&str] = if Os::current() == Os::Windows {
+        &["USERPROFILE", "HOME"]
+    } else {
+        &["HOME", "USERPROFILE"]
+    };
+    vars.iter()
+        .find_map(std::env::var_os)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"))
 }
@@ -59,29 +69,56 @@ const WRAPPER_ROOTS: &[&str] = &[".cmuxterm"];
 /// name resolved on the ambient `PATH` alone would read a brew-installed CLI as
 /// absent.
 pub fn binary(declared: &str) -> Option<PathBuf> {
+    binary_on(declared, Os::current())
+}
+
+pub fn binary_on(declared: &str, os: Os) -> Option<PathBuf> {
     if declared.starts_with('~') || declared.starts_with('/') {
         let path = root(declared);
-        return path.is_file().then_some(path);
+        return executable_candidates(&path, os)
+            .into_iter()
+            .find(|candidate| candidate.is_file());
     }
-    which(declared)
+    which_on(declared, os)
 }
 
 /// Resolve a binary name on `$PATH` and in Homebrew's `bin`, ignoring wrapper
 /// paths.
 pub fn which(bin: &str) -> Option<PathBuf> {
-    which_with_prefix(bin, homebrew_prefix())
+    which_on(bin, Os::current())
 }
 
-/// The search itself, with Homebrew's prefix handed in rather than read, so a
-/// test can pin the env-only rule without touching the process environment.
-fn which_with_prefix(bin: &str, prefix: Option<PathBuf>) -> Option<PathBuf> {
+fn which_on(bin: &str, os: Os) -> Option<PathBuf> {
+    which_with_prefix(bin, homebrew_prefix(), os)
+}
+
+/// The search itself, with Homebrew's prefix and the platform handed in rather
+/// than read, so a test can pin the rules without touching the process
+/// environment. Homebrew is a Unix installation, so its `bin` is never searched
+/// for a Windows build.
+fn which_with_prefix(bin: &str, prefix: Option<PathBuf>, os: Os) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let homebrew_bin = prefix.map(|prefix| prefix.join("bin"));
+    let homebrew_bin = prefix
+        .filter(|_| os != Os::Windows)
+        .map(|prefix| prefix.join("bin"));
 
     std::env::split_paths(&path)
         .chain(homebrew_bin)
-        .map(|dir| dir.join(bin))
+        .flat_map(|dir| executable_candidates(&dir.join(bin), os))
         .find(|candidate| candidate.is_file() && !is_wrapper(candidate))
+}
+
+/// A declared executable and its platform's suffixes. On Windows a bare name
+/// such as `claude` is installed as `claude.exe` or an npm `claude.cmd`, so the
+/// bare file alone would read as absent.
+fn executable_candidates(path: &Path, os: Os) -> Vec<PathBuf> {
+    let mut out = vec![path.to_path_buf()];
+    if os == Os::Windows && path.extension().is_none() {
+        for suffix in ["exe", "cmd", "bat", "com"] {
+            out.push(path.with_extension(suffix));
+        }
+    }
+    out
 }
 
 /// Homebrew's prefix, as `HOMEBREW_PREFIX` gives it and from nothing else. A
@@ -214,20 +251,51 @@ mod tests {
     /// `HOMEBREW_PREFIX` is the only source of a Homebrew prefix: given one, its
     /// `bin` is searched; given none, nothing is assumed in its place.
     #[test]
-    fn homebrew_bin_is_searched_only_with_a_prefix() {
+    fn homebrew_bin_is_searched_only_with_a_prefix_on_unix() {
         let dir = scratch("prefix");
         let prefix = dir.join("brew");
         std::fs::create_dir_all(prefix.join("bin")).unwrap();
         std::fs::write(prefix.join("bin/atb-prefix-binary"), "").unwrap();
 
         assert_eq!(
-            which_with_prefix("atb-prefix-binary", Some(prefix.clone())),
+            which_with_prefix("atb-prefix-binary", Some(prefix.clone()), Os::Linux),
             Some(prefix.join("bin/atb-prefix-binary"))
         );
         assert_eq!(
-            which_with_prefix("atb-prefix-binary", None),
+            which_with_prefix("atb-prefix-binary", None, Os::Linux),
             None,
             "without a prefix no Homebrew directory is searched"
+        );
+        assert_eq!(
+            which_with_prefix("atb-prefix-binary", Some(prefix.clone()), Os::Windows),
+            None,
+            "Homebrew is not an installation source on Windows"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Windows installs `claude` as `claude.exe` or an npm shim `claude.cmd`;
+    /// without the suffixes a present CLI reads as absent.
+    #[test]
+    fn windows_binaries_try_their_executable_suffixes() {
+        let dir = scratch("exe");
+        let exe = dir.join("atb-agent.exe");
+        std::fs::write(&exe, "").unwrap();
+
+        let bare = dir.join("atb-agent");
+        let candidates = executable_candidates(&bare, Os::Windows);
+        assert!(candidates.contains(&exe));
+        assert_eq!(
+            binary_on(bare.to_str().unwrap(), Os::Windows),
+            Some(exe.clone()),
+            "a bare declared name resolves to its .exe"
+        );
+        assert!(
+            !executable_candidates(&dir.join("atb-agent"), Os::Macos)
+                .iter()
+                .any(|path| path.extension().is_some()),
+            "Unix names carry no implicit suffix"
         );
 
         std::fs::remove_dir_all(&dir).unwrap();

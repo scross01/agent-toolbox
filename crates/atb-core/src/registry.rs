@@ -5,11 +5,16 @@
 //! an installation. A path that does not exist is simply absent — never a false
 //! positive.
 //!
+//! Every path names the platforms it exists on; `platform::ScanPath` carries
+//! that list and resolution drops the rest, so only the current platform's
+//! locations are probed.
+//!
 //! Paths starting with `~/` expand against `$HOME`. Sources may be shared by
 //! several agents (`~/.agents/...`), which is why ownership lives on the source
 //! rather than on the agent.
 
 use crate::model::AgentKind;
+use crate::platform::{common, linux, macos, unix, windows, ScanPath};
 
 pub struct AgentDef {
     pub id: &'static str,
@@ -18,7 +23,9 @@ pub struct AgentDef {
     /// Executable names to resolve on `$PATH` and in Homebrew's `bin`, or the
     /// path a vendor installs its binary at (`~/…`).
     pub bins: &'static [&'static str],
-    pub roots: &'static [&'static str],
+    /// Configuration directories, each tagged with the platforms it exists on;
+    /// a scan resolves only the ones for the machine it runs on.
+    pub roots: &'static [ScanPath],
     /// macOS application bundle name, without `.app`.
     pub app: &'static str,
     /// The `Name=` of the verified Linux desktop entry that launches the app,
@@ -35,7 +42,7 @@ pub enum McpFormat {
 }
 
 pub struct McpSource {
-    pub path: &'static str,
+    pub path: ScanPath,
     pub format: McpFormat,
     /// Top-level key holding the server map, in that vendor's spelling.
     pub key: &'static str,
@@ -47,7 +54,7 @@ pub struct McpSource {
 /// One row per server, with env/args/headers as JSON text columns.
 #[derive(Debug)]
 pub struct McpDbSource {
-    pub path: &'static str,
+    pub path: ScanPath,
     /// Table holding one row per server; see `mcp::read_db` for the columns.
     pub table: &'static str,
     pub owners: &'static [&'static str],
@@ -55,9 +62,17 @@ pub struct McpDbSource {
 }
 
 pub struct SkillSource {
-    pub path: &'static str,
+    pub path: ScanPath,
     pub owners: &'static [&'static str],
     pub label: &'static str,
+}
+
+impl SkillSource {
+    /// Whether this source groups skills into category folders rather than
+    /// holding one directory per skill. See `CATALOG_SKILL_SOURCES`.
+    pub fn is_catalog(&self) -> bool {
+        CATALOG_SKILL_SOURCES.contains(&self.path.raw)
+    }
 }
 
 pub const AGENTS: &[AgentDef] = &[
@@ -66,7 +81,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Claude Code",
         kind: AgentKind::Cli,
         bins: &["claude"],
-        roots: &[".claude"],
+        roots: &[common(".claude")],
         app: "Claude",
         linux_app: "",
     },
@@ -75,7 +90,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Codex",
         kind: AgentKind::Cli,
         bins: &["codex"],
-        roots: &[".codex"],
+        roots: &[common(".codex")],
         app: "",
         linux_app: "",
     },
@@ -86,7 +101,7 @@ pub const AGENTS: &[AgentDef] = &[
         // Its installer drops the binary in its own directory rather than a bin
         // directory on `$PATH`, so the path is declared, never guessed.
         bins: &["opencode", "~/.opencode/bin/opencode"],
-        roots: &[".config/opencode", ".local/share/opencode"],
+        roots: &[common(".config/opencode"), unix(".local/share/opencode")],
         // The desktop app runs the same engine and reads ~/.config/opencode, so
         // it is a second surface of this row rather than a separate agent.
         app: "OpenCode",
@@ -101,9 +116,13 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Zot",
         kind: AgentKind::Cli,
         bins: &["zot"],
-        // Zot's state directory is `$ZOT_HOME`, which is Application Support
-        // on macOS and `$XDG_STATE_HOME/zot` where that is set.
-        roots: &["Library/Application Support/zot"],
+        // Zot's state directory is `$ZOT_HOME`: Application Support on macOS,
+        // `.local/state/zot` on Linux and `%LOCALAPPDATA%\zot` on Windows.
+        roots: &[
+            macos("Library/Application Support/zot"),
+            linux(".local/state/zot"),
+            windows("AppData/Local/zot"),
+        ],
         app: "",
         linux_app: "",
     },
@@ -115,7 +134,7 @@ pub const AGENTS: &[AgentDef] = &[
         // The live config is under ~/.config/kilo; ~/.kilocode and ~/.kilo are
         // left from older installs and still hold skills, so all three are
         // Kilo's own.
-        roots: &[".config/kilo", ".kilocode", ".kilo"],
+        roots: &[common(".config/kilo"), common(".kilocode"), common(".kilo")],
         app: "Kilo",
         linux_app: "",
     },
@@ -124,8 +143,13 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Charm Crush",
         kind: AgentKind::Cli,
         bins: &["crush"],
-        // Skills live under ~/.config/crush; ~/.crush holds the rest.
-        roots: &[".crush", ".config/crush"],
+        // Config lives under ~/.config/crush; ~/.crush holds the rest. Windows
+        // keeps its data under %LOCALAPPDATA%\crush.
+        roots: &[
+            common(".crush"),
+            unix(".config/crush"),
+            windows("AppData/Local/crush"),
+        ],
         app: "",
         linux_app: "",
     },
@@ -134,7 +158,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Mistral Vibe",
         kind: AgentKind::Cli,
         bins: &["vibe"],
-        roots: &[".vibe"],
+        roots: &[common(".vibe")],
         app: "",
         linux_app: "",
     },
@@ -143,7 +167,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Poolside",
         kind: AgentKind::Cli,
         bins: &["pool"],
-        roots: &[".config/poolside"],
+        roots: &[unix(".config/poolside")],
         app: "",
         linux_app: "",
     },
@@ -154,7 +178,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Continue",
         kind: AgentKind::Cli,
         bins: &["continue"],
-        roots: &[".continue"],
+        roots: &[common(".continue")],
         app: "",
         linux_app: "",
     },
@@ -163,7 +187,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Ollama",
         kind: AgentKind::Cli,
         bins: &["ollama"],
-        roots: &[".ollama"],
+        roots: &[common(".ollama")],
         app: "Ollama",
         linux_app: "",
     },
@@ -174,7 +198,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Gemini CLI",
         kind: AgentKind::Cli,
         bins: &["gemini"],
-        roots: &[".gemini"],
+        roots: &[common(".gemini")],
         app: "",
         linux_app: "",
     },
@@ -183,7 +207,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "GitHub Copilot CLI",
         kind: AgentKind::Cli,
         bins: &["copilot"],
-        roots: &[".copilot"],
+        roots: &[common(".copilot")],
         app: "",
         linux_app: "",
     },
@@ -192,7 +216,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Qwen Code",
         kind: AgentKind::Cli,
         bins: &["qwen"],
-        roots: &[".qwen"],
+        roots: &[common(".qwen")],
         app: "",
         linux_app: "",
     },
@@ -201,7 +225,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Amp",
         kind: AgentKind::Cli,
         bins: &["amp"],
-        roots: &[".local/share/amp", ".config/amp"],
+        roots: &[unix(".local/share/amp"), common(".config/amp")],
         app: "",
         linux_app: "",
     },
@@ -210,7 +234,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Aider",
         kind: AgentKind::Cli,
         bins: &["aider"],
-        roots: &[".aider"],
+        roots: &[common(".aider")],
         app: "",
         linux_app: "",
     },
@@ -219,8 +243,13 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Goose",
         kind: AgentKind::Cli,
         bins: &["goose"],
-        // ~/.goose is the older skills directory; both are Goose's own.
-        roots: &[".config/goose", ".goose"],
+        // ~/.goose is the older skills directory; both are Goose's own. Windows
+        // keeps the app's config under %APPDATA%\Block\goose.
+        roots: &[
+            unix(".config/goose"),
+            windows("AppData/Roaming/Block/goose"),
+            common(".goose"),
+        ],
         app: "",
         linux_app: "",
     },
@@ -229,7 +258,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Augment",
         kind: AgentKind::Cli,
         bins: &["augment"],
-        roots: &[".augment"],
+        roots: &[common(".augment")],
         app: "",
         linux_app: "",
     },
@@ -238,7 +267,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Cursor",
         kind: AgentKind::Cli,
         bins: &["cursor-agent"],
-        roots: &[".cursor"],
+        roots: &[common(".cursor")],
         app: "Cursor",
         linux_app: "",
     },
@@ -247,7 +276,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Zed",
         kind: AgentKind::IdeExtension,
         bins: &["zed"],
-        roots: &[".config/zed"],
+        roots: &[unix(".config/zed"), windows("AppData/Roaming/Zed")],
         app: "Zed",
         linux_app: "",
     },
@@ -256,7 +285,10 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Windsurf",
         kind: AgentKind::IdeExtension,
         bins: &[],
-        roots: &[".codeium/windsurf"],
+        roots: &[
+            common(".codeium/windsurf"),
+            windows("AppData/Roaming/devin"),
+        ],
         app: "Windsurf",
         linux_app: "",
     },
@@ -267,7 +299,7 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         // The extension keeps its state under ~/.antigravity-ide and its agent
         // runtime, skills included, under ~/.agent.
-        roots: &[".antigravity-ide", ".agent"],
+        roots: &[common(".antigravity-ide"), common(".agent")],
         app: "Antigravity",
         linux_app: "",
     },
@@ -276,7 +308,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Factory Droid",
         kind: AgentKind::Cli,
         bins: &["droid"],
-        roots: &[".factory"],
+        roots: &[common(".factory")],
         app: "",
         linux_app: "",
     },
@@ -285,7 +317,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Kimi",
         kind: AgentKind::Cli,
         bins: &["kimi"],
-        roots: &[".kimi", ".kimi-code"],
+        roots: &[common(".kimi"), common(".kimi-code")],
         app: "",
         linux_app: "",
     },
@@ -294,7 +326,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "iFlow",
         kind: AgentKind::Cli,
         bins: &["iflow"],
-        roots: &[".iflow"],
+        roots: &[common(".iflow")],
         app: "",
         linux_app: "",
     },
@@ -303,7 +335,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Zencoder",
         kind: AgentKind::Cli,
         bins: &["zencoder"],
-        roots: &[".zencoder"],
+        roots: &[common(".zencoder")],
         app: "",
         linux_app: "",
     },
@@ -312,7 +344,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "OpenHands",
         kind: AgentKind::Cli,
         bins: &["openhands"],
-        roots: &[".openhands"],
+        roots: &[common(".openhands")],
         app: "",
         linux_app: "",
     },
@@ -321,7 +353,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Kiro",
         kind: AgentKind::IdeExtension,
         bins: &["kiro"],
-        roots: &[".kiro"],
+        roots: &[common(".kiro")],
         app: "Kiro",
         linux_app: "",
     },
@@ -330,7 +362,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Trae",
         kind: AgentKind::IdeExtension,
         bins: &["trae"],
-        roots: &[".trae"],
+        roots: &[common(".trae")],
         app: "Trae",
         linux_app: "",
     },
@@ -339,7 +371,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Junie",
         kind: AgentKind::IdeExtension,
         bins: &["junie"],
-        roots: &[".junie"],
+        roots: &[common(".junie")],
         app: "",
         linux_app: "",
     },
@@ -348,7 +380,11 @@ pub const AGENTS: &[AgentDef] = &[
         name: "MiMoCode",
         kind: AgentKind::Cli,
         bins: &["mimo"],
-        roots: &[".mimocode", ".local/share/mimocode"],
+        roots: &[
+            unix(".mimocode"),
+            unix(".local/share/mimocode"),
+            windows("AppData/Local/mimocode"),
+        ],
         // The desktop app is branded Xiaomi MiMo AI and bundles the same engine.
         app: "Xiaomi MiMo AI",
         linux_app: "",
@@ -358,7 +394,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Nanocoder",
         kind: AgentKind::Cli,
         bins: &["nanocoder"],
-        roots: &[".nanocoder"],
+        roots: &[common(".nanocoder")],
         app: "",
         linux_app: "",
     },
@@ -370,7 +406,11 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Visual Studio Code",
         kind: AgentKind::IdeExtension,
         bins: &[],
-        roots: &["Library/Application Support/Code/User"],
+        roots: &[
+            macos("Library/Application Support/Code/User"),
+            linux(".config/Code/User"),
+            windows("AppData/Roaming/Code/User"),
+        ],
         app: "Visual Studio Code",
         linux_app: "",
     },
@@ -380,8 +420,8 @@ pub const AGENTS: &[AgentDef] = &[
         kind: AgentKind::IdeExtension,
         bins: &[],
         roots: &[
-            "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev",
-            ".cline",
+            macos("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"),
+            common(".cline"),
         ],
         app: "",
         linux_app: "",
@@ -394,8 +434,8 @@ pub const AGENTS: &[AgentDef] = &[
         kind: AgentKind::IdeExtension,
         bins: &[],
         roots: &[
-            "Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline",
-            ".roo",
+            macos("Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline"),
+            common(".roo"),
         ],
         app: "",
         linux_app: "",
@@ -405,7 +445,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "ZCode",
         kind: AgentKind::Cli,
         bins: &["zcode"],
-        roots: &[".zcode"],
+        roots: &[common(".zcode")],
         app: "ZCode",
         linux_app: "",
     },
@@ -414,7 +454,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Hermes Agent",
         kind: AgentKind::Cli,
         bins: &["hermes"],
-        roots: &[".hermes"],
+        roots: &[unix(".hermes")],
         app: "",
         linux_app: "Hermes",
     },
@@ -425,7 +465,7 @@ pub const AGENTS: &[AgentDef] = &[
         // Its package installs the same entry point under both names; `cmd` is
         // the one Homebrew's `bin` carries.
         bins: &["commandcode", "cmd"],
-        roots: &[".commandcode"],
+        roots: &[common(".commandcode")],
         app: "Command Code",
         linux_app: "",
     },
@@ -434,7 +474,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Pi",
         kind: AgentKind::Cli,
         bins: &["pi"],
-        roots: &[".pi"],
+        roots: &[common(".pi")],
         app: "",
         linux_app: "",
     },
@@ -443,7 +483,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Qoder",
         kind: AgentKind::IdeExtension,
         bins: &["qoder"],
-        roots: &[".qoder"],
+        roots: &[common(".qoder")],
         app: "Qoder",
         linux_app: "",
     },
@@ -452,7 +492,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "CodeBuddy",
         kind: AgentKind::Cli,
         bins: &["codebuddy"],
-        roots: &[".codebuddy"],
+        roots: &[common(".codebuddy")],
         app: "",
         linux_app: "",
     },
@@ -461,7 +501,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Cherry Studio",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[".cherrystudio"],
+        roots: &[common(".cherrystudio")],
         app: "Cherry Studio",
         linux_app: "Cherry Studio",
     },
@@ -470,7 +510,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Jan",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[".jan"],
+        roots: &[common(".jan")],
         app: "Jan",
         linux_app: "",
     },
@@ -488,7 +528,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "OpenWorker",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[".config/coworker"],
+        roots: &[unix(".config/coworker")],
         app: "OpenWorker",
         linux_app: "",
     },
@@ -497,7 +537,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Warp",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[".warp"],
+        roots: &[common(".warp"), windows("AppData/Local/warp/Warp")],
         app: "Warp",
         linux_app: "",
     },
@@ -540,7 +580,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Freebuff CLI",
         kind: AgentKind::Cli,
         bins: &["freebuff"],
-        roots: &[".config/manicode"],
+        roots: &[common(".config/manicode")],
         app: "",
         linux_app: "",
     },
@@ -558,7 +598,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Jcode",
         kind: AgentKind::Cli,
         bins: &["jcode"],
-        roots: &[".jcode"],
+        roots: &[common(".jcode")],
         app: "",
         linux_app: "",
     },
@@ -567,7 +607,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Oh-My-Pi",
         kind: AgentKind::Cli,
         bins: &["omp"],
-        roots: &[".omp"],
+        roots: &[common(".omp")],
         app: "",
         linux_app: "",
     },
@@ -576,7 +616,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Smallcode",
         kind: AgentKind::Cli,
         bins: &["smallcode"],
-        roots: &[".config/smallcode", ".smallcode"],
+        roots: &[common(".config/smallcode"), common(".smallcode")],
         app: "",
         linux_app: "",
     },
@@ -589,7 +629,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Augure CLI",
         kind: AgentKind::Cli,
         bins: &["augure", "~/.local/bin/augure"],
-        roots: &[".augure"],
+        roots: &[unix(".augure")],
         app: "",
         linux_app: "",
     },
@@ -598,7 +638,10 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Augure Desktop",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &["Library/Application Support/Augure"],
+        roots: &[
+            macos("Library/Application Support/Augure"),
+            macos(".augure-desktop"),
+        ],
         app: "Augure",
         linux_app: "",
     },
@@ -607,7 +650,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Unsloth",
         kind: AgentKind::Desktop,
         bins: &["unsloth"],
-        roots: &[".unsloth"],
+        roots: &[common(".unsloth")],
         app: "Unsloth",
         linux_app: "",
     },
@@ -616,7 +659,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Hanzo",
         kind: AgentKind::Cli,
         bins: &["hanzo"],
-        roots: &[".hanzo"],
+        roots: &[common(".hanzo")],
         app: "",
         linux_app: "",
     },
@@ -637,57 +680,88 @@ pub const AGENTS: &[AgentDef] = &[
 ///
 /// A table rather than a match so the ids can be held to `AGENTS`: an id that
 /// names no agent detaches its app's configuration with nothing to show for it.
-const DESKTOP_ROOTS: &[(&str, &[&str])] = &[
+const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
     // The app keeps its data under Application Support on macOS, under
     // ~/.config on Linux; ~/.config/freebuff-desktop is the CLI's desktop state.
     (
         "freebuff",
         &[
-            "Library/Application Support/Freebuff",
-            ".config/Freebuff",
-            ".config/freebuff-desktop",
+            macos("Library/Application Support/Freebuff"),
+            linux(".config/Freebuff"),
+            linux(".config/freebuff-desktop"),
         ],
     ),
     // Claude Code reads ~/.claude.json; the Claude app has its own file.
-    ("claude", &["Library/Application Support/Claude"]),
+    (
+        "claude",
+        &[
+            macos("Library/Application Support/Claude"),
+            windows("AppData/Roaming/Claude"),
+        ],
+    ),
     // The app's agents, skill library and database all live under its data dir;
     // ~/.cherrystudio is only its preference file.
     // Linux builds keep the same internal layout under ~/.config.
     (
         "cherry",
         &[
-            "Library/Application Support/CherryStudio",
-            ".config/CherryStudio",
+            macos("Library/Application Support/CherryStudio"),
+            linux(".config/CherryStudio"),
+            windows("AppData/Roaming/CherryStudio"),
         ],
     ),
-    ("kilo", &["Library/Application Support/Kilo Desktop"]),
-    ("commandcode", &["Library/Application Support/Command Code"]),
+    ("kilo", &[macos("Library/Application Support/Kilo Desktop")]),
+    (
+        "commandcode",
+        &[macos("Library/Application Support/Command Code")],
+    ),
     (
         "unsloth",
-        &["Library/Application Support/ai.unsloth.studio"],
+        &[macos("Library/Application Support/ai.unsloth.studio")],
     ),
     // The MiMoCode desktop app keeps its engine, skills and preferences here;
     // ~/.mimocode is the npm-installed CLI.
-    ("mimocode", &["Library/Application Support/Xiaomi MiMo AI"]),
+    (
+        "mimocode",
+        &[macos("Library/Application Support/Xiaomi MiMo AI")],
+    ),
     // Jan's settings and data sit in its app-support directory; ~/.jan is only
-    // a legacy skills directory.
-    ("jan", &["Library/Application Support/Jan"]),
+    // a legacy skills directory. Windows keeps the same layout under %APPDATA%.
+    (
+        "jan",
+        &[
+            macos("Library/Application Support/Jan"),
+            windows("AppData/Roaming/Jan"),
+        ],
+    ),
 ];
 
 /// Every root the registry declares for an agent, CLI and desktop alike: the
 /// directories that hold its own data, which a copy resolving into them belongs
 /// to. One list, so no caller re-derives it from a different source.
 pub fn declared_roots(id: &str) -> Vec<&'static str> {
-    let mut roots: Vec<&'static str> = agent(id).map(|def| def.roots.to_vec()).unwrap_or_default();
+    declared_roots_on(id, crate::platform::Os::current())
+}
+
+pub fn declared_roots_on(id: &str, os: crate::platform::Os) -> Vec<&'static str> {
+    let mut roots: Vec<&'static str> = agent(id)
+        .map(|def| {
+            def.roots
+                .iter()
+                .filter(|root| root.applies_to(os))
+                .map(|root| root.raw)
+                .collect()
+        })
+        .unwrap_or_default();
     for root in desktop_roots(id) {
-        if !roots.contains(root) {
-            roots.push(root);
+        if root.applies_to(os) && !roots.contains(&root.raw) {
+            roots.push(root.raw);
         }
     }
     roots
 }
 
-pub fn desktop_roots(id: &str) -> &'static [&'static str] {
+pub fn desktop_roots(id: &str) -> &'static [ScanPath] {
     DESKTOP_ROOTS
         .iter()
         .find(|(agent_id, _)| *agent_id == id)
@@ -697,7 +771,7 @@ pub fn desktop_roots(id: &str) -> &'static [&'static str] {
 
 pub const MCP_SOURCES: &[McpSource] = &[
     McpSource {
-        path: "~/.claude.json",
+        path: common("~/.claude.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["claude"],
@@ -705,14 +779,14 @@ pub const MCP_SOURCES: &[McpSource] = &[
     },
     // The ChatGPT desktop app, Codex CLI and Codex IDE extension share this file.
     McpSource {
-        path: "~/.codex/config.toml",
+        path: common("~/.codex/config.toml"),
         format: McpFormat::Toml,
         key: "mcp_servers",
         owners: &["codex"],
         label: "Codex",
     },
     McpSource {
-        path: "~/.cursor/mcp.json",
+        path: common("~/.cursor/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["cursor"],
@@ -721,21 +795,21 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // Freebuff CLI and ZCode read this shared file directly; the others use the
     // adjacent `skills/` convention only.
     McpSource {
-        path: "~/.agents/mcp.json",
+        path: common("~/.agents/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &[],
         label: "Shared .agents",
     },
     McpSource {
-        path: "~/.config/opencode/opencode.json",
+        path: common("~/.config/opencode/opencode.json"),
         format: McpFormat::Jsonc,
         key: "mcp",
         owners: &["opencode"],
         label: "OpenCode",
     },
     McpSource {
-        path: "~/.config/opencode/opencode.jsonc",
+        path: common("~/.config/opencode/opencode.jsonc"),
         format: McpFormat::Jsonc,
         key: "mcp",
         owners: &["opencode"],
@@ -743,28 +817,42 @@ pub const MCP_SOURCES: &[McpSource] = &[
     },
     // Kilo's current CLI, VS Code and JetBrains clients all read these files.
     McpSource {
-        path: "~/Library/Application Support/zot/mcp.json",
+        path: macos("~/Library/Application Support/zot/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["zot"],
         label: "Zot",
     },
     McpSource {
-        path: "~/.config/kilo/kilo.jsonc",
+        path: linux("~/.local/state/zot/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
+        path: windows("AppData/Local/zot/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
+        path: common("~/.config/kilo/kilo.jsonc"),
         format: McpFormat::Jsonc,
         key: "mcp",
         owners: &["kilo"],
         label: "Kilo",
     },
     McpSource {
-        path: "~/.config/kilo/kilo.json",
+        path: common("~/.config/kilo/kilo.json"),
         format: McpFormat::Jsonc,
         key: "mcp",
         owners: &["kilo"],
         label: "Kilo",
     },
     McpSource {
-        path: "~/.kilocode/cli/global/settings/mcp_settings.json",
+        path: common("~/.kilocode/cli/global/settings/mcp_settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kilo"],
@@ -773,133 +861,161 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // The VS Code extension keeps its own settings under the editor's global
     // storage, which is where its server list actually lives.
     McpSource {
-        path: "~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json",
+        path: macos("~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kilo"],
         label: "Kilo Code (VS Code)",
     },
     McpSource {
-        path: "~/.gemini/settings.json",
+        path: linux("~/.config/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo Code (VS Code)",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo Code (VS Code)",
+    },
+    McpSource {
+        path: common("~/.gemini/settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["gemini"],
         label: "Gemini CLI",
     },
     McpSource {
-        path: "~/.copilot/mcp-config.json",
+        path: common("~/.copilot/mcp-config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["copilot"],
         label: "Copilot CLI",
     },
     McpSource {
-        path: "~/.kimi-code/mcp.json",
+        path: common("~/.kimi-code/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kimi"],
         label: "Kimi",
     },
     McpSource {
-        path: "~/.kimi/mcp.json",
+        path: common("~/.kimi/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kimi"],
         label: "Kimi (older layout)",
     },
     McpSource {
-        path: "~/.continue/config.json",
+        path: common("~/.continue/config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["continue"],
         label: "Continue",
     },
     McpSource {
-        path: "~/.config/crush/crush.json",
+        path: common("~/.config/crush/crush.json"),
         format: McpFormat::Json,
         key: "mcp",
         owners: &["crush"],
         label: "Crush",
     },
     McpSource {
-        path: "~/.vibe/config.toml",
+        path: common("~/.vibe/config.toml"),
         format: McpFormat::Toml,
         key: "mcp_servers",
         owners: &["vibe"],
         label: "Mistral Vibe",
     },
     McpSource {
-        path: "~/.factory/mcp.json",
+        path: common("~/.factory/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["factory"],
         label: "Factory Droid",
     },
     McpSource {
-        path: "~/.zcode/cli/config.json",
+        path: common("~/.zcode/cli/config.json"),
         format: McpFormat::Json,
         key: "mcp.servers",
         owners: &["zcode"],
         label: "ZCode",
     },
     McpSource {
-        path: "~/.qwen/settings.json",
+        path: common("~/.qwen/settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["qwen"],
         label: "Qwen Code",
     },
     McpSource {
-        path: "~/.augment/settings.json",
+        path: common("~/.augment/settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["augment"],
         label: "Augment",
     },
     McpSource {
-        path: "~/.codeium/windsurf/mcp_config.json",
+        path: common("~/.codeium/windsurf/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["windsurf"],
         label: "Windsurf",
     },
     McpSource {
-        path: "~/.zed/settings.json",
+        path: windows("AppData/Roaming/devin/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["windsurf"],
+        label: "Windsurf",
+    },
+    McpSource {
+        path: unix("~/.zed/settings.json"),
         format: McpFormat::Jsonc,
         key: "context_servers",
         owners: &["zed"],
         label: "Zed",
     },
     McpSource {
-        path: "~/.omp/agent/mcp.json",
+        path: windows("AppData/Roaming/Zed/settings.json"),
+        format: McpFormat::Jsonc,
+        key: "context_servers",
+        owners: &["zed"],
+        label: "Zed",
+    },
+    McpSource {
+        path: common("~/.omp/agent/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["omp"],
         label: "Oh-My-Pi",
     },
     McpSource {
-        path: "~/.pi/agent/mcp.json",
+        path: common("~/.pi/agent/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["pi"],
         label: "Pi",
     },
     McpSource {
-        path: "~/.config/amp/settings.json",
+        path: common("~/.config/amp/settings.json"),
         format: McpFormat::Jsonc,
         key: "amp.mcpServers",
         owners: &["amp"],
         label: "Amp",
     },
     McpSource {
-        path: "~/.config/coworker/mcp.json",
+        path: common("~/.config/coworker/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["openworker"],
         label: "OpenWorker",
     },
     McpSource {
-        path: "~/.openhands/mcp.json",
+        path: common("~/.openhands/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["openhands"],
@@ -908,7 +1024,21 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // VS Code's own server list, read by Copilot Chat and by extensions that do
     // not keep a list of their own.
     McpSource {
-        path: "~/Library/Application Support/Code/User/mcp.json",
+        path: macos("~/Library/Application Support/Code/User/mcp.json"),
+        format: McpFormat::Json,
+        key: "servers",
+        owners: &["vscode"],
+        label: "VS Code",
+    },
+    McpSource {
+        path: linux("~/.config/Code/User/mcp.json"),
+        format: McpFormat::Json,
+        key: "servers",
+        owners: &["vscode"],
+        label: "VS Code",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/mcp.json"),
         format: McpFormat::Json,
         key: "servers",
         owners: &["vscode"],
@@ -917,220 +1047,270 @@ pub const MCP_SOURCES: &[McpSource] = &[
 ];
 
 /// Servers stored in an application database rather than a config file.
-pub const MCP_DB_SOURCES: &[McpDbSource] = &[McpDbSource {
-    path: "~/Library/Application Support/CherryStudio/Data/cherrystudio.sqlite",
-    table: "mcp_server",
-    owners: &["cherry"],
-    label: "Cherry Studio",
-}];
+pub const MCP_DB_SOURCES: &[McpDbSource] = &[
+    McpDbSource {
+        path: macos("~/Library/Application Support/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    McpDbSource {
+        path: linux("~/.config/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    McpDbSource {
+        path: windows("AppData/Roaming/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+];
+
+/// Skill libraries that group skills into category folders instead of one
+/// directory per skill. Augure's CLI keeps its built-ins under a hidden
+/// `.system` folder, and its desktop app nests skills up to two categories deep
+/// (`mlops/inference/...`), so neither is readable one level down. Every other
+/// source is flat and must stay that way: descending into a skill's own
+/// `references/` could count example skills as installed ones.
+const CATALOG_SKILL_SOURCES: &[&str] = &["~/.augure/skills", "~/.augure-desktop/skills"];
 
 pub const SKILL_SOURCES: &[SkillSource] = &[
     // Claude Code's own directory, also loaded by tools with Claude compatibility:
     // OpenCode, Crush, Goose, Amp, Unsloth and the Freebuff CLI read it directly.
     SkillSource {
-        path: "~/.claude/skills",
+        path: common("~/.claude/skills"),
         owners: &["claude"],
         label: "Claude Code",
     },
     // The de-facto shared hub. Most tools read it without any extra setting;
     // Oh-My-Pi deliberately does not read another agent's home skills directory.
     SkillSource {
-        path: "~/.agents/skills",
+        path: common("~/.agents/skills"),
         owners: &[],
         label: "Shared .agents",
     },
     // CommandCode loads the shared hub and this directory, so either can hold a
     // user skill; this one names a skill as CommandCode's own.
     SkillSource {
-        path: "~/.commandcode/skills",
+        path: common("~/.commandcode/skills"),
         owners: &["commandcode"],
         label: "Command Code",
     },
     SkillSource {
-        path: "~/.codex/skills",
+        path: common("~/.codex/skills"),
         owners: &["codex"],
         label: "Codex",
     },
     SkillSource {
-        path: "~/.config/opencode/skills",
+        path: common("~/.config/opencode/skills"),
         owners: &["opencode"],
         label: "OpenCode",
     },
     SkillSource {
-        path: "~/Library/Application Support/zot/skills",
+        path: macos("~/Library/Application Support/zot/skills"),
         owners: &["zot"],
         label: "Zot",
     },
     SkillSource {
-        path: "~/.kilocode/skills",
+        path: linux("~/.local/state/zot/skills"),
+        owners: &["zot"],
+        label: "Zot",
+    },
+    SkillSource {
+        path: windows("AppData/Local/zot/skills"),
+        owners: &["zot"],
+        label: "Zot",
+    },
+    SkillSource {
+        path: common("~/.kilocode/skills"),
         owners: &["kilo"],
         label: "Kilo (legacy)",
     },
     SkillSource {
-        path: "~/.kilo/skills",
+        path: common("~/.kilo/skills"),
         owners: &["kilo"],
         label: "Kilo",
     },
     SkillSource {
-        path: "~/.gemini/skills",
+        path: common("~/.gemini/skills"),
         owners: &["gemini"],
         label: "Gemini CLI",
     },
     SkillSource {
-        path: "~/.vibe/skills",
+        path: common("~/.vibe/skills"),
         owners: &["vibe"],
         label: "Mistral Vibe",
     },
     SkillSource {
-        path: "~/.zcode/skills",
+        path: common("~/.zcode/skills"),
         owners: &["zcode"],
         label: "ZCode",
     },
     SkillSource {
-        path: "~/.copilot/skills",
+        path: common("~/.copilot/skills"),
         owners: &["copilot"],
         label: "Copilot CLI",
     },
     SkillSource {
-        path: "~/.factory/skills",
+        path: common("~/.factory/skills"),
         owners: &["factory"],
         label: "Factory Droid",
     },
     SkillSource {
-        path: "~/.agent/skills",
+        path: common("~/.agent/skills"),
         owners: &["antigravity"],
         label: "Antigravity",
     },
     SkillSource {
-        path: "~/.config/crush/skills",
+        path: unix("~/.config/crush/skills"),
         owners: &["crush"],
         label: "Crush",
     },
     SkillSource {
-        path: "~/.kimi/skills",
+        path: windows("AppData/Local/crush/skills"),
+        owners: &["crush"],
+        label: "Crush",
+    },
+    SkillSource {
+        path: common("~/.kimi/skills"),
         owners: &["kimi"],
         label: "Kimi",
     },
     SkillSource {
-        path: "~/.cursor/skills",
+        path: common("~/.cursor/skills"),
         owners: &["cursor"],
         label: "Cursor",
     },
     SkillSource {
-        path: "~/.omp/agent/skills",
+        path: common("~/.omp/agent/skills"),
         owners: &["omp"],
         label: "Oh-My-Pi",
     },
     SkillSource {
-        path: "~/.pi/agent/skills",
+        path: common("~/.pi/agent/skills"),
         owners: &["pi"],
         label: "Pi",
     },
     SkillSource {
-        path: "~/.config/amp/skills",
+        path: common("~/.config/amp/skills"),
         owners: &["amp"],
         label: "Amp",
     },
     SkillSource {
-        path: "~/.config/agents/skills",
+        path: common("~/.config/agents/skills"),
         owners: &[],
         label: "Shared .config/agents",
     },
     SkillSource {
-        path: "~/.qwen/skills",
+        path: common("~/.qwen/skills"),
         owners: &["qwen"],
         label: "Qwen Code",
     },
     SkillSource {
-        path: "~/.config/poolside/skills",
+        path: unix("~/.config/poolside/skills"),
         owners: &["poolside"],
         label: "Poolside",
     },
-    // The Codex-derived CLI keeps its skills inside its own state directory.
+    // The Codex-derived CLI keeps its skills inside its own state directory,
+    // with its built-ins under `.system`; it also reads the shared hub.
     SkillSource {
-        path: "~/.augure/skills",
+        path: unix("~/.augure/skills"),
         owners: &["augure-cli"],
         label: "Augure CLI",
     },
+    // The desktop app runs a Hermes engine with its own home-level data, and
+    // lays its skill library out as category folders.
     SkillSource {
-        path: "~/.hermes/skills",
+        path: macos("~/.augure-desktop/skills"),
+        owners: &["augure-desktop"],
+        label: "Augure Desktop",
+    },
+    SkillSource {
+        path: unix("~/.hermes/skills"),
         owners: &["hermes"],
         label: "Hermes Agent",
     },
     SkillSource {
-        path: "~/.openhands/skills",
+        path: common("~/.openhands/skills"),
         owners: &["openhands"],
         label: "OpenHands",
     },
     SkillSource {
-        path: "~/.config/coworker/skills",
+        path: unix("~/.config/coworker/skills"),
         owners: &["openworker"],
         label: "OpenWorker",
     },
     SkillSource {
-        path: "~/.jan/skills",
+        path: common("~/.jan/skills"),
         owners: &["jan"],
         label: "Jan",
     },
     SkillSource {
-        path: "~/.smallcode/skills",
+        path: windows("AppData/Roaming/Jan/data/skills"),
+        owners: &["jan"],
+        label: "Jan",
+    },
+    SkillSource {
+        path: common("~/.smallcode/skills"),
         owners: &["smallcode"],
         label: "Smallcode",
     },
     SkillSource {
-        path: "~/.config/smallcode/skills",
+        path: common("~/.config/smallcode/skills"),
         owners: &["smallcode"],
         label: "Smallcode",
     },
     SkillSource {
-        path: "~/.kimi-code/skills",
+        path: common("~/.kimi-code/skills"),
         owners: &["kimi"],
         label: "Kimi",
     },
     SkillSource {
-        path: "~/.kiro/skills",
+        path: common("~/.kiro/skills"),
         owners: &["kiro"],
         label: "Kiro",
     },
     SkillSource {
-        path: "~/.cline/skills",
+        path: common("~/.cline/skills"),
         owners: &["cline"],
         label: "Cline",
     },
     SkillSource {
-        path: "~/.roo/skills",
+        path: common("~/.roo/skills"),
         owners: &["roocode"],
         label: "Roo Code",
     },
     SkillSource {
-        path: "~/.augment/skills",
+        path: common("~/.augment/skills"),
         owners: &["augment"],
         label: "Augment",
     },
     SkillSource {
-        path: "~/.qoder/skills",
+        path: common("~/.qoder/skills"),
         owners: &["qoder"],
         label: "Qoder",
     },
     SkillSource {
-        path: "~/.trae/skills",
+        path: common("~/.trae/skills"),
         owners: &["trae"],
         label: "Trae",
     },
     SkillSource {
-        path: "~/.goose/skills",
+        path: unix("~/.goose/skills"),
         owners: &["goose"],
         label: "Goose (legacy dir)",
     },
     SkillSource {
-        path: "~/.zencoder/skills",
+        path: common("~/.zencoder/skills"),
         owners: &["zencoder"],
         label: "Zencoder (legacy dir)",
     },
     // Cherry Studio's agent runtime keeps its skill library inside the app data
     // directory; ~/.agents/skills links back into these real folders.
     SkillSource {
-        path: "~/Library/Application Support/CherryStudio/Data/Agents/.claude/skills",
+        path: macos("~/Library/Application Support/CherryStudio/Data/Agents/.claude/skills"),
         owners: &["cherry"],
         label: "Cherry Studio",
     },
@@ -1143,7 +1323,12 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
     // trees hold identical bytes. Until that is checked on a Mac, the path above
     // is the only Cherry source on either platform.
     SkillSource {
-        path: "~/.config/CherryStudio/Data/Agents/.claude/skills",
+        path: linux("~/.config/CherryStudio/Data/Agents/.claude/skills"),
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    SkillSource {
+        path: windows("AppData/Roaming/CherryStudio/Data/Agents/.claude/skills"),
         owners: &["cherry"],
         label: "Cherry Studio",
     },
@@ -1167,6 +1352,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "gemini",
             "antigravity",
             "kilo",
+            "augure-cli",
             "roocode",
             "cline",
             "augment",
@@ -1292,8 +1478,9 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{agent, desktop_roots, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES};
+    use super::{agent, declared_roots_on, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES};
     use crate::paths;
+    use crate::platform::Os;
 
     /// The symlink-place rule decides whether a link points inside the agent's
     /// own configuration by testing its target against that agent's roots. A
@@ -1303,28 +1490,28 @@ mod tests {
     fn every_skill_source_sits_under_an_owner_root() {
         let mut outside = Vec::new();
         for source in SKILL_SOURCES {
-            let path = paths::expand(source.path);
-            for owner in source.owners {
-                let Some(def) = agent(owner) else {
-                    outside.push(format!("{} names unknown agent `{owner}`", source.path));
-                    continue;
-                };
-                let roots: Vec<std::path::PathBuf> = def
-                    .roots
-                    .iter()
-                    .copied()
-                    .chain(desktop_roots(owner).iter().copied())
-                    .map(paths::root)
-                    .collect();
-                if !roots.iter().any(|root| path.starts_with(root)) {
-                    outside.push(format!(
-                        "`{owner}` scans {}, which is outside {:?}",
-                        source.path,
-                        roots
-                            .iter()
-                            .map(|root| paths::display(root))
-                            .collect::<Vec<_>>()
-                    ));
+            for os in source.path.os {
+                let path = paths::root(source.path.raw);
+                for owner in source.owners {
+                    if agent(owner).is_none() {
+                        outside.push(format!("{} names unknown agent `{owner}`", source.path.raw));
+                        continue;
+                    }
+                    let roots: Vec<std::path::PathBuf> = declared_roots_on(owner, *os)
+                        .into_iter()
+                        .map(paths::root)
+                        .collect();
+                    if !roots.iter().any(|root| path.starts_with(root)) {
+                        outside.push(format!(
+                            "`{owner}` on {} scans {}, which is outside {:?}",
+                            os.label(),
+                            source.path.raw,
+                            roots
+                                .iter()
+                                .map(|root| paths::display(root))
+                                .collect::<Vec<_>>()
+                        ));
+                    }
                 }
             }
         }
@@ -1333,6 +1520,80 @@ mod tests {
             "a skill source must sit under a declared root of its owner:\n{}",
             outside.join("\n")
         );
+    }
+
+    /// A macOS directory must not be reported as an absent probe on Linux or
+    /// Windows, and a `%APPDATA%` directory must not be probed on Unix. The
+    /// registry is the only list of paths, so it is the place to hold them.
+    #[test]
+    fn paths_do_not_leak_across_platforms() {
+        for os in [Os::Linux, Os::Windows] {
+            for id in AGENTS.iter().map(|agent| agent.id) {
+                for root in declared_roots_on(id, os) {
+                    assert!(
+                        !root.starts_with("Library/Application Support")
+                            && !root.starts_with("~/Library/"),
+                        "{id} resolves the macOS path {root} on {}",
+                        os.label()
+                    );
+                    if os != Os::Windows {
+                        assert!(
+                            !root.starts_with("AppData/"),
+                            "{id} resolves the Windows path {root} on {}",
+                            os.label()
+                        );
+                    }
+                }
+            }
+        }
+
+        assert!(declared_roots_on("cherry", Os::Macos)
+            .iter()
+            .any(|root| root.starts_with("Library/Application Support")));
+        assert!(declared_roots_on("cherry", Os::Linux).contains(&".config/CherryStudio"));
+        assert!(declared_roots_on("cherry", Os::Windows).contains(&"AppData/Roaming/CherryStudio"));
+    }
+
+    #[test]
+    fn sources_are_scoped_to_the_platforms_they_belong_to() {
+        let specs: Vec<&crate::platform::ScanPath> = AGENTS
+            .iter()
+            .flat_map(|agent| agent.roots.iter())
+            .chain(
+                super::DESKTOP_ROOTS
+                    .iter()
+                    .flat_map(|(_, roots)| roots.iter()),
+            )
+            .chain(super::MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
+            .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
+            .collect();
+        assert!(
+            specs.iter().all(|spec| !spec.os.is_empty()),
+            "a path must name at least one platform"
+        );
+
+        let on = |os: Os| -> Vec<&str> {
+            specs
+                .iter()
+                .filter(|spec| spec.applies_to(os))
+                .map(|spec| spec.raw)
+                .collect()
+        };
+        let linux = on(Os::Linux);
+        let windows = on(Os::Windows);
+        assert!(linux.contains(&"~/.config/Code/User/mcp.json"));
+        assert!(windows.contains(&"AppData/Roaming/Code/User/mcp.json"));
+        assert!(windows.contains(&"~/.claude/skills"));
+        assert!(linux.contains(&"~/.local/state/zot/mcp.json"));
+        assert!(windows.contains(&"AppData/Local/zot/mcp.json"));
+
+        for platform in [linux, windows] {
+            assert!(!platform
+                .iter()
+                .any(|path| path.starts_with("~/Library/Application Support")));
+            assert!(!platform.iter().any(|path| path.starts_with("Library/")));
+        }
     }
 
     #[test]
@@ -1346,26 +1607,33 @@ mod tests {
 
     /// Augure's CLI and desktop app are different engines and different config
     /// trees, so one row cannot describe both: the CLI keeps a binary and the
-    /// Codex-style state, the app keeps a bundle and its Application Support
-    /// data, and neither inherits the other's surface.
+    /// Codex-style state, the app keeps a bundle, Application Support data and
+    /// its own home-level skill library, and neither inherits the other's
+    /// surface.
     /// Zot keeps everything in one state directory, so its MCP list and skills
     /// are declared there rather than under a dot-directory in `$HOME`.
     #[test]
     fn zot_declares_its_state_directory_sources() {
         let def = agent("zot").expect("zot is a registry agent");
-        assert_eq!(def.roots, &["Library/Application Support/zot"]);
+        assert!(def.roots.iter().any(
+            |root| root.raw == "Library/Application Support/zot" && root.applies_to(Os::Macos)
+        ));
 
-        let mcp = super::MCP_SOURCES
+        let mcp: Vec<&super::McpSource> = super::MCP_SOURCES
             .iter()
-            .find(|source| source.owners == ["zot"])
-            .expect("Zot declares an MCP source");
-        assert!(mcp.path.ends_with("zot/mcp.json"));
+            .filter(|source| source.owners == ["zot"])
+            .collect();
+        assert!(mcp
+            .iter()
+            .any(|source| source.path.raw.ends_with("zot/mcp.json")));
 
-        let skills = super::SKILL_SOURCES
+        let skills: Vec<&super::SkillSource> = super::SKILL_SOURCES
             .iter()
-            .find(|source| source.owners == ["zot"])
-            .expect("Zot declares a skill source");
-        assert!(skills.path.ends_with("zot/skills"));
+            .filter(|source| source.owners == ["zot"])
+            .collect();
+        assert!(skills
+            .iter()
+            .any(|source| source.path.raw.ends_with("zot/skills")));
     }
 
     /// Both installs are called Freebuff, so the labels have to carry the
@@ -1382,17 +1650,38 @@ mod tests {
         );
     }
 
+    /// Both Augure libraries are category trees, not one directory per skill:
+    /// the CLI's built-ins live under `.system`, the app's under named
+    /// categories. Reading them flat found no skills at all.
+    #[test]
+    fn augure_skill_libraries_are_catalogs() {
+        let catalogs: Vec<&str> = SKILL_SOURCES
+            .iter()
+            .filter(|source| source.is_catalog())
+            .map(|source| source.path.raw)
+            .collect();
+        assert_eq!(catalogs, ["~/.augure/skills", "~/.augure-desktop/skills"]);
+    }
+
     #[test]
     fn augure_is_two_agents_with_their_own_surfaces() {
         let cli = agent("augure-cli").expect("the CLI is a registry agent");
         assert!(cli.bins.contains(&"augure"));
-        assert!(cli.roots.contains(&".augure"));
+        assert!(cli.roots.iter().any(|root| root.raw == ".augure"));
         assert!(cli.app.is_empty(), "the CLI declares no desktop bundle");
+        assert!(
+            super::shared_readers("~/.agents/skills").contains(&"augure-cli"),
+            "the CLI loads the shared skills hub"
+        );
 
         let desktop = agent("augure-desktop").expect("the desktop app is a registry agent");
         assert_eq!(desktop.app, "Augure");
         assert!(desktop.bins.is_empty(), "the app is not a CLI surface");
-        assert!(!desktop.roots.contains(&".augure"));
+        assert!(!desktop.roots.iter().any(|root| root.raw == ".augure"));
+        assert!(desktop
+            .roots
+            .iter()
+            .any(|root| root.raw == ".augure-desktop"));
     }
 
     #[test]
@@ -1542,9 +1831,9 @@ mod tests {
     fn every_shared_reader_path_is_a_declared_source() {
         let declared: Vec<&str> = super::MCP_SOURCES
             .iter()
-            .map(|source| source.path)
-            .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path))
-            .chain(super::SKILL_SOURCES.iter().map(|source| source.path))
+            .map(|source| source.path.raw)
+            .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path.raw))
+            .chain(super::SKILL_SOURCES.iter().map(|source| source.path.raw))
             .collect();
 
         for (path, _) in super::SHARED_READERS {

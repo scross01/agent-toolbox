@@ -23,7 +23,10 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
     if server.read_only {
         let label = registry::MCP_DB_SOURCES
             .iter()
-            .find(|source| paths::expand(source.path) == paths::expand(&server.source.file))
+            .find(|source| {
+                crate::platform::resolve(&source.path)
+                    .is_some_and(|path| path == paths::expand(&server.source.file))
+            })
             .map(|source| source.label)
             .unwrap_or("its application");
         return Err(format!(
@@ -37,7 +40,10 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
 
     let source = registry::MCP_SOURCES
         .iter()
-        .find(|source| paths::expand(source.path) == path && source.owners.contains(&agent_id))
+        .find(|source| {
+            crate::platform::resolve(&source.path).is_some_and(|source_path| source_path == path)
+                && source.owners.contains(&agent_id)
+        })
         .ok_or_else(|| {
             format!(
                 "{} is not a writable source for {agent_id}",

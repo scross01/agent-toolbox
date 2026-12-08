@@ -2,6 +2,18 @@
 
 The `atb` CLI and `atb-desktop` (Tauri 2) desktop shell, both on top of `atb-core`.
 
+## Platforms
+
+Scan paths are declared per platform. Common locations (`~/.claude`, `~/.agents`)
+apply everywhere; Unix-shared locations (`~/.config`, `~/.local/state`) apply to
+macOS and Linux; the rest are platform-only (`~/Library/Application Support`,
+`%APPDATA%`, `%LOCALAPPDATA%`). A scan resolves only the paths for the machine it
+runs on, so a Linux box never reports a macOS directory as absent.
+
+Windows support is best effort. The registry carries documented Windows locations
+and resolves `.exe`, `.cmd` and `.bat` binaries there, but no Windows host is part
+of the test suite, and the packaged desktop app is still built for macOS and Linux.
+
 ## Desktop app
 
 The shell does not ship a frontend of its own; it gets one in one of two ways. Pick one — they are not interchangeable.

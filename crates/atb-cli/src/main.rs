@@ -805,7 +805,10 @@ fn cmd_doctor(json: bool, p: &Paint) -> i32 {
 fn app_database_label(file: &str) -> Option<&'static str> {
     registry::MCP_DB_SOURCES
         .iter()
-        .find(|source| atb_core::paths::expand(source.path) == atb_core::paths::expand(file))
+        .find(|source| {
+            atb_core::platform::resolve(&source.path)
+                .is_some_and(|path| path == atb_core::paths::expand(file))
+        })
         .map(|source| source.label)
 }
 

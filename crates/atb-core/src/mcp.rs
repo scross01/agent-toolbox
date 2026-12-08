@@ -24,8 +24,13 @@ pub fn read_all() -> McpReadout {
         probes: Vec::new(),
     };
 
-    for source in registry::MCP_SOURCES {
-        let path = crate::paths::expand(source.path);
+    for source in registry::MCP_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
         let display = crate::paths::display(&path);
 
         if !crate::paths::exists(&path) {
@@ -78,7 +83,7 @@ pub fn read_all() -> McpReadout {
                 &mut out,
                 servers,
                 source.owners,
-                registry::shared_readers(source.path),
+                registry::shared_readers(source.path.raw),
                 &display,
                 &raw,
                 false,
@@ -99,8 +104,13 @@ pub fn read_all() -> McpReadout {
     }
 
     // Applications that store their servers in a database rather than a file.
-    for source in registry::MCP_DB_SOURCES {
-        let path = crate::paths::expand(source.path);
+    for source in registry::MCP_DB_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
         let display = crate::paths::display(&path);
 
         if !crate::paths::exists(&path) {

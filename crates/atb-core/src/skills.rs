@@ -59,8 +59,13 @@ pub fn read_all() -> SkillsReadout {
         }
     }
 
-    for source in registry::SKILL_SOURCES {
-        let dir = paths::expand(source.path);
+    for source in registry::SKILL_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(dir) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
         let display = paths::display(&dir);
 
         if !paths::exists(&dir) {
@@ -73,7 +78,7 @@ pub fn read_all() -> SkillsReadout {
             continue;
         }
 
-        let entries = match fs::read_dir(&dir) {
+        let paths = match skill_dirs(&dir, source.is_catalog()) {
             Ok(e) => e,
             Err(err) => {
                 out.probes.push(Probe {
@@ -103,8 +108,7 @@ pub fn read_all() -> SkillsReadout {
             detail: None,
         });
 
-        for entry in entries.flatten() {
-            let path = entry.path();
+        for path in paths {
             let meta = match fs::symlink_metadata(&path) {
                 Ok(m) => m,
                 Err(_) => continue,
@@ -139,7 +143,7 @@ pub fn read_all() -> SkillsReadout {
                             .unwrap_or_default();
                         let mut agents: Vec<String> =
                             source.owners.iter().map(|s| s.to_string()).collect();
-                        for reader in registry::shared_readers(source.path) {
+                        for reader in registry::shared_readers(source.path.raw) {
                             if !agents.iter().any(|a| a == reader) {
                                 agents.push(reader.to_string());
                             }
@@ -221,7 +225,7 @@ pub fn read_all() -> SkillsReadout {
             }
 
             let mut agents: Vec<String> = source.owners.iter().map(|s| s.to_string()).collect();
-            for reader in registry::shared_readers(source.path) {
+            for reader in registry::shared_readers(source.path.raw) {
                 if !agents.iter().any(|a| a == reader) {
                     agents.push(reader.to_string());
                 }
@@ -362,6 +366,55 @@ pub fn read_all() -> SkillsReadout {
     out
 }
 
+/// How deep a catalog may nest categories. Augure Desktop groups skills under
+/// one category, and a few under a second (`mlops/inference/<skill>`); the extra
+/// levels leave headroom without letting a malformed tree walk forever.
+const CATALOG_DEPTH: usize = 4;
+
+/// The directories one source contributes. A flat source's children are the
+/// skills. A catalog source groups them into category folders, so descend until
+/// a directory carries a `SKILL.md`: that directory is one skill, and its own
+/// resources are never searched for more. Symlinks are returned for the caller
+/// to check and report, but a linked directory is never descended into, so a
+/// catalog cannot escape its root.
+fn skill_dirs(root: &Path, catalog: bool) -> std::io::Result<Vec<PathBuf>> {
+    if !catalog {
+        return Ok(fs::read_dir(root)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect());
+    }
+
+    let mut found = Vec::new();
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    let mut at_root = true;
+    while let Some((dir, level)) = pending.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if at_root => return Err(err),
+            Err(_) => continue,
+        };
+        at_root = false;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let symlink = meta.file_type().is_symlink();
+            if !symlink && !meta.is_dir() {
+                continue;
+            }
+            if path.join("SKILL.md").is_file() || symlink {
+                found.push(path);
+            } else if level < CATALOG_DEPTH {
+                pending.push((path, level + 1));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 /// Where a copy's resolved directory sits: in the shared hub, inside one of the
 /// owning agent's declared roots, or anywhere else. The one rule the copy stamp
 /// reads, so the interface cannot derive a different answer from a different
@@ -492,6 +545,53 @@ mod tests {
             place("/home/u/Library/Application Support/CherryStudioOther/demo"),
             CopyPlace::Outside
         );
+    }
+
+    fn write_skill(dir: &Path, name: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: test\n---\n"),
+        )
+        .unwrap();
+    }
+
+    /// Augure's libraries are category folders, not one directory per skill;
+    /// its built-ins sit under a hidden `.system`. A catalog walk must find both
+    /// and must stop at a skill root, or an example skill under `references/`
+    /// would be counted as installed.
+    #[test]
+    fn a_catalog_reads_category_folders_but_not_skill_resources() {
+        let root = std::env::temp_dir().join(format!("atb-skills-catalog-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        write_skill(&root.join("solo"), "solo");
+        write_skill(&root.join("group").join("first"), "first");
+        write_skill(&root.join(".system").join("builtin"), "builtin");
+        write_skill(&root.join("mlops").join("inference").join("deep"), "deep");
+        write_skill(
+            &root
+                .join("group")
+                .join("first")
+                .join("references")
+                .join("example"),
+            "example",
+        );
+
+        let names = |paths: Vec<PathBuf>| {
+            paths
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(skill_dirs(&root, true).unwrap()),
+            ["builtin", "first", "deep", "solo"]
+        );
+
+        let mut flat = names(skill_dirs(&root, false).unwrap());
+        flat.sort();
+        assert_eq!(flat, [".system", "group", "mlops", "solo"]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

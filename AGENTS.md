@@ -33,7 +33,7 @@ make code fit.
 
 ```sh
 cargo build                                   # workspace, debug
-cargo test --workspace                        # 68 core + 3 CLI tests
+cargo test --workspace                        # core and CLI tests
 cargo clippy --workspace --all-targets
 cargo run -p atb-cli -- skills                # CLI args go after --
 npm --prefix ui run build                     # tsc --noEmit + vite build

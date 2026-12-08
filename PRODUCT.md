@@ -7,7 +7,9 @@
 desktop
 
 <!-- Tauri 2 application (macOS, Linux) plus a first-class CLI binary built from the
-     same Rust core. The UI is a system webview; the product is not a website. -->
+     same Rust core. The scanner also carries Windows locations, best effort; the
+     desktop bundle itself is still built for macOS and Linux. The UI is a system
+     webview; the product is not a website. -->
 
 ## Stack
 
@@ -18,8 +20,8 @@ about what is installed. Recorded as the user's explicit choice.
 
 ## Users
 
-Developers who run more than one AI coding agent on a single machine, on macOS
-or Linux. They install harnesses casually and without a plan — a CLI from npm
+Developers who run more than one AI coding agent on a single machine, on macOS,
+Linux or Windows. They install harnesses casually and without a plan — a CLI from npm
 here, a desktop app from a DMG there, an IDE extension after that — and lose
 track of three things: which harnesses actually exist, where each one keeps its
 MCP servers and skills, and whether any of it is used or merely accumulated.
@@ -59,7 +61,10 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 
 ## Operating Context
 
-- macOS and Linux. No Windows support in v1; nothing in the design assumes it.
+- macOS, Linux and Windows. Windows is best effort: its locations are declared
+  from vendor documentation, resolved only there, and never exercised by the
+  test suite on a Windows host. The desktop bundle is still built for macOS and
+  Linux; the scanner and CLI are the Windows surface.
 - The user already has many harnesses installed and will keep installing more.
   Inventory that goes stale or lies is worse than no inventory.
 - Configuration formats are genuinely heterogeneous: JSON, JSONC, TOML, YAML
@@ -80,10 +85,15 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 
 **Scan.** Known harness locations come from a declarative registry seeded from
 Agents View's 84-entry registry of agent roots, extended with each harness's
-MCP and skills paths. Detection combines three signals rather than one: the
-binary in a known install location — `$PATH`, Homebrew's `bin`, or the vendor's
-own bin directory — config-root presence, and desktop app presence (the bundle
-on macOS, the desktop entry on Linux). All three are reported separately, because
+MCP and skills paths. Each location is declared as common to every platform
+(`~/.claude`, `~/.agents`), shared by the Unix systems (`~/.config`,
+`~/.local/state`), or specific to one (`~/Library/Application Support`,
+`%APPDATA%`, `%LOCALAPPDATA%`); a scan resolves only the locations that apply
+to the machine it runs on. Detection combines three signals rather than one:
+the binary in a known install location — `$PATH`, Homebrew's `bin`, the vendor's
+own bin directory, or the platform's executable suffixes on Windows —
+config-root presence, and desktop app presence (the bundle on macOS, the desktop
+entry on Linux). All three are reported separately, because
 a leftover `~/.cursor` is not an installation.
 Executables under `~/.cmuxterm` are skipped by name: cmux puts per-terminal
 wrapper scripts there, so one is never reported as an agent's binary and the real

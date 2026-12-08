@@ -2,9 +2,14 @@
 //!
 //! Each installation surface is judged on its own signals. A CLI is installed
 //! when its binary is in a known install directory — `$PATH`, Homebrew's `bin`,
-//! or the vendor's own bin directory; a desktop app is installed when its bundle
-//! exists on macOS or its verified desktop entry exists on Linux; either is
-//! config-only when only a config directory does. The two are
+//! the vendor's own bin directory, or a Windows executable suffix; a desktop app
+//! is installed when its bundle exists on macOS or its verified desktop entry
+//! exists on Linux; either is config-only when only a config directory does.
+//! Windows has no bundle/entry signal, so a row there is detected by its CLI or
+//! its configuration.
+//!
+//! Configuration roots are filtered to the platform being detected, so a Mac
+//! never shows a Windows directory as absent. The two are
 //! reported separately because a vendor can ship both, and because a desktop
 //! app's configuration frequently lives somewhere the CLI never touches
 //! (Freebuff Desktop: `~/Library/Application Support/Freebuff` for the app,
@@ -14,17 +19,19 @@
 use crate::desktop;
 use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
 use crate::paths;
+use crate::platform::{self, Os, ScanPath};
 use crate::registry::{self, AgentDef};
 use std::path::Path;
 
-fn roots_of(list: &[&'static str]) -> Vec<RootInfo> {
+fn roots_of(list: &[ScanPath], os: Os) -> Vec<RootInfo> {
     list.iter()
+        .filter(|raw| raw.applies_to(os))
         .map(|raw| {
-            let path = paths::root(raw);
+            let path = paths::root(raw.raw);
             RootInfo {
                 path: paths::display(&path),
                 exists: path.exists(),
-                label: (*raw).to_string(),
+                label: raw.raw.to_string(),
             }
         })
         .collect()
@@ -65,6 +72,7 @@ pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
         usage,
         &desktop::Catalog::load(),
         Path::new("/Applications"),
+        Os::current(),
     )
 }
 
@@ -73,20 +81,23 @@ fn detect_in(
     usage: Option<&UsageState>,
     catalog: &desktop::Catalog,
     apps: &Path,
+    os: Os,
 ) -> Agent {
     // A CLI installed outside `$PATH` — Homebrew's `bin`, or a vendor's own
     // install directory — is still installed; `paths::binary` holds the rule.
-    let binary = agent.bins.iter().find_map(|b| paths::binary(b));
+    let binary = agent.bins.iter().find_map(|b| paths::binary_on(b, os));
     // macOS names a desktop application as a bundle; Linux names it as a
     // desktop entry. Either is the surface's install signal, and neither is
     // guessed: a directory that only happens to exist is not an installation.
-    let bundle = if agent.app.is_empty() {
+    // Windows has neither signal, so a row there is detected by its CLI or its
+    // configuration.
+    let bundle = if agent.app.is_empty() || os != Os::Macos {
         None
     } else {
         let bundle = paths::app_bundle_in(apps, agent.app);
         bundle.exists().then_some(bundle)
     };
-    let entry = if agent.linux_app.is_empty() {
+    let entry = if agent.linux_app.is_empty() || os != Os::Linux {
         None
     } else {
         catalog.find(agent.linux_app)
@@ -102,14 +113,14 @@ fn detect_in(
         None => entry.and_then(|entry| entry.exec.clone()),
     };
 
-    let cli_roots = roots_of(agent.roots);
+    let cli_roots = roots_of(agent.roots, os);
     let declared_desktop_roots = registry::desktop_roots(agent.id);
     // A vendor that keeps one config for both surfaces declares it on the agent;
     // `desktop_roots` exists only to point at a location the CLI does not use.
     let app_roots = if declared_desktop_roots.is_empty() {
         cli_roots.clone()
     } else {
-        roots_of(declared_desktop_roots)
+        roots_of(declared_desktop_roots, os)
     };
 
     let mut surfaces: Vec<SurfaceState> = Vec::new();
@@ -208,9 +219,10 @@ pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
     // One walk of the applications directories, however many agents look up an
     // entry in it.
     let catalog = desktop::Catalog::load();
+    let os = platform::Os::current();
     let mut agents: Vec<Agent> = registry::AGENTS
         .iter()
-        .map(|a| detect_in(a, usage, &catalog, Path::new("/Applications")))
+        .map(|a| detect_in(a, usage, &catalog, Path::new("/Applications"), os))
         .filter(listed)
         .collect();
     // Installed first, then config-only, then absent; by name within a group.
@@ -252,7 +264,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("cherry").expect("cherry is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps);
+        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
 
         assert_eq!(agent.state, InstallState::Installed);
         let surface = agent
@@ -291,7 +303,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("opencode").expect("opencode is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps);
+        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
 
         let surface = agent
             .surfaces
@@ -326,7 +338,7 @@ mod tests {
 
         let catalog = crate::desktop::Catalog::from_dirs([]);
         let def = registry::agent("opencode").expect("opencode is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps);
+        let agent = detect_in(def, None, &catalog, &apps, Os::Macos);
 
         let surface = agent
             .surfaces
@@ -342,6 +354,39 @@ mod tests {
             .binary
             .as_deref()
             .is_some_and(|path| path.ends_with("MacOS/OpenCode")));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Mac bundle present in the applications directory is not a Linux
+    /// installation: the platform the scan is for decides which signal counts.
+    #[test]
+    fn a_mac_bundle_does_not_install_a_linux_desktop_surface() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-os-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let apps = dir.join("apps");
+        let bundle = apps.join("Cherry Studio.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Cherry</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Cherry"), "").unwrap();
+
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let def = registry::agent("cherry").expect("cherry is a registry agent");
+        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
+        let surface = agent
+            .surfaces
+            .iter()
+            .find(|surface| surface.surface == Surface::Desktop)
+            .expect("a desktop surface");
+        assert_eq!(surface.app, None, "the macOS bundle is ignored on Linux");
+        assert!(!surface
+            .roots
+            .iter()
+            .any(|root| root.path.contains("Application Support")));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
