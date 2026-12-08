@@ -87,10 +87,13 @@ pub const AGENTS: &[AgentDef] = &[
         // directory on `$PATH`, so the path is declared, never guessed.
         bins: &["opencode", "~/.opencode/bin/opencode"],
         roots: &[".config/opencode", ".local/share/opencode"],
-        app: "",
-        // The desktop build is an AppImage, exported by appimaged as `OpenCode`.
-        // It keeps no configuration of its own — `~/.config/ai.opencode.desktop`
-        // holds window state and onboarding — so it declares no desktop root.
+        // The desktop app runs the same engine and reads ~/.config/opencode, so
+        // it is a second surface of this row rather than a separate agent.
+        app: "OpenCode",
+        // The Linux desktop build is an AppImage, exported by appimaged as
+        // `OpenCode`. It keeps no configuration of its own — its app-support
+        // directory holds window state, drafts and onboarding — so it declares
+        // no desktop root.
         linux_app: "OpenCode",
     },
     AgentDef {

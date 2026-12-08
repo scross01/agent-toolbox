@@ -15,6 +15,7 @@ use crate::desktop;
 use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
 use crate::paths;
 use crate::registry::{self, AgentDef};
+use std::path::Path;
 
 fn roots_of(list: &[&'static str]) -> Vec<RootInfo> {
     list.iter()
@@ -59,10 +60,20 @@ pub fn aggregate(surfaces: &[SurfaceState]) -> InstallState {
 }
 
 pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
-    detect_in(agent, usage, &desktop::Catalog::load())
+    detect_in(
+        agent,
+        usage,
+        &desktop::Catalog::load(),
+        Path::new("/Applications"),
+    )
 }
 
-fn detect_in(agent: &AgentDef, usage: Option<&UsageState>, catalog: &desktop::Catalog) -> Agent {
+fn detect_in(
+    agent: &AgentDef,
+    usage: Option<&UsageState>,
+    catalog: &desktop::Catalog,
+    apps: &Path,
+) -> Agent {
     // A CLI installed outside `$PATH` — Homebrew's `bin`, or a vendor's own
     // install directory — is still installed; `paths::binary` holds the rule.
     let binary = agent.bins.iter().find_map(|b| paths::binary(b));
@@ -72,7 +83,7 @@ fn detect_in(agent: &AgentDef, usage: Option<&UsageState>, catalog: &desktop::Ca
     let bundle = if agent.app.is_empty() {
         None
     } else {
-        let bundle = paths::app_bundle(agent.app);
+        let bundle = paths::app_bundle_in(apps, agent.app);
         bundle.exists().then_some(bundle)
     };
     let entry = if agent.linux_app.is_empty() {
@@ -199,7 +210,7 @@ pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
     let catalog = desktop::Catalog::load();
     let mut agents: Vec<Agent> = registry::AGENTS
         .iter()
-        .map(|a| detect_in(a, usage, &catalog))
+        .map(|a| detect_in(a, usage, &catalog, Path::new("/Applications")))
         .filter(listed)
         .collect();
     // Installed first, then config-only, then absent; by name within a group.
@@ -237,9 +248,11 @@ mod tests {
         )
         .unwrap();
 
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("cherry").expect("cherry is a registry agent");
-        let agent = detect_in(def, None, &catalog);
+        let agent = detect_in(def, None, &catalog, &apps);
 
         assert_eq!(agent.state, InstallState::Installed);
         let surface = agent
@@ -274,9 +287,11 @@ mod tests {
         )
         .unwrap();
 
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("opencode").expect("opencode is a registry agent");
-        let agent = detect_in(def, None, &catalog);
+        let agent = detect_in(def, None, &catalog, &apps);
 
         let surface = agent
             .surfaces
@@ -288,6 +303,45 @@ mod tests {
             .app
             .as_deref()
             .is_some_and(|path| path.ends_with("appimagekit_opencode.desktop")));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The macOS desktop app is a bundle in the applications directory, and its
+    /// executable comes from `Info.plist`. OpenCode's entry was declared only on
+    /// Linux, so a Mac running the app reported a CLI-only row.
+    #[test]
+    fn opencode_desktop_bundle_is_detected_on_macos() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let apps = dir.join("apps");
+        let bundle = apps.join("OpenCode.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>OpenCode</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/OpenCode"), "").unwrap();
+
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let def = registry::agent("opencode").expect("opencode is a registry agent");
+        let agent = detect_in(def, None, &catalog, &apps);
+
+        let surface = agent
+            .surfaces
+            .iter()
+            .find(|surface| surface.surface == Surface::Desktop)
+            .expect("a desktop surface");
+        assert_eq!(surface.state, InstallState::Installed);
+        assert!(surface
+            .app
+            .as_deref()
+            .is_some_and(|path| path.ends_with("OpenCode.app")));
+        assert!(surface
+            .binary
+            .as_deref()
+            .is_some_and(|path| path.ends_with("MacOS/OpenCode")));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

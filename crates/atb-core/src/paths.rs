@@ -112,7 +112,13 @@ fn is_wrapper_under(path: &Path, home: &Path) -> bool {
 }
 
 pub fn app_bundle(name: &str) -> PathBuf {
-    Path::new("/Applications").join(format!("{name}.app"))
+    app_bundle_in(Path::new("/Applications"), name)
+}
+
+/// The bundle search itself, with the applications directory handed in rather
+/// than fixed, so detection tests can lay out a bundle without one installed.
+pub fn app_bundle_in(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.app"))
 }
 
 /// The executable a macOS app bundle actually runs. Read from `Info.plist`
