@@ -2,8 +2,10 @@ import { createElement } from "react";
 import { BRAND_PATHS, BRAND_SHAPES } from "./agent-marks";
 
 /// Only marks that belong to the product itself. "amp", "pi" and "hermes" exist
-/// in Simple Icons as an amplifier, a maths symbol and a fashion house, so those
-/// agents get a generated mark instead of a wrong logo.
+/// in Simple Icons as an amplifier, a maths symbol and a fashion house, and
+/// Tabnine, AiderDesk and Open Interpreter have no mark in either icon set or
+/// their own repositories, so those agents get a generated mark instead of a
+/// borrowed or wrong logo. Rovo Dev wears its parent brand, Atlassian.
 const BRAND_FOR_AGENT: Record<string, string> = {
   claude: "claude",
   codex: "codex",
@@ -52,6 +54,12 @@ const BRAND_FOR_AGENT: Record<string, string> = {
   warp: "warp",
   muse: "meta",
   vscode: "vscode",
+  grok: "grok",
+  minimax: "minimax",
+  devin: "devin",
+  rovodev: "atlassian",
+  openclaw: "openclaw",
+  gptme: "gptme",
 };
 
 function hash(text: string): number {
