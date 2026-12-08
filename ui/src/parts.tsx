@@ -384,8 +384,8 @@ export function StateStrip({ counters }: { counters: Counters }) {
   const items = [
     {
       label: "Agents",
-      value: String(counters.agents),
-      note: `${counters.agents_installed} installed · ${counters.agents_cli} CLI · ${counters.agents_desktop} desktop`,
+      value: String(counters.agents_installed),
+      note: `of ${counters.agents} scanned agents · ${counters.agents_cli} CLI · ${counters.agents_desktop} desktop`,
       className: "",
     },
     {
