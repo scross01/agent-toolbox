@@ -86,10 +86,12 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 **Scan.** Known harness locations come from a declarative registry seeded from
 Agents View's 84-entry registry of agent roots, extended with each harness's
 MCP and skills paths. Each location is declared as common to every platform
-(`~/.claude`, `~/.agents`), shared by the Unix systems (`~/.config`,
-`~/.local/state`), or specific to one (`~/Library/Application Support`,
-`%APPDATA%`, `%LOCALAPPDATA%`); a scan resolves only the locations that apply
-to the machine it runs on. Detection combines three signals rather than one:
+(`~/.claude`, `~/.agents`), shared by the Unix systems (`~/.local/state`), or
+specific to one (`~/Library/Application Support`, `%APPDATA%`, `%LOCALAPPDATA%`).
+`~/.config` is Unix-only unless the vendor documents `%USERPROFILE%\.config` on
+Windows, which OpenCode, Amp, Kilo and Crush do. A scan resolves only the
+locations that apply to the machine it runs on. Detection combines three
+signals rather than one:
 the binary in a known install location — `$PATH`, Homebrew's `bin`, the vendor's
 own bin directory, or the platform's executable suffixes on Windows —
 config-root presence, and desktop app presence (the bundle on macOS, the desktop

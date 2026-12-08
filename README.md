@@ -5,10 +5,13 @@ The `atb` CLI and `atb-desktop` (Tauri 2) desktop shell, both on top of `atb-cor
 ## Platforms
 
 Scan paths are declared per platform. Common locations (`~/.claude`, `~/.agents`)
-apply everywhere; Unix-shared locations (`~/.config`, `~/.local/state`) apply to
-macOS and Linux; the rest are platform-only (`~/Library/Application Support`,
-`%APPDATA%`, `%LOCALAPPDATA%`). A scan resolves only the paths for the machine it
-runs on, so a Linux box never reports a macOS directory as absent.
+apply everywhere; Unix-shared locations (`~/.local/state`) apply to macOS and
+Linux; the rest are platform-only (`~/Library/Application Support`, `%APPDATA%`,
+`%LOCALAPPDATA%`). `~/.config` follows the vendor: it applies on Windows where the
+vendor documents reading `%USERPROFILE%\.config` there (OpenCode, Amp, Kilo,
+Crush, the shared `agents` hub), and is Unix-only where the vendor moves to
+`%APPDATA%` (Zed, goose). A scan resolves only the paths for the machine it runs
+on, so a Linux box never reports a macOS directory as absent.
 
 Windows support is best effort. The registry carries documented Windows locations
 and resolves `.exe`, `.cmd` and `.bat` binaries there, but no Windows host is part

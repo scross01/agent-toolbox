@@ -101,7 +101,9 @@ pub const AGENTS: &[AgentDef] = &[
         // Its installer drops the binary in its own directory rather than a bin
         // directory on `$PATH`, so the path is declared, never guessed.
         bins: &["opencode", "~/.opencode/bin/opencode"],
-        roots: &[common(".config/opencode"), unix(".local/share/opencode")],
+        // OpenCode resolves XDG paths on every platform, so its data directory is
+        // %USERPROFILE%\\.local\\share\\opencode on Windows too.
+        roots: &[common(".config/opencode"), common(".local/share/opencode")],
         // The desktop app runs the same engine and reads ~/.config/opencode, so
         // it is a second surface of this row rather than a separate agent.
         app: "OpenCode",
@@ -143,11 +145,12 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Charm Crush",
         kind: AgentKind::Cli,
         bins: &["crush"],
-        // Config lives under ~/.config/crush; ~/.crush holds the rest. Windows
-        // keeps its data under %LOCALAPPDATA%\crush.
+        // Config lives under ~/.config/crush on every platform, Windows included
+        // (%USERPROFILE%\.config\crush); its data directory is
+        // %LOCALAPPDATA%\crush there. ~/.crush holds the rest.
         roots: &[
             common(".crush"),
-            unix(".config/crush"),
+            common(".config/crush"),
             windows("AppData/Local/crush"),
         ],
         app: "",
@@ -285,8 +288,12 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Windsurf",
         kind: AgentKind::IdeExtension,
         bins: &[],
+        // ~/.codeium/windsurf holds the MCP config and skills on every platform;
+        // the IDE's own data is %APPDATA%\Windsurf before the Devin Desktop
+        // rename and %APPDATA%\Devin after it, and both are read.
         roots: &[
             common(".codeium/windsurf"),
+            windows("AppData/Roaming/Windsurf"),
             windows("AppData/Roaming/devin"),
         ],
         app: "Windsurf",
@@ -380,9 +387,15 @@ pub const AGENTS: &[AgentDef] = &[
         name: "MiMoCode",
         kind: AgentKind::Cli,
         bins: &["mimo"],
+        // Config is `~/.config/mimocode`, data `~/.local/share/mimocode`. The
+        // resolver is xdg-basedir, which has no Windows branch, so both are
+        // home-relative there too even though the README calls its Windows XDG
+        // paths `%LOCALAPPDATA%\mimocode`; that directory is declared as well
+        // rather than assumed away.
         roots: &[
             unix(".mimocode"),
-            unix(".local/share/mimocode"),
+            common(".config/mimocode"),
+            common(".local/share/mimocode"),
             windows("AppData/Local/mimocode"),
         ],
         // The desktop app is branded Xiaomi MiMo AI and bundles the same engine.
@@ -616,7 +629,7 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Smallcode",
         kind: AgentKind::Cli,
         bins: &["smallcode"],
-        roots: &[common(".config/smallcode"), common(".smallcode")],
+        roots: &[unix(".config/smallcode"), common(".smallcode")],
         app: "",
         linux_app: "",
     },
@@ -815,6 +828,32 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["opencode"],
         label: "OpenCode",
     },
+    // MiMoCode's config is OpenCode-shaped: servers sit under `mcp` as `local`
+    // (array `command`, `environment`) or `remote` (`url`, `headers`). Its global
+    // directory merges three file names, so each can carry servers. The directory
+    // is home-relative on every platform for the same reason its skills are —
+    // the resolver is xdg-basedir, which has no Windows branch.
+    McpSource {
+        path: common("~/.config/mimocode/config.json"),
+        format: McpFormat::Json,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
+    McpSource {
+        path: common("~/.config/mimocode/mimocode.json"),
+        format: McpFormat::Json,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
+    McpSource {
+        path: common("~/.config/mimocode/mimocode.jsonc"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
     // Kilo's current CLI, VS Code and JetBrains clients all read these files.
     McpSource {
         path: macos("~/Library/Application Support/zot/mcp.json"),
@@ -958,12 +997,22 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["augment"],
         label: "Augment",
     },
+    // Devin Desktop, the renamed Windsurf, reads its user MCP config from
+    // ~/.config/devin on Unix and %APPDATA%\devin on Windows. The older
+    // ~/.codeium/windsurf file is still imported on every platform.
+    McpSource {
+        path: unix("~/.config/devin/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["windsurf"],
+        label: "Windsurf",
+    },
     McpSource {
         path: common("~/.codeium/windsurf/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["windsurf"],
-        label: "Windsurf",
+        label: "Windsurf (older layout)",
     },
     McpSource {
         path: windows("AppData/Roaming/devin/mcp_config.json"),
@@ -1008,7 +1057,7 @@ pub const MCP_SOURCES: &[McpSource] = &[
         label: "Amp",
     },
     McpSource {
-        path: common("~/.config/coworker/mcp.json"),
+        path: unix("~/.config/coworker/mcp.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["openworker"],
@@ -1074,7 +1123,11 @@ pub const MCP_DB_SOURCES: &[McpDbSource] = &[
 /// (`mlops/inference/...`), so neither is readable one level down. Every other
 /// source is flat and must stay that way: descending into a skill's own
 /// `references/` could count example skills as installed ones.
-const CATALOG_SKILL_SOURCES: &[&str] = &["~/.augure/skills", "~/.augure-desktop/skills"];
+const CATALOG_SKILL_SOURCES: &[&str] = &[
+    "~/.augure/skills",
+    "~/.augure-desktop/skills",
+    "~/.config/mimocode/skills",
+];
 
 pub const SKILL_SOURCES: &[SkillSource] = &[
     // Claude Code's own directory, also loaded by tools with Claude compatibility:
@@ -1163,8 +1216,10 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["antigravity"],
         label: "Antigravity",
     },
+    // Crush reads ~/.config/crush/skills on every platform and, on Windows,
+    // %LOCALAPPDATA%\crush\skills as well.
     SkillSource {
-        path: unix("~/.config/crush/skills"),
+        path: common("~/.config/crush/skills"),
         owners: &["crush"],
         label: "Crush",
     },
@@ -1197,6 +1252,14 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         path: common("~/.config/amp/skills"),
         owners: &["amp"],
         label: "Amp",
+    },
+    // MiMoCode's own library. Its scan glob is `{skill,skills}/**/SKILL.md`, so
+    // skills may sit in category folders and its source is a catalog; a dotted
+    // path segment is the one thing it skips (`dot` is off in its scan).
+    SkillSource {
+        path: common("~/.config/mimocode/skills"),
+        owners: &["mimocode"],
+        label: "MiMoCode",
     },
     SkillSource {
         path: common("~/.config/agents/skills"),
@@ -1258,7 +1321,7 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         label: "Smallcode",
     },
     SkillSource {
-        path: common("~/.config/smallcode/skills"),
+        path: unix("~/.config/smallcode/skills"),
         owners: &["smallcode"],
         label: "Smallcode",
     },
@@ -1353,6 +1416,9 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "antigravity",
             "kilo",
             "augure-cli",
+            // MiMoCode loads the open-standard hub by default; only
+            // MIMOCODE_DISABLE_AGENTS_SKILLS turns it off.
+            "mimocode",
             "roocode",
             "cline",
             "augment",
@@ -1596,6 +1662,57 @@ mod tests {
         }
     }
 
+    /// One vendor's `~/.config/<name>` locations must agree on the platforms
+    /// they exist on. A root or MCP file that applies on Windows while the same
+    /// vendor's skills directory does not is two different guesses, not one
+    /// decision: `~/.config` is Unix-only unless the vendor documents
+    /// `%USERPROFILE%\.config` on Windows.
+    #[test]
+    fn config_paths_of_one_vendor_agree_on_their_platforms() {
+        fn vendor(raw: &str) -> Option<&str> {
+            raw.strip_prefix("~/")
+                .unwrap_or(raw)
+                .strip_prefix(".config/")?
+                .split('/')
+                .next()
+        }
+
+        let specs: Vec<&crate::platform::ScanPath> = AGENTS
+            .iter()
+            .flat_map(|agent| agent.roots.iter())
+            .chain(
+                super::DESKTOP_ROOTS
+                    .iter()
+                    .flat_map(|(_, roots)| roots.iter()),
+            )
+            .chain(super::MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
+            .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
+            .collect();
+
+        let mut by_vendor: std::collections::BTreeMap<&str, Vec<&crate::platform::ScanPath>> =
+            std::collections::BTreeMap::new();
+        for spec in specs {
+            if let Some(vendor) = vendor(spec.raw) {
+                by_vendor.entry(vendor).or_default().push(spec);
+            }
+        }
+
+        let mut mismatched = Vec::new();
+        for (vendor, group) in &by_vendor {
+            let first = group[0];
+            for spec in group.iter().skip(1) {
+                if spec.os != first.os {
+                    mismatched.push(format!(
+                        "`{vendor}`: {} applies to {:?} but {} to {:?}",
+                        first.raw, first.os, spec.raw, spec.os
+                    ));
+                }
+            }
+        }
+        assert!(mismatched.is_empty(), "{mismatched:#?}");
+    }
+
     #[test]
     fn usage_names_resolve_to_registry_rows() {
         assert_eq!(usage_agent_id("codex"), Some("codex"));
@@ -1650,17 +1767,32 @@ mod tests {
         );
     }
 
-    /// Both Augure libraries are category trees, not one directory per skill:
-    /// the CLI's built-ins live under `.system`, the app's under named
-    /// categories. Reading them flat found no skills at all.
+    /// Augure's two libraries and MiMoCode's are category trees, not one
+    /// directory per skill: Augure's CLI built-ins live under `.system` and its
+    /// app's under named categories, and MiMoCode globs `{skill,skills}/**`.
+    /// Reading any of them flat found no skills at all.
     #[test]
-    fn augure_skill_libraries_are_catalogs() {
-        let catalogs: Vec<&str> = SKILL_SOURCES
+    fn nested_skill_libraries_are_catalogs() {
+        let mut catalogs: Vec<&str> = SKILL_SOURCES
             .iter()
             .filter(|source| source.is_catalog())
             .map(|source| source.path.raw)
             .collect();
-        assert_eq!(catalogs, ["~/.augure/skills", "~/.augure-desktop/skills"]);
+        catalogs.sort_unstable();
+        let mut expected = [
+            "~/.config/mimocode/skills",
+            "~/.augure/skills",
+            "~/.augure-desktop/skills",
+        ];
+        expected.sort_unstable();
+        assert_eq!(catalogs, expected);
+    }
+
+    /// MiMoCode discovers `~/.agents/skills` unless its agents root is turned
+    /// off, so a skill installed there belongs to it as well as to the others.
+    #[test]
+    fn mimocode_reads_the_shared_skills_hub() {
+        assert!(super::shared_readers("~/.agents/skills").contains(&"mimocode"));
     }
 
     #[test]

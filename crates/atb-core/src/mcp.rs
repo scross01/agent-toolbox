@@ -531,7 +531,13 @@ fn entry_from_json(value: &serde_json::Value) -> Entry {
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect();
         }
-        if let Some(env) = obj.get("env").and_then(|v| v.as_object()) {
+        // `env` is the common spelling; OpenCode and the configs derived from it
+        // (Kilo, MiMoCode) call the same map `environment`. Reading only `env`
+        // showed those servers without the variables that hold their credentials.
+        if let Some(env) = ["env", "environment"]
+            .iter()
+            .find_map(|key| obj.get(*key).and_then(|v| v.as_object()))
+        {
             for (k, v) in env {
                 e.env.insert(k.clone(), json_scalar(v));
             }
@@ -725,6 +731,21 @@ mod tests {
         );
         assert!(in_memory.enabled);
         assert_eq!(in_memory.transport, Some(Transport::InProcess));
+    }
+
+    /// MiMoCode documents its local servers with `environment`, and OpenCode and
+    /// Kilo — whose config it shares — spell it the same way.
+    #[test]
+    fn opencode_style_environment_is_read() {
+        let raw = r#"{"mcp":{"demo":{"type":"local","command":["npx","-y","pkg"],"environment":{"API_KEY":"plain-secret-value"}}}}"#;
+        let servers = read_json(raw, "mcp").unwrap();
+        let entry = &servers[0].1;
+        assert_eq!(entry.command.as_deref(), Some("npx"));
+        assert_eq!(entry.transport, Some(Transport::Stdio));
+        assert_eq!(
+            entry.env.get("API_KEY").map(String::as_str),
+            Some("plain-secret-value")
+        );
     }
 
     #[test]

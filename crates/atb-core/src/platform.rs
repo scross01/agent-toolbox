@@ -9,6 +9,15 @@
 //!
 //! Windows paths are written home-relative like the rest: `AppData/Roaming` is
 //! `%APPDATA%` and `AppData/Local` is `%LOCALAPPDATA%`.
+//!
+//! `~/.config` is the one family that needs a rule rather than a platform tag:
+//! it is Unix-only unless the vendor documents reading `%USERPROFILE%\.config`
+//! on Windows, as OpenCode, Amp, Kilo, Crush and the shared `agents` hub do.
+//! Where a vendor moves to `%APPDATA%` on Windows, its `~/.config` entry stays
+//! Unix-only and the Windows location is declared beside it (Zed, goose,
+//! `devin`). A vendor's `~/.config` entries must agree with one another;
+//! `registry::tests::config_paths_of_one_vendor_agree_on_their_platforms` holds
+//! them to it.
 
 use crate::paths;
 use std::path::PathBuf;
