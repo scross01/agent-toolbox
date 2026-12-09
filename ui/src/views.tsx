@@ -33,8 +33,11 @@ interface ViewProps {
 
 /* ---------- overview ---------- */
 
+/// How many findings the Overview shows; the list keeps the full array so a
+/// selection index means the same thing on both destinations.
+const OVERVIEW_FINDINGS = 6;
+
 export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }: ViewProps) {
-  const top = snapshot.findings.slice(0, 6);
   const totals = {
     blocker: snapshot.counters.blockers,
     attention: snapshot.counters.attention,
@@ -81,7 +84,8 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
           </EmptyState>
         ) : (
           <FindingList
-            findings={top}
+            findings={snapshot.findings}
+            limit={OVERVIEW_FINDINGS}
             agents={snapshot.agents}
             totals={totals}
             selection={selection}
@@ -89,9 +93,9 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
           />
         )}
-        {snapshot.findings.length > top.length ? (
+        {snapshot.findings.length > OVERVIEW_FINDINGS ? (
           <button className="iconbtn" style={{ marginTop: 10 }} onClick={() => onNavigate("findings")}>
-            {snapshot.findings.length - top.length} more in Findings →
+            {snapshot.findings.length - OVERVIEW_FINDINGS} more in Findings →
           </button>
         ) : null}
       </div>
@@ -165,11 +169,16 @@ function AgentTable({
     <th
       scope="col"
       className={numeric ? "num" : ""}
-      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
       aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
     >
-      {label}
-      {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      <button
+        type="button"
+        className="th-sort"
+        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+      >
+        {label}
+        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      </button>
     </th>
   );
 
@@ -198,7 +207,14 @@ function AgentTable({
               ]
                 .filter(Boolean)
                 .join(" ")}
+              tabIndex={0}
               onClick={() => onSelect({ kind: "agent", id: agent.id })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect({ kind: "agent", id: agent.id });
+                }
+              }}
             >
               <td className="strong">
                 <span className="namecell">
@@ -275,6 +291,57 @@ const FILTER_INPUT_STYLE: CSSProperties = {
   outline: "none",
 };
 
+/// The chip row and its search field. The chips differ per view (two groups on
+/// Agents, one on Skills), so they arrive as children; the frame and the field
+/// are written once.
+function FilterChips({
+  children,
+  query,
+  onQuery,
+  label,
+  placeholder,
+}: {
+  children: React.ReactNode;
+  query: string;
+  onQuery: (value: string) => void;
+  label: string;
+  placeholder: string;
+}) {
+  return (
+    <div className="chips">
+      {children}
+      <input
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        style={FILTER_INPUT_STYLE}
+      />
+    </div>
+  );
+}
+
+/// The narrowed-view line. Rail counts and findings come from the whole
+/// snapshot, so this sentence is written once and cannot drift between views.
+function FilterBar({
+  children,
+  shown,
+  total,
+}: {
+  children: React.ReactNode;
+  shown: number;
+  total: number;
+}) {
+  return (
+    <div className="filterbar">
+      {children}
+      <span className="dim">
+        · {shown} shown of {total}. Rail counts and findings are unfiltered.
+      </span>
+    </div>
+  );
+}
+
 export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<"all" | "installed" | "config_only" | "not_found">("all");
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
@@ -317,7 +384,12 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         </span>
       </div>
 
-      <div className="chips">
+      <FilterChips
+        query={query}
+        onQuery={setQuery}
+        label="Filter agents"
+        placeholder="Filter by name or path"
+      >
         {(["all", "installed", "config_only", "not_found"] as const).map((state) => (
           <button
             key={state}
@@ -342,17 +414,10 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
             {surface.word}
           </button>
         ))}
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter by name or path"
-          aria-label="Filter agents"
-          style={FILTER_INPUT_STYLE}
-        />
-      </div>
+      </FilterChips>
 
       {narrowed ? (
-        <div className="filterbar">
+        <FilterBar shown={agents.length} total={snapshot.counters.agents}>
           Filter: <b>{filter === "all" ? "all states" : filter.replace("_", " ")}</b>
           {surfaces.length > 0 ? (
             <>
@@ -365,10 +430,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
               {" "}matching <b>“{query.trim()}”</b>
             </>
           ) : null}
-          <span className="dim">
-            · {agents.length} shown of {snapshot.counters.agents}. Rail counts and findings are unfiltered.
-          </span>
-        </div>
+        </FilterBar>
       ) : null}
 
       <div className="section" style={{ marginTop: 16 }}>
@@ -655,7 +717,12 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
         </span>
       </div>
 
-      <div className="chips">
+      <FilterChips
+        query={query}
+        onQuery={setQuery}
+        label="Filter skills"
+        placeholder="Filter by name, path or agent"
+      >
         {SKILL_FILTERS.map((state) => (
           <button
             key={state.id}
@@ -666,28 +733,17 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
             {state.word}
           </button>
         ))}
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter by name, path or agent"
-          aria-label="Filter skills"
-          style={FILTER_INPUT_STYLE}
-        />
-      </div>
+      </FilterChips>
 
       {narrowed ? (
-        <div className="filterbar">
+        <FilterBar shown={skills.length} total={snapshot.counters.skills}>
           Filter: <b>{filter === "all" ? "all states" : filter}</b>
           {q ? (
             <>
               {" "}matching <b>“{query.trim()}”</b>
             </>
           ) : null}
-          <span className="dim">
-            · {skills.length} shown of {snapshot.counters.skills}. Rail counts and findings are
-            unfiltered.
-          </span>
-        </div>
+        </FilterBar>
       ) : null}
 
       <div className="tablewrap" style={{ marginTop: 16 }}>
@@ -714,7 +770,14 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                   className={
                     selection?.kind === "skill" && selection.name === skill.name ? "selected" : ""
                   }
+                  tabIndex={0}
                   onClick={() => onSelect({ kind: "skill", name: skill.name })}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelect({ kind: "skill", name: skill.name });
+                    }
+                  }}
                 >
                   <td className="strong">
                     {skill.name}

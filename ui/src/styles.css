@@ -406,6 +406,8 @@ button {
   border-bottom: 1px solid var(--rule);
   width: 100%;
   text-align: left;
+  /* The row is a keyed div, not a button: it holds the action button. */
+  cursor: pointer;
 }
 
 .finding:hover {
@@ -491,6 +493,17 @@ button {
 .finding .action:hover {
   color: var(--ink);
   border-color: var(--rule-strong);
+}
+
+/* A sort header inside its <th>: the th keeps aria-sort, the button is the
+   keyboard stop. No chrome of its own, so the header looks as it always did. */
+.th-sort {
+  text-align: inherit;
+  font-size: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
 }
 
 /* tables */

@@ -472,10 +472,20 @@ export function FindingRow({
           : finding.remediation
             ? "Copy fix"
             : "Inspect";
+  // A row that contains an action cannot itself be a button: nested buttons are
+  // invalid HTML and fire twice. The row is a keyed div, the action a real one.
   return (
-    <button
+    <div
       className={`finding sev-${finding.severity} ${selected ? "selected" : ""}`}
+      role="button"
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
       aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.title}. ${
         agentNames ? `${agentNames}. ` : ""
       }${finding.evidence.file}`}
@@ -505,27 +515,22 @@ export function FindingRow({
         {finding.evidence.file}
         {finding.evidence.line ? `:${finding.evidence.line}` : ""}
       </span>
-      <span
+      <button
+        type="button"
         className="action"
-        role="button"
-        tabIndex={0}
         onClick={(event) => {
           event.stopPropagation();
           onAction();
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.stopPropagation();
-            onAction();
-          }
-        }}
       >
         {action}
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 
+/// The full findings array plus a display limit: callers must never slice, or a
+/// selection index would be relative to the truncation. Indices stay global.
 export function FindingList({
   findings,
   agents,
@@ -534,6 +539,7 @@ export function FindingList({
   onAction,
   showSeverity,
   totals,
+  limit,
 }: {
   findings: Finding[];
   agents?: Agent[];
@@ -543,7 +549,10 @@ export function FindingList({
   showSeverity?: boolean;
   /** True group sizes when this list is a truncation of the full set. */
   totals?: Partial<Record<Severity, number>>;
+  /** Rows to show; the array itself stays complete. */
+  limit?: number;
 }) {
+  const shown = limit === undefined ? findings : findings.slice(0, limit);
   const groups: Array<{ severity: Severity; label: string }> = [
     { severity: "blocker", label: "Blockers" },
     { severity: "attention", label: "Attention" },
@@ -552,7 +561,7 @@ export function FindingList({
   return (
     <div>
       {groups.map(({ severity, label }) => {
-        const group = findings.filter((f) => f.severity === severity);
+        const group = shown.filter((f) => f.severity === severity);
         const total = totals?.[severity] ?? group.length;
         if (total === 0) return null;
         return (
@@ -1405,6 +1414,40 @@ export function Inspector({
   );
 }
 
+/* ---------- dialogs ---------- */
+
+const FOCUSABLE =
+  "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
+
+/// Keep Tab inside a dialog, and give focus back to whatever opened it. A dialog
+/// that declares `aria-modal` without this lets the keyboard wander behind it
+/// and drops focus to `<body>` when it closes.
+function useFocusTrap<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      opener?.focus?.();
+    };
+  }, []);
+  const trap = (event: React.KeyboardEvent) => {
+    if (event.key !== "Tab") return;
+    const nodes = ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
+    if (!nodes || nodes.length === 0) return;
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === ref.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  return { ref, trap };
+}
+
 /* ---------- command palette ---------- */
 
 interface PaletteEntry {
@@ -1430,6 +1473,8 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { ref, trap } = useFocusTrap<HTMLDivElement>();
+  const listId = "palette-results";
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -1519,11 +1564,13 @@ export function CommandPalette({
     <div className="scrim" onMouseDown={onClose}>
       <div
         className="palette"
+        ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
         onMouseDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
+          trap(event);
           if (event.key === "Escape") onClose();
           if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -1548,28 +1595,39 @@ export function CommandPalette({
           }}
           placeholder="Search agents, MCP servers, skills, actions…"
           aria-label="Search"
+          role="combobox"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={flat[active] ? `palette-option-${active}` : undefined}
         />
-        <div className="palette-results">
+        <div className="palette-results" id={listId} role="listbox" aria-label="Results">
           {groups.length === 0 ? (
             <div className="palette-group dim">No match for “{query}”.</div>
           ) : (
             groups.map(([kind, items]) => (
-              <div key={kind}>
-                <div className="palette-group">
+              <div key={kind} role="group" aria-label={kind}>
+                <div className="palette-group" aria-hidden="true">
                   <span className="micro">{kind}</span>
                 </div>
                 {items.map((entry) => {
                   const index = flat.indexOf(entry);
                   return (
-                    <button
+                    <div
                       key={entry.id}
+                      id={`palette-option-${index}`}
+                      role="option"
+                      aria-selected={index === active}
+                      tabIndex={-1}
                       className={`palette-item ${index === active ? "active" : ""}`}
                       onMouseEnter={() => setActive(index)}
+                      // Keep the caret in the input so typing continues.
+                      onMouseDown={(event) => event.preventDefault()}
                       onClick={() => commit(entry)}
                     >
                       {entry.label}
                       <span className="kind">{entry.kind}</span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1603,8 +1661,16 @@ export function DiffSheet({
     { add: 0, remove: 0 },
   );
 
+  const { ref, trap } = useFocusTrap<HTMLDivElement>();
   return (
-    <div className="diffsheet" role="dialog" aria-modal="true" aria-label="Diff">
+    <div
+      className="diffsheet"
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Diff"
+      onKeyDown={trap}
+    >
       <div className="diffsheet-head">
         <span className="micro">{plan.op}</span>
         <span className="path">{plan.target}</span>
