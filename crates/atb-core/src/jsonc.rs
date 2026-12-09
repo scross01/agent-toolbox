@@ -290,6 +290,52 @@ pub fn upsert_nested_member(
     Ok(out)
 }
 
+/// Remove `name`'s member from the object under the root key `key`, with the
+/// comma and line break that separated it. The other members, their comments
+/// and their indentation stay byte for byte, so the diff is the removal alone.
+pub fn remove_nested_member(src: &str, key: &str, name: &str) -> Result<String, EditError> {
+    let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
+    let (key_start, _, value_end) = member_span(src, start, end, name)
+        .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
+
+    let b = src.as_bytes();
+    let after = skip_ws(b, value_end);
+    let comma = after < end - 1 && b[after] == b',';
+    let next = if comma { skip_ws(b, after + 1) } else { after };
+    let followed = comma && next < end - 1 && b[next] == b'"';
+    let (splice_start, splice_end) = if followed {
+        // Another member follows: drop the comma too, and let it take this
+        // one's line and indentation.
+        (key_start, skip_ws(b, after + 1))
+    } else {
+        // Nothing follows: the separator is the comma before this member, a
+        // trailing comma after it, or neither.
+        let before = src[..key_start].trim_end();
+        let line = line_start(src, key_start);
+        let start = match before.strip_suffix(',') {
+            Some(rest) => rest.len(),
+            // Alone on its line: take the line with it, so no blank line is
+            // left behind.
+            None if src[line..key_start].trim().is_empty() => line,
+            None => key_start,
+        };
+        let end = if comma {
+            line_break_end(src, after + 1)
+        } else if start == line {
+            line_break_end(src, value_end)
+        } else {
+            value_end
+        };
+        (start, end)
+    };
+
+    let mut out = String::with_capacity(src.len());
+    out.push_str(&src[..splice_start]);
+    out.push_str(&src[splice_end..]);
+    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+    Ok(out)
+}
+
 /// One member of the object `[start, end)` at or after `i`: key start, key
 /// end, value start, value end, and the index the next member starts at (past
 /// the comma, when one follows). `None` once the members run out.
@@ -337,6 +383,34 @@ fn last_value_end(src: &str, start: usize, end: usize) -> Option<usize> {
         i = next;
     }
     last
+}
+
+fn skip_ws(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && (b[i] as char).is_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+fn line_start(src: &str, offset: usize) -> usize {
+    src[..offset].rfind('\n').map_or(0, |p| p + 1)
+}
+
+/// End of the line break after `i`, or `i` when the value shares its line with
+/// what follows (a comment, another member).
+fn line_break_end(src: &str, i: usize) -> usize {
+    let b = src.as_bytes();
+    let mut j = i;
+    while j < b.len() && (b[j] == b' ' || b[j] == b'\t') {
+        j += 1;
+    }
+    if b[j..].starts_with(b"\r\n") {
+        j + 2
+    } else if j < b.len() && b[j] == b'\n' {
+        j + 1
+    } else {
+        i
+    }
 }
 
 fn leading_ws(src: &str, line_start: usize) -> String {
@@ -532,6 +606,70 @@ mod tests {
         let doc = "{\n  \"mcpServers\": {\n    \"a\": {}\n  }\n}";
         let out = upsert_nested_member(doc, "mcpServers", "a", "enabled", "false").unwrap();
         assert_eq!(out, doc.replace("\"a\": {}", "\"a\": {\"enabled\": false}"));
+    }
+
+    #[test]
+    fn removing_a_middle_member_keeps_the_rest_and_its_comment() {
+        let doc = "{\n  // keep this comment\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"a\": { \"command\": \"x\" },\n    \"b\": { \"command\": \"y\" }\n  }\n}";
+        let out = remove_nested_member(doc, "mcp", "a").unwrap();
+        assert_eq!(
+            out,
+            "{\n  // keep this comment\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"b\": { \"command\": \"y\" }\n  }\n}"
+        );
+    }
+
+    #[test]
+    fn removing_the_last_member_takes_the_comma_before_it() {
+        let out = remove_nested_member(CLAUDE, "mcpServers", "other").unwrap();
+        assert_eq!(
+            out,
+            CLAUDE.replace(
+                ",\n    \"other\": {\n      \"command\": \"other-cli\"\n    }",
+                ""
+            )
+        );
+        assert!(out.contains("\"solidcraft\""));
+    }
+
+    #[test]
+    fn removing_the_only_member_leaves_an_empty_object() {
+        let doc = "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"x\"\n    }\n  }\n}";
+        let out = remove_nested_member(doc, "mcpServers", "a").unwrap();
+        assert_eq!(out, "{\n  \"mcpServers\": {\n  }\n}");
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn removing_a_dotted_key_member_reaches_the_nested_object() {
+        let doc = "{\n  \"mcp\": {\n    \"servers\": {\n      \"a\": { \"command\": \"x\" },\n      \"b\": { \"command\": \"y\" }\n    }\n  }\n}";
+        let out = remove_nested_member(doc, "mcp.servers", "a").unwrap();
+        assert!(out.contains("      \"b\": { \"command\": \"y\" }"), "{out}");
+        assert!(!out.contains("\"a\""));
+    }
+
+    #[test]
+    fn removing_keeps_crlf_and_a_trailing_comma_valid() {
+        let doc = "{\r\n  \"mcpServers\": {\r\n    \"a\": {\r\n      \"command\": \"x\"\r\n    },\r\n  }\r\n}";
+        let out = remove_nested_member(doc, "mcpServers", "a").unwrap();
+        assert_eq!(out, "{\r\n  \"mcpServers\": {\r\n  }\r\n}");
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn removing_the_first_of_two_keeps_the_trailing_comma_valid() {
+        let doc = "{\n  \"mcpServers\": {\n    \"a\": { \"command\": \"x\" },\n    \"b\": { \"command\": \"y\" },\n  }\n}";
+        let out = remove_nested_member(doc, "mcpServers", "a").unwrap();
+        assert_eq!(
+            out,
+            "{\n  \"mcpServers\": {\n    \"b\": { \"command\": \"y\" },\n  }\n}"
+        );
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn removing_a_missing_member_is_an_error() {
+        assert!(remove_nested_member(CLAUDE, "mcpServers", "missing").is_err());
+        assert!(remove_nested_member(CLAUDE, "nope", "solidcraft").is_err());
     }
 
     #[test]

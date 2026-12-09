@@ -38,7 +38,7 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
         "atb: serving http://127.0.0.1:{port} (UI from {})",
         dir.display()
     );
-    println!("atb: POST /api/mcp/plan and /api/mcp/apply are open while this process runs");
+    println!("atb: POST /api/* is open while this process runs");
 
     let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
 
@@ -178,11 +178,77 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
                 .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
+            // The file the row shows: a server declared twice needs it, or the
+            // plan could edit a different file than the one pressed.
+            let file = json.get("file").and_then(|v| v.as_str());
             let enabled = json
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            match pending.plan(agent, name, enabled) {
+            match pending.plan(agent, name, file, enabled) {
+                Ok(view) => (200, Response::json(&view)),
+                Err(error) => (409, Response::shell_error(&error)),
+            }
+        }
+        // The removal of one agent's entry for a server, previewed the same
+        // way as a toggle.
+        "/api/mcp/delete" => {
+            let agent = json
+                .get("agent")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let name = json
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let file = json.get("file").and_then(|v| v.as_str());
+            match pending.plan_delete(agent, name, file) {
+                Ok(view) => (200, Response::json(&view)),
+                Err(error) => (409, Response::shell_error(&error)),
+            }
+        }
+        // A skill file with every link that points at it.
+        "/api/skills/delete" => {
+            let path = json
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            match pending.plan_skill_delete(path) {
+                Ok(view) => (200, Response::json(&view)),
+                Err(error) => (409, Response::shell_error(&error)),
+            }
+        }
+        // One skill's SKILL.md, rendered by the panel's viewer.
+        "/api/skills/manifest" => {
+            let path = json
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            match atb_core::skills::read_manifest(path) {
+                Ok(manifest) => (200, Response::json(&manifest)),
+                Err(error) => (409, Response::error(&error)),
+            }
+        }
+        // One skill against the upstream tree its install record names. The
+        // only route that uses the network, and it writes nothing: the browser
+        // asks for it with a click, never on load.
+        "/api/skills/verify" => {
+            let path = json
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            match atb_core::skills::verify(path) {
+                Ok(check) => (200, Response::json(&check)),
+                Err(error) => (409, Response::error(&error)),
+            }
+        }
+        // One symlink to a skill; the file it points at stays.
+        "/api/skills/unlink" => {
+            let path = json
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            match pending.plan_skill_unlink(path) {
                 Ok(view) => (200, Response::json(&view)),
                 Err(error) => (409, Response::shell_error(&error)),
             }

@@ -5,26 +5,66 @@ use atb_core::edit::{plan_id, PlanView};
 use atb_core::model::McpServer;
 use atb_core::{edit, registry, scan, write};
 
-pub(crate) fn run(
-    agent: Option<String>,
-    disable: Option<String>,
-    enable: Option<String>,
-    apply: bool,
-    delegate: bool,
-    json: bool,
-    p: &Paint,
-) -> i32 {
-    if disable.is_some() && enable.is_some() {
-        eprintln!("atb: --disable and --enable are mutually exclusive");
+/// What a one-server command does to the entry it names.
+#[derive(Copy, Clone)]
+enum Change {
+    SetEnabled(bool),
+    Delete,
+}
+
+/// The `mcp` flags as clap parsed them, so the one-server path and the listing
+/// path share an entry point without a row of positional arguments.
+pub(crate) struct Args {
+    pub agent: Option<String>,
+    pub disable: Option<String>,
+    pub enable: Option<String>,
+    pub delete: Option<String>,
+    pub file: Option<String>,
+    pub apply: bool,
+    pub delegate: bool,
+}
+
+pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
+    let Args {
+        agent,
+        disable,
+        enable,
+        delete,
+        file,
+        apply,
+        delegate,
+    } = args;
+    let named = [disable.is_some(), enable.is_some(), delete.is_some()]
+        .iter()
+        .filter(|given| **given)
+        .count();
+    if named > 1 {
+        eprintln!("atb: --disable, --enable and --delete are mutually exclusive");
         return 3;
     }
-    if let Some(name) = disable.as_deref().or(enable.as_deref()) {
-        let want_enabled = enable.is_some();
+    let requested = match (disable.as_deref(), enable.as_deref(), delete.as_deref()) {
+        (Some(name), ..) => Some((name, Change::SetEnabled(false))),
+        (_, Some(name), _) => Some((name, Change::SetEnabled(true))),
+        (.., Some(name)) => Some((name, Change::Delete)),
+        _ => None,
+    };
+    if let Some((name, change)) = requested {
         let Some(agent_id) = agent.as_deref() else {
-            eprintln!("atb: --agent is required with --disable/--enable");
+            eprintln!("atb: --agent is required with --disable/--enable/--delete");
             return 3;
         };
-        return edit_mcp(agent_id, name, want_enabled, apply, delegate, json, p);
+        return edit_mcp(
+            Edit {
+                agent_id,
+                name,
+                file: file.as_deref(),
+                change,
+            },
+            apply,
+            delegate,
+            json,
+            p,
+        );
     }
 
     let snap = scan::scan();
@@ -125,30 +165,56 @@ pub(crate) fn run(
     0
 }
 
-fn edit_mcp(
-    agent_id: &str,
-    name: &str,
-    want_enabled: bool,
-    apply: bool,
-    delegate: bool,
-    json: bool,
-    p: &Paint,
-) -> i32 {
+/// The one server a command names: the agent, the name, and the config file the
+/// row shows when the server is declared more than once.
+struct Edit<'a> {
+    agent_id: &'a str,
+    name: &'a str,
+    file: Option<&'a str>,
+    change: Change,
+}
+
+fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i32 {
+    let Edit {
+        agent_id,
+        name,
+        file,
+        change,
+    } = edit;
     if delegate {
         if let Some(vendor) = registry::vendor_mcp_cli(agent_id) {
-            let verb = if want_enabled { "add" } else { "remove" };
+            let verb = match change {
+                Change::SetEnabled(true) => "add",
+                Change::SetEnabled(false) | Change::Delete => "remove",
+            };
             return run_delegated(vendor, &["mcp", verb, name]);
         }
         eprintln!("atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit");
     }
 
-    let plan = match edit::plan_mcp_toggle(agent_id, name, want_enabled) {
+    let planned = match change {
+        Change::SetEnabled(enabled) => edit::plan_mcp_toggle(agent_id, name, file, enabled),
+        Change::Delete => edit::plan_mcp_delete(agent_id, name, file),
+    };
+    let plan = match planned {
         Ok(plan) => plan,
         Err(error) => {
             eprintln!("atb: {error}");
             return 3;
         }
     };
+    show_and_apply(plan, apply, json, p)
+}
+
+/// Print a plan and, with `apply`, write it. Shared by `mcp` and `skills` so a
+/// preview reads the same whichever command produced it: dry run by default, a
+/// backup and a journal line on apply.
+pub(crate) fn show_and_apply(
+    plan: atb_core::write::Plan,
+    apply: bool,
+    json: bool,
+    p: &Paint,
+) -> i32 {
     let view = PlanView::new(plan_id(), &plan);
 
     if json {
@@ -159,11 +225,8 @@ fn edit_mcp(
             "redactions": view.redactions,
             "applied": apply,
         }));
-        if !apply {
-            return 0;
-        }
     } else {
-        println!("{}", p.bold(&format!("{} {name}", view.op)));
+        println!("{}", p.bold(&view.op));
         println!("{}", p.dim(&view.target));
         println!();
         for line in &view.diff {
@@ -189,8 +252,11 @@ fn edit_mcp(
                 "{}",
                 p.dim("Dry run. Re-run with --apply to write (a backup is kept and `atb undo` reverts it).")
             );
-            return 0;
         }
+    }
+
+    if !apply {
+        return 0;
     }
 
     match write::apply(&plan) {

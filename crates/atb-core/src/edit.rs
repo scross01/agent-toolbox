@@ -4,33 +4,81 @@
 //! the three cannot disagree about what a toggle means. Every edit produces a
 //! `Plan`; nothing here writes. `write::apply` is the only writer.
 
-use crate::model::McpServer;
+use crate::model::{McpServer, Skill, SkillCopy};
 use crate::paths;
 use crate::registry::{self, McpFormat};
 use crate::write::{self, Plan};
 use crate::{jsonc, secrets};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Locate a server by agent and name, then plan its enable/disable edit in the
-/// format the source file actually uses (JSON, JSONC or TOML).
-pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan, String> {
-    let snapshot = crate::scan::scan();
-    let server: &McpServer = snapshot
-        .mcp
+/// A server found in a file this build can rewrite: the registry source that
+/// names its format and key, and the bytes to edit.
+struct Target {
+    file: String,
+    source: &'static registry::McpSource,
+    path: std::path::PathBuf,
+    before: String,
+}
+
+/// The one row a plan names. A server can be declared more than once for one
+/// agent — Kilo lists the same server in `kilo.json` and in its editor's
+/// settings — so the file is part of the request. Without it, two rows are an
+/// error that names both files, never a guess at the first.
+fn pick<'a>(
+    servers: &'a [McpServer],
+    agent_id: &str,
+    name: &str,
+    file: Option<&str>,
+) -> Result<&'a McpServer, String> {
+    let rows: Vec<&McpServer> = servers
         .iter()
-        .find(|server| server.agent == agent_id && server.name == name)
-        .ok_or_else(|| format!("no MCP server `{name}` for agent `{agent_id}`"))?;
+        .filter(|server| server.agent == agent_id && server.name == name)
+        .collect();
+    match file {
+        Some(file) => rows
+            .into_iter()
+            .find(|server| same_file(&server.source.file, file))
+            .ok_or_else(|| format!("no MCP server `{name}` for `{agent_id}` in {file}")),
+        None => match rows.as_slice() {
+            [] => Err(format!("no MCP server `{name}` for agent `{agent_id}`")),
+            [one] => Ok(*one),
+            many => Err(format!(
+                "`{name}` is declared {} times for `{agent_id}`: {}; name the file to edit",
+                many.len(),
+                many.iter()
+                    .map(|server| server.source.file.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        },
+    }
+}
+
+/// Two spellings of one path: the row keeps the form the user writes (`~/…`),
+/// and a caller may send either that or the expanded path.
+fn same_file(row: &str, asked: &str) -> bool {
+    row == asked || paths::expand(row) == paths::expand(asked)
+}
+
+/// Locate a server by agent, name and, when it is declared more than once, the
+/// file the row shows. Refuse every row the editor cannot write, naming what the
+/// user can act on. `verb` is what the caller plans to do to it, so an
+/// app-database refusal reads as "remove it inside the app".
+fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<Target, String> {
+    let snapshot = crate::scan::scan();
+    let server = pick(&snapshot.mcp, agent_id, name, file)?;
 
     if server.read_only {
         let label = app_database_label(&server.source.file).unwrap_or("its application");
         return Err(format!(
-            "`{name}` is stored in {label}'s database; enable or disable it inside the app."
+            "`{name}` is stored in {label}'s database; {verb} it inside the app."
         ));
     }
 
     // The capability is the core's fact, not a guess from the file extension:
-    // a YAML source is readable but its toggle would have nothing to write.
+    // a YAML source is readable but its write would have nothing to edit.
     if !server.writable {
         return Err(format!(
             "{} is a file Agent Toolbox reads but cannot edit",
@@ -55,45 +103,65 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
             )
         })?;
 
-    let after = match source.format {
+    Ok(Target {
+        file: server.source.file.clone(),
+        source,
+        path,
+        before,
+    })
+}
+
+/// Locate a server by agent, name and its file, then plan its enable/disable
+/// edit in the format the source file actually uses (JSON, JSONC or TOML).
+pub fn plan_mcp_toggle(
+    agent_id: &str,
+    name: &str,
+    file: Option<&str>,
+    enabled: bool,
+) -> Result<Plan, String> {
+    let target = locate(agent_id, name, file, "enable or disable")?;
+
+    let after = match target.source.format {
         // Splice only the `enabled` member; the entry keeps its own line
         // breaks, ordering and indentation, so the diff is one line.
         McpFormat::Json | McpFormat::Jsonc => jsonc::upsert_nested_member(
-            &before,
-            source.key,
+            &target.before,
+            target.source.key,
             name,
             "enabled",
             if enabled { "true" } else { "false" },
         )
-        .map_err(|error| format!("{}: {error}", server.source.file))?,
+        .map_err(|error| format!("{}: {error}", target.file))?,
         // Defence in depth: `server.writable` already refused the row, and a
         // future YAML writer must replace this arm deliberately.
         McpFormat::Yaml | McpFormat::YamlList => {
             return Err(format!(
                 "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
-                server.source.file
+                target.file
             ))
         }
         McpFormat::Toml => {
-            if let Some(after) = toggle_toml_sequence(&before, source.key, name, enabled)
-                .map_err(|error| format!("{}: {error}", server.source.file))?
+            if let Some(after) =
+                toggle_toml_sequence(&target.before, target.source.key, name, enabled)
+                    .map_err(|error| format!("{}: {error}", target.file))?
             {
                 // Mistral Vibe's `[[key]]` tables carry their own switch.
                 after
             } else {
-                let mut doc = before
+                let mut doc = target
+                    .before
                     .parse::<toml_edit::DocumentMut>()
-                    .map_err(|error| format!("{} does not parse: {error}", server.source.file))?;
+                    .map_err(|error| format!("{} does not parse: {error}", target.file))?;
                 let table = doc
-                    .get_mut(source.key)
+                    .get_mut(target.source.key)
                     .and_then(|item| item.as_table_like_mut())
                     .ok_or_else(|| {
-                        format!("{} has no [{}] table", server.source.file, source.key)
+                        format!("{} has no [{}] table", target.file, target.source.key)
                     })?;
                 let entry = table
                     .get_mut(name)
                     .and_then(|item| item.as_table_like_mut())
-                    .ok_or_else(|| format!("[{}] has no [{}] table", source.key, name))?;
+                    .ok_or_else(|| format!("[{}] has no [{}] table", target.source.key, name))?;
                 entry.insert("enabled", toml_edit::value(enabled));
                 doc.to_string()
             }
@@ -101,8 +169,8 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
     };
 
     let plan = Plan::new(
-        paths::resolve_target(&path),
-        before,
+        paths::resolve_target(&target.path),
+        target.before,
         after,
         if enabled { "mcp.enable" } else { "mcp.disable" },
     );
@@ -116,6 +184,134 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
     }
 
     Ok(plan)
+}
+
+/// Locate a server by agent, name and its file, then plan the removal of its
+/// whole entry from that file, in the format it uses. The diff is the entry's
+/// own lines, and the backup keeps the file restorable with `atb undo`.
+pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result<Plan, String> {
+    let target = locate(agent_id, name, file, "remove")?;
+
+    let after = match target.source.format {
+        McpFormat::Json | McpFormat::Jsonc => {
+            jsonc::remove_nested_member(&target.before, target.source.key, name)
+                .map_err(|error| format!("{}: {error}", target.file))?
+        }
+        McpFormat::Yaml | McpFormat::YamlList => {
+            return Err(format!(
+                "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
+                target.file
+            ))
+        }
+        McpFormat::Toml => {
+            if let Some(after) = delete_toml_sequence(&target.before, target.source.key, name)
+                .map_err(|error| format!("{}: {error}", target.file))?
+            {
+                after
+            } else {
+                let mut doc = target
+                    .before
+                    .parse::<toml_edit::DocumentMut>()
+                    .map_err(|error| format!("{} does not parse: {error}", target.file))?;
+                let table = doc
+                    .get_mut(target.source.key)
+                    .and_then(|item| item.as_table_like_mut())
+                    .ok_or_else(|| {
+                        format!("{} has no [{}] table", target.file, target.source.key)
+                    })?;
+                if table.remove(name).is_none() {
+                    return Err(format!("[{}] has no [{}] table", target.source.key, name));
+                }
+                doc.to_string()
+            }
+        }
+    };
+
+    let plan = Plan::new(
+        paths::resolve_target(&target.path),
+        target.before,
+        after,
+        "mcp.delete",
+    );
+
+    if plan.is_noop() {
+        return Err(format!("{name} is not in {}", target.file));
+    }
+
+    Ok(plan)
+}
+
+fn refusal(copy: &SkillCopy) -> String {
+    format!(
+        "{} is outside the agent's own configuration or the shared hub; Agent Toolbox does not own it",
+        copy.dir
+    )
+}
+
+/// The paths a delete of one skill file removes: the file itself and every link
+/// that resolves to it. A link is listed first so the file, not a pointer, names
+/// the plan. `Ok` refuses when any of them cannot be removed here, because
+/// leaving a link behind would point it at nothing.
+fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String> {
+    if copy.broken {
+        if !copy.removable {
+            return Err(refusal(copy));
+        }
+        // A broken link has no file: only the link itself is left to remove.
+        return Ok(vec![paths::expand(&copy.dir)]);
+    }
+
+    let mut links: Vec<PathBuf> = Vec::new();
+    for other in &skill.copies {
+        if other.broken || other.real_path != copy.real_path {
+            continue;
+        }
+        if !other.removable {
+            return Err(refusal(other));
+        }
+        if other.is_symlink {
+            let link = paths::expand(&other.dir);
+            if !links.contains(&link) {
+                links.push(link);
+            }
+        }
+    }
+
+    let file = paths::expand(&copy.real_path);
+    if !paths::exists(&file) {
+        return Err(format!("{} is not there", paths::display(&file)));
+    }
+    let mut paths = links;
+    paths.push(file);
+    Ok(paths)
+}
+
+/// Plan the removal of one skill file and every symlink that points at it. The
+/// diff lists each path, so the sheet shows the whole change before it happens.
+pub fn plan_skill_delete(path: &str) -> Result<Plan, String> {
+    let (skill, copy) = crate::skills::copy_at(path)?;
+    let paths = delete_paths(&skill, &copy)?;
+    let target = paths
+        .last()
+        .cloned()
+        .ok_or_else(|| format!("nothing to remove for {}", copy.dir))?;
+    Ok(Plan::remove(target, paths, "skill.delete"))
+}
+
+/// Plan the removal of one symlink. The file it points at stays.
+pub fn plan_skill_unlink(path: &str) -> Result<Plan, String> {
+    let (_, copy) = crate::skills::copy_at(path)?;
+    if !copy.is_symlink {
+        return Err(format!(
+            "{} is a real directory, not a symlink; delete the file instead",
+            copy.dir
+        ));
+    }
+    if !copy.removable {
+        return Err(refusal(&copy));
+    }
+    let link = paths::expand(&copy.dir);
+    Ok(Plan::remove(&link, vec![link.clone()], "skill.unlink"))
 }
 
 /// Toggle a server inside an `[[key]]` array of tables (Mistral Vibe), where
@@ -156,6 +352,27 @@ fn toggle_toml_sequence(
     } else {
         table.insert("disabled", toml_edit::value(true));
     }
+    Ok(Some(doc.to_string()))
+}
+
+/// Remove a server from an `[[key]]` array of tables (Mistral Vibe), where the
+/// table itself is the entry. `Ok(None)` means the file uses the table-map
+/// shape and the caller should remove the sub-table instead.
+fn delete_toml_sequence(before: &str, key: &str, name: &str) -> Result<Option<String>, String> {
+    let mut doc: toml_edit::DocumentMut = before
+        .parse()
+        .map_err(|error: toml_edit::TomlError| error.to_string())?;
+    let Some(tables) = doc
+        .get_mut(key)
+        .and_then(|item| item.as_array_of_tables_mut())
+    else {
+        return Ok(None);
+    };
+    let index = tables
+        .iter()
+        .position(|table| table.get("name").and_then(|item| item.as_str()) == Some(name))
+        .ok_or_else(|| format!("[[{key}]] has no entry named {name}"))?;
+    tables.remove(index);
     Ok(Some(doc.to_string()))
 }
 
@@ -215,8 +432,38 @@ impl PendingPlans {
     }
 
     /// Build the diff, keep the plan, and hand out only its id.
-    pub fn plan(&self, agent: &str, name: &str, enabled: bool) -> Result<PlanView, ShellError> {
-        let plan = plan_mcp_toggle(agent, name, enabled).map_err(ShellError::from_message)?;
+    pub fn plan(
+        &self,
+        agent: &str,
+        name: &str,
+        file: Option<&str>,
+        enabled: bool,
+    ) -> Result<PlanView, ShellError> {
+        self.hold(plan_mcp_toggle(agent, name, file, enabled))
+    }
+
+    /// The same, for the removal of one agent's entry for a server.
+    pub fn plan_delete(
+        &self,
+        agent: &str,
+        name: &str,
+        file: Option<&str>,
+    ) -> Result<PlanView, ShellError> {
+        self.hold(plan_mcp_delete(agent, name, file))
+    }
+
+    /// A skill file with every link that points at it, previewed the same way.
+    pub fn plan_skill_delete(&self, path: &str) -> Result<PlanView, ShellError> {
+        self.hold(plan_skill_delete(path))
+    }
+
+    /// One symlink to a skill, with the file left in place.
+    pub fn plan_skill_unlink(&self, path: &str) -> Result<PlanView, ShellError> {
+        self.hold(plan_skill_unlink(path))
+    }
+
+    fn hold(&self, plan: Result<Plan, String>) -> Result<PlanView, ShellError> {
+        let plan = plan.map_err(ShellError::from_message)?;
         let id = plan_id();
         let view = PlanView::new(id.clone(), &plan);
         self.inner.lock().unwrap().insert(id, plan);
@@ -291,6 +538,87 @@ mod tests {
         dir
     }
 
+    fn server(name: &str, agent: &str, file: &str) -> McpServer {
+        McpServer {
+            name: name.into(),
+            agent: agent.into(),
+            shared: false,
+            transport: crate::model::Transport::Stdio,
+            command: Some("x".into()),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            url: None,
+            headers: std::collections::BTreeMap::new(),
+            enabled: true,
+            source: crate::model::Provenance::new(file, Some(1)),
+            redacted: Vec::new(),
+            read_only: false,
+            writable: true,
+        }
+    }
+
+    /// Kilo declares one server in two files. A plan without the file names both
+    /// and stops; a plan with it edits that file and no other.
+    #[test]
+    fn a_server_declared_twice_needs_its_file() {
+        let rows = vec![
+            server("brave-search", "kilo", "~/.config/kilo/kilo.json"),
+            server(
+                "brave-search",
+                "kilo",
+                "~/Library/Application Support/Code/mcp.json",
+            ),
+        ];
+        let error = pick(&rows, "kilo", "brave-search", None).unwrap_err();
+        assert!(error.contains("declared 2 times"), "{error}");
+        assert!(error.contains("~/Library/Application Support/Code/mcp.json"));
+
+        let chosen = pick(
+            &rows,
+            "kilo",
+            "brave-search",
+            Some("~/Library/Application Support/Code/mcp.json"),
+        )
+        .expect("the named file");
+        assert_eq!(
+            chosen.source.file,
+            "~/Library/Application Support/Code/mcp.json"
+        );
+
+        assert!(pick(
+            &rows,
+            "kilo",
+            "brave-search",
+            Some("~/.config/kilo/other.json")
+        )
+        .is_err());
+    }
+
+    /// One row needs no file: the name is the whole request.
+    #[test]
+    fn a_server_declared_once_needs_no_file() {
+        let rows = vec![server("fetch", "crush", "~/.config/crush/crush.json")];
+        assert_eq!(pick(&rows, "crush", "fetch", None).unwrap().name, "fetch");
+        assert!(pick(&rows, "crush", "other", None).is_err());
+    }
+
+    /// The row keeps the user's `~` form; a caller may send either spelling.
+    #[test]
+    fn a_file_is_matched_in_either_spelling() {
+        assert!(same_file(
+            "~/.config/kilo/kilo.json",
+            "~/.config/kilo/kilo.json"
+        ));
+        assert!(same_file(
+            "~/a.json",
+            &crate::paths::expand("~/a.json").display().to_string()
+        ));
+        assert!(!same_file(
+            "~/.config/kilo/kilo.json",
+            "~/.config/kilo/other.json"
+        ));
+    }
+
     #[test]
     fn vibe_toggle_disables_only_the_named_table() {
         let after = toggle_toml_sequence(VIBE, "mcp_servers", "linear", false)
@@ -353,6 +681,135 @@ mod tests {
             toggle_toml_sequence(codex, "mcp_servers", "context7", false).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn vibe_delete_drops_only_the_named_table() {
+        let after = delete_toml_sequence(VIBE, "mcp_servers", "linear")
+            .expect("valid TOML")
+            .expect("the Vibe shape is recognised");
+
+        let doc: toml_edit::DocumentMut = after.parse().expect("still valid TOML");
+        let tables = doc
+            .get("mcp_servers")
+            .and_then(|item| item.as_array_of_tables())
+            .expect("still an array of tables");
+        assert_eq!(tables.len(), 1);
+        assert_eq!(
+            tables
+                .get(0)
+                .and_then(|table| table.get("name"))
+                .and_then(|item| item.as_str()),
+            Some("fetch")
+        );
+        // The provider preset survives, and the auth sub-table went with the
+        // entry it belonged to.
+        assert!(after.contains("[[providers]]\nname = \"mistral\""));
+        assert!(!after.contains("LINEAR_API_KEY"), "{after}");
+    }
+
+    #[test]
+    fn vibe_delete_of_an_unknown_name_is_an_error() {
+        let error =
+            delete_toml_sequence(VIBE, "mcp_servers", "missing").expect_err("no such server");
+        assert!(error.contains("missing"), "{error}");
+    }
+
+    fn copy(dir: &str, real: &str, symlink: bool, removable: bool) -> SkillCopy {
+        SkillCopy {
+            dir: dir.into(),
+            real_path: real.into(),
+            hash: "h".into(),
+            agents: vec![],
+            owners: vec![],
+            is_symlink: symlink,
+            place: Some(crate::model::CopyPlace::Hub),
+            valid: true,
+            problem: None,
+            mismatch: false,
+            disabled: false,
+            broken: false,
+            removable,
+        }
+    }
+
+    fn skill_with(copies: Vec<SkillCopy>) -> Skill {
+        Skill {
+            name: "find-skills".into(),
+            description: None,
+            state: crate::model::SkillState::Shared,
+            copies,
+            agents: vec![],
+            owners: vec![],
+            disabled_in: vec![],
+            installed_from: None,
+            install_check: None,
+            bytes: 0,
+            lines: 0,
+        }
+    }
+
+    /// Delete takes the file and every link that resolves to it, and only those:
+    /// an independent copy with other bytes is another file and stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_delete_takes_the_file_and_its_links_only() {
+        let dir = scratch("delete-paths");
+        let file = dir.join(".agents/skills/find-skills");
+        let link = dir.join(".claude/skills/find-skills");
+        let other = dir.join(".cherry/skills/find-skills");
+        for path in [&file, &other] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        let text = |path: &std::path::Path| path.display().to_string();
+        let skill = skill_with(vec![
+            copy(&text(&file), &text(&file), false, true),
+            copy(&text(&link), &text(&file), true, true),
+            copy(&text(&other), &text(&other), false, true),
+        ]);
+
+        let paths = delete_paths(&skill, &skill.copies[1]).expect("all paths are removable");
+        assert_eq!(paths.len(), 2, "the file and its link: {paths:?}");
+        assert_eq!(paths[0], link, "a link is listed first");
+        assert_eq!(paths[1], file, "the file names the plan");
+        assert!(
+            !paths.iter().any(|path| path.ends_with("cherry")),
+            "another file is untouched: {paths:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A link outside the agent's own configuration cannot be removed, so the
+    /// whole delete is refused: leaving the link would point it at nothing.
+    #[test]
+    fn a_delete_refuses_when_any_link_is_not_removable() {
+        let file = "/tmp/atb-home/.agents/skills/find-skills";
+        let link = "/tmp/atb-home/.claude/skills/find-skills";
+        let skill = skill_with(vec![
+            copy(file, file, false, true),
+            copy(link, file, true, false),
+        ]);
+
+        let error = delete_paths(&skill, &skill.copies[0]).expect_err("the link is not ours");
+        assert!(error.contains(link), "{error}");
+    }
+
+    /// A broken link has no file to remove, so a delete is just its own path.
+    #[test]
+    fn a_delete_of_a_broken_link_names_only_the_link() {
+        let link = "/tmp/atb-home/.kilo/skills/handoff";
+        let mut broken = copy(link, "/tmp/atb-home/.kilo/skills/gone", true, true);
+        broken.broken = true;
+        broken.valid = false;
+        broken.place = None;
+        let skill = skill_with(vec![broken]);
+
+        let paths = delete_paths(&skill, &skill.copies[0]).expect("a link is removable");
+        assert_eq!(paths, vec![PathBuf::from(link)]);
     }
 
     #[test]

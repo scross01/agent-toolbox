@@ -45,13 +45,23 @@ enum Command {
     },
     /// Show MCP servers and the agents that define them
     Mcp {
-        #[arg(long)]
+        /// Limit the list to one agent; required with --disable, --enable or --delete
+        #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
         /// Disable a server: shows a diff unless --apply is passed
         #[arg(long, value_name = "NAME")]
         disable: Option<String>,
-        #[arg(long)]
+        /// Enable a server: shows a diff unless --apply is passed
+        #[arg(long, value_name = "NAME")]
         enable: Option<String>,
+        /// Remove a server's entry from the agent's config file
+        #[arg(long, value_name = "NAME")]
+        delete: Option<String>,
+        /// The config file to edit, as the `file` column shows it; needed when
+        /// the server is declared more than once
+        #[arg(long, value_name = "PATH")]
+        file: Option<String>,
+        /// Write the diff: a timestamped backup is kept and `atb undo` reverts it
         #[arg(long)]
         apply: bool,
         /// Hand the change to the vendor CLI instead of editing the file
@@ -62,6 +72,23 @@ enum Command {
     Skills {
         #[arg(long)]
         agent: Option<String>,
+        /// Remove a skill file and every symlink that points at it (PATH is a copy's dir)
+        #[arg(long, value_name = "PATH")]
+        delete: Option<String>,
+        /// Remove one symlink to a skill; the file stays (PATH is the link's dir)
+        #[arg(long, value_name = "PATH")]
+        unlink: Option<String>,
+        /// Print one skill's SKILL.md: frontmatter, markdown and install record
+        #[arg(long, value_name = "PATH")]
+        show: Option<String>,
+        /// Compare one skill with the upstream GitHub tree its record names (read-only)
+        #[arg(long, value_name = "PATH")]
+        verify: Option<String>,
+        /// Compare every skill with an install record (read-only, uses the network)
+        #[arg(long)]
+        verify_all: bool,
+        #[arg(long)]
+        apply: bool,
     },
     /// Report findings grouped by severity (exit 2 blocker, 1 attention)
     Doctor,
@@ -113,10 +140,44 @@ fn main() {
             agent,
             disable,
             enable,
+            delete,
+            file,
             apply,
             delegate,
-        } => cmd::mcp::run(agent, disable, enable, apply, delegate, cli.json, &paint),
-        Command::Skills { agent } => cmd::skills::run(agent, cli.json, &paint),
+        } => cmd::mcp::run(
+            cmd::mcp::Args {
+                agent,
+                disable,
+                enable,
+                delete,
+                file,
+                apply,
+                delegate,
+            },
+            cli.json,
+            &paint,
+        ),
+        Command::Skills {
+            agent,
+            delete,
+            unlink,
+            show,
+            verify,
+            verify_all,
+            apply,
+        } => cmd::skills::run(
+            cmd::skills::Args {
+                agent,
+                delete,
+                unlink,
+                show,
+                verify,
+                verify_all,
+                apply,
+            },
+            cli.json,
+            &paint,
+        ),
         Command::Doctor => cmd::doctor::run(cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),
         Command::Snapshot { out } => cmd::misc::snapshot(out),

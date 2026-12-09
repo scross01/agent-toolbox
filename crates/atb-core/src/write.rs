@@ -42,6 +42,19 @@ pub struct JournalEntry {
     pub target: String,
     pub backup: String,
     pub op: String,
+    /// How undo restores the target. A removal moves the directory or link
+    /// aside, so it is put back as a whole; a text edit is written from the
+    /// backup file. Old journals carry no field and are text edits.
+    #[serde(default)]
+    pub kind: EntryKind,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    #[default]
+    Text,
+    Moved,
 }
 
 pub fn data_dir() -> PathBuf {
@@ -64,10 +77,17 @@ fn now_iso() -> String {
     format!("{secs}")
 }
 
+/// What a plan changes. A config edit is a pair of strings; a removal names
+/// whole paths, because a skill is a directory and its links are not lines.
+#[derive(Debug, Clone)]
+pub enum PlanBody {
+    Text { before: String, after: String },
+    Remove { paths: Vec<PathBuf> },
+}
+
 pub struct Plan {
     pub target: PathBuf,
-    pub before: String,
-    pub after: String,
+    pub body: PlanBody,
     pub op: String,
 }
 
@@ -80,17 +100,41 @@ impl Plan {
     ) -> Self {
         Self {
             target: target.as_ref().to_path_buf(),
-            before: before.into(),
-            after: after.into(),
+            body: PlanBody::Text {
+                before: before.into(),
+                after: after.into(),
+            },
+            op: op.to_string(),
+        }
+    }
+
+    /// A plan that removes whole paths. `target` is what the sheet names; every
+    /// path in `paths` is listed in the diff and moved to the backup on apply.
+    pub fn remove(target: impl AsRef<Path>, paths: Vec<PathBuf>, op: &str) -> Self {
+        Self {
+            target: target.as_ref().to_path_buf(),
+            body: PlanBody::Remove { paths },
             op: op.to_string(),
         }
     }
 
     /// Hunks only: three lines of context around each change. A whole-file
     /// context is unusable in a sheet and prints configuration unrelated to the
-    /// edit.
+    /// edit. A removal has no lines, so it lists its paths, one removed line
+    /// each: the sheet then shows the full set of changes before anything moves.
     pub(crate) fn diff(&self) -> Vec<DiffLine> {
-        trim_context(diff_lines(&self.before, &self.after), 3)
+        match &self.body {
+            PlanBody::Text { before, after } => trim_context(diff_lines(before, after), 3),
+            PlanBody::Remove { paths } => paths
+                .iter()
+                .map(|path| DiffLine {
+                    kind: DiffKind::Remove,
+                    text: paths::display(path),
+                    old_line: None,
+                    new_line: None,
+                })
+                .collect(),
+        }
     }
 
     /// The only diff allowed to leave the process or reach a screen: a config
@@ -106,10 +150,14 @@ impl Plan {
     }
 
     pub fn is_noop(&self) -> bool {
-        self.before == self.after
+        match &self.body {
+            PlanBody::Text { before, after } => before == after,
+            PlanBody::Remove { paths } => paths.is_empty(),
+        }
     }
 }
 
+#[derive(Debug)]
 pub struct Applied {
     pub id: String,
     pub target: String,
@@ -129,7 +177,18 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
             "no change to apply",
         ));
     }
-    let id = format!("{}-{}", now_epoch_ms(), std::process::id());
+    match &plan.body {
+        PlanBody::Text { before, after } => apply_text(plan, before, after, data_dir),
+        PlanBody::Remove { paths } => apply_remove(plan, paths, data_dir),
+    }
+}
+
+fn new_id() -> String {
+    format!("{}-{}", now_epoch_ms(), std::process::id())
+}
+
+fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Result<Applied> {
+    let id = new_id();
     let dir = data_dir.join("backups").join(&id);
     fs::create_dir_all(&dir)?;
 
@@ -139,9 +198,9 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "config".into());
     let backup = dir.join(&file_name);
-    fs::write(&backup, &plan.before)?;
+    fs::write(&backup, before)?;
 
-    if let Err(error) = atomic_write(&plan.target, &plan.after) {
+    if let Err(error) = atomic_write(&plan.target, after) {
         // The write never landed, so the backup describes nothing; do not leave
         // a folder behind that the journal cannot reach.
         let _ = fs::remove_dir_all(&dir);
@@ -154,6 +213,7 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
         target: plan.target.display().to_string(),
         backup: backup.display().to_string(),
         op: plan.op.clone(),
+        kind: EntryKind::Text,
     };
     append_journal_in(data_dir, &entry)?;
 
@@ -161,6 +221,59 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
         id,
         target: plan.target.display().to_string(),
         backup: backup.display().to_string(),
+    })
+}
+
+/// Move every named path into this plan's backup folder, then journal each one.
+/// A path that is missing refuses the whole plan before anything moves, so a
+/// half-applied removal cannot exist. If a move fails partway, the paths moved
+/// so far go back and the backup folder is dropped.
+fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<Applied> {
+    for path in paths {
+        if fs::symlink_metadata(path).is_err() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is not there", path.display()),
+            ));
+        }
+    }
+
+    let id = new_id();
+    let dir = data_dir.join("backups").join(&id);
+    fs::create_dir_all(&dir)?;
+
+    let mut entries: Vec<JournalEntry> = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| format!("item-{index}"));
+        let backup = dir.join(format!("{index}-{name}"));
+        if let Err(error) = move_path(path, &backup) {
+            for entry in entries.iter().rev() {
+                let _ = move_path(Path::new(&entry.backup), Path::new(&entry.target));
+            }
+            let _ = fs::remove_dir_all(&dir);
+            return Err(error);
+        }
+        entries.push(JournalEntry {
+            id: id.clone(),
+            at: now_iso(),
+            target: path.display().to_string(),
+            backup: backup.display().to_string(),
+            op: plan.op.clone(),
+            kind: EntryKind::Moved,
+        });
+    }
+
+    for entry in &entries {
+        append_journal_in(data_dir, entry)?;
+    }
+
+    Ok(Applied {
+        id,
+        target: plan.target.display().to_string(),
+        backup: dir.display().to_string(),
     })
 }
 
@@ -191,7 +304,8 @@ pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
         .collect()
 }
 
-/// Restore the newest entry for a target, or the entry with a given id.
+/// Restore the newest entry for a target, or every entry one plan wrote. A
+/// removal plan journals one line per path, so an id restores all of them.
 pub fn undo(matches: Option<&str>) -> io::Result<usize> {
     undo_in(matches, &data_dir())
 }
@@ -208,16 +322,83 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
             continue;
         }
         let backup = Path::new(&entry.backup);
-        if backup.is_file() {
-            let content = fs::read_to_string(backup)?;
-            atomic_write(Path::new(&entry.target), &content)?;
-            reverted += 1;
-        }
-        if matches.is_some() {
-            break;
+        match entry.kind {
+            EntryKind::Text => {
+                if backup.is_file() {
+                    let content = fs::read_to_string(backup)?;
+                    atomic_write(Path::new(&entry.target), &content)?;
+                    reverted += 1;
+                }
+            }
+            EntryKind::Moved => {
+                if fs::symlink_metadata(backup).is_ok() {
+                    let target = Path::new(&entry.target);
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    move_path(backup, target)?;
+                    reverted += 1;
+                }
+            }
         }
     }
     Ok(reverted)
+}
+
+/// Move a path to its backup, falling back to copy and delete when the two sit
+/// on different volumes (a rename cannot cross one). A symlink is moved as the
+/// link itself, never followed: `rename` acts on the link, which is what a
+/// removed link must keep for undo.
+fn move_path(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(rename_error) => {
+            copy_path(from, to).map_err(|_| rename_error)?;
+            remove_path(from)
+        }
+    }
+}
+
+/// Copy a link, a file or a directory tree. Used only as the cross-volume
+/// fallback for `move_path`.
+fn copy_path(from: &Path, to: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(from)?;
+        return symlink(&target, to);
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_path(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    fs::copy(from, to).map(|_| ())
+}
+
+fn remove_path(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, at: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+#[cfg(windows)]
+fn symlink(target: &Path, at: &Path) -> io::Result<()> {
+    if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, at)
+    } else {
+        std::os::windows::fs::symlink_file(target, at)
+    }
 }
 
 /// Write beside the target, then rename over it. A symlink is refused rather
@@ -514,5 +695,71 @@ mod tests {
             .join("\n");
         assert!(!text.contains("ctx7sk-secret-value-1234"), "{text}");
         assert!(text.contains(crate::secrets::REDACTED));
+    }
+
+    /// A skill is a directory and its links are separate paths: a removal moves
+    /// each one aside, journals it, and undo puts every one of them back. The
+    /// diff names all of them before anything moves.
+    #[cfg(unix)]
+    #[test]
+    fn a_removal_is_backed_up_and_undo_restores_every_path() {
+        let dir = scratch("remove");
+        let skill = dir.join("skills/find-skills");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "---\nname: find-skills\n---\n").unwrap();
+        let link = dir.join("agents/find-skills");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&skill, &link).unwrap();
+
+        let plan = Plan::remove(&skill, vec![link.clone(), skill.clone()], "skill.delete");
+        let diff = plan.redacted_diff();
+        assert_eq!(diff.len(), 2, "both paths are in the preview");
+        assert!(diff.iter().all(|line| line.kind == DiffKind::Remove));
+        assert!(diff.iter().any(|line| line.text.contains("find-skills")));
+
+        let data = dir.join("data");
+        let applied = apply_in(&plan, &data).unwrap();
+        assert!(!paths::exists(&skill), "the directory is gone");
+        assert!(!paths::exists(&link), "the link is gone");
+        assert!(Path::new(&applied.backup).join("1-find-skills").is_dir());
+
+        let journal = journal_in(&data);
+        assert_eq!(journal.len(), 2, "one entry per removed path");
+        assert!(journal.iter().all(|entry| entry.kind == EntryKind::Moved));
+
+        assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 2);
+        assert!(skill.join("SKILL.md").is_file(), "the tree is back");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link is a link again"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// One missing path refuses the plan before any file moves, so a removal is
+    /// all of it or none of it.
+    #[test]
+    fn a_removal_with_a_missing_path_changes_nothing() {
+        let dir = scratch("remove-missing");
+        let skill = dir.join("skills/find-skills");
+        fs::create_dir_all(skill.join("nested")).unwrap();
+        fs::write(skill.join("SKILL.md"), "---\nname: find-skills\n---\n").unwrap();
+
+        let plan = Plan::remove(
+            &skill,
+            vec![skill.clone(), dir.join("skills/not-there")],
+            "skill.delete",
+        );
+        let data = dir.join("data");
+        let error = apply_in(&plan, &data).expect_err("a missing path is a refusal");
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(skill.join("SKILL.md").is_file(), "nothing moved");
+        assert!(journal_in(&data).is_empty(), "no journal entry");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
