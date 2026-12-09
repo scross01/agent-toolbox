@@ -1,4 +1,11 @@
-import type { Agent, Plan, Snapshot, UsageState } from "./types";
+import type {
+  Agent,
+  InstallVerification,
+  Plan,
+  SkillManifest,
+  Snapshot,
+  UsageState,
+} from "./types";
 
 declare global {
   interface Window {
@@ -170,15 +177,67 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+/// The file the row shows goes with the request: a server declared twice for one
+/// agent can only be planned against the file the user pressed. The core refuses
+/// an ambiguous request rather than picking the first row.
 export async function planMcpToggle(
   agent: string,
   name: string,
+  file: string | undefined,
   enabled: boolean,
 ): Promise<Plan> {
   if (tauri()) {
-    return invokeShell<Plan>("mcp_plan", { agent, name, enabled });
+    return invokeShell<Plan>("mcp_plan", { agent, name, file, enabled });
   }
-  return postJson<Plan>("/api/mcp/plan", { agent, name, enabled });
+  return postJson<Plan>("/api/mcp/plan", { agent, name, file, enabled });
+}
+
+/// Plan the removal of one agent's entry for a server. The preview is the same
+/// diff sheet a toggle uses, so nothing is written before the user applies it.
+export async function planMcpDelete(
+  agent: string,
+  name: string,
+  file: string | undefined,
+): Promise<Plan> {
+  if (tauri()) {
+    return invokeShell<Plan>("mcp_delete_plan", { agent, name, file });
+  }
+  return postJson<Plan>("/api/mcp/delete", { agent, name, file });
+}
+
+/// Plan the removal of one skill file and every symlink that points at it. The
+/// preview lists each path, so the sheet shows the whole change.
+export async function planSkillDelete(path: string): Promise<Plan> {
+  if (tauri()) {
+    return invokeShell<Plan>("skill_delete_plan", { path });
+  }
+  return postJson<Plan>("/api/skills/delete", { path });
+}
+
+/// Plan the removal of one symlink; the file it points at stays.
+export async function planSkillUnlink(path: string): Promise<Plan> {
+  if (tauri()) {
+    return invokeShell<Plan>("skill_unlink_plan", { path });
+  }
+  return postJson<Plan>("/api/skills/unlink", { path });
+}
+
+/// One skill's SKILL.md: the core reads it and the sheet renders it. The UI
+/// never opens a file itself.
+export async function loadSkillManifest(path: string): Promise<SkillManifest> {
+  if (tauri()) {
+    return invokeShell<SkillManifest>("skill_manifest", { path });
+  }
+  return postJson<SkillManifest>("/api/skills/manifest", { path });
+}
+
+/// Check one skill against the upstream tree its record names. The core does
+/// the network read; the UI only shows the answer. Never called by a scan.
+export async function verifySkill(path: string): Promise<InstallVerification> {
+  if (tauri()) {
+    return invokeShell<InstallVerification>("skill_verify", { path });
+  }
+  return postJson<InstallVerification>("/api/skills/verify", { path });
 }
 
 export interface Applied {

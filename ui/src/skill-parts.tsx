@@ -1,37 +1,98 @@
 import { useMemo } from "react";
 import { AgentMark } from "./agent-mark";
 import { shortPath } from "./format";
-import type { Agent, Skill, SkillCopy } from "./types";
+import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "./icons";
+import type { Agent, InstallCheck, Skill, SkillCopy } from "./types";
 
 const SYMLINK_KINDS = {
-  hub: { tone: "installed", note: "Resolves into the shared ~/.agents skills directory." },
-  config: { tone: "", note: "Resolves inside the agent's own configuration." },
+  hub: { note: "Resolves into the shared ~/.agents skills directory." },
+  config: { note: "Resolves inside the agent's own configuration." },
   outside: {
-    tone: "outside",
     note: "Resolves outside the agent's configuration — another app's data or a checkout.",
   },
 } as const;
 
 /// How a skill copy reaches its files. The core decides where the content sits
 /// (`place`), so the CLI, the desktop app and this interface read one answer;
-/// this only picks the word and tint. A real directory is a "File": teal in the
-/// shared hub, grey in the agent's own config. A symlink is tinted by where it
-/// points, per `SYMLINK_KINDS`; a link that cannot resolve is still a copy, and
-/// says so in red.
+/// this only picks the mark. A real directory is a "File", drawn as a page; a
+/// symlink is drawn as a link, and the note says where it points, per
+/// `SYMLINK_KINDS`. Both marks take the same quiet ink, as the skills panel
+/// draws them; a link that cannot resolve is still a copy.
+///
+/// The word stays in the result: the row draws the mark, and the word is what a
+/// tooltip and a screen reader say.
 export function copyKind(copy: SkillCopy) {
   if (copy.broken) {
     return {
       word: "Symlink",
-      tone: "broken",
+      mark: "link",
       note: "The link target does not exist.",
-    };
+    } as const;
   }
   if (copy.is_symlink) {
-    return { word: "Symlink", ...SYMLINK_KINDS[copy.place] };
+    return { word: "Symlink", mark: "link", ...SYMLINK_KINDS[copy.place] } as const;
   }
   return copy.place === "hub"
-    ? { word: "File", tone: "installed", note: "A real directory inside the shared ~/.agents hub." }
-    : { word: "File", tone: "", note: "A real directory in the agent's own config, not a link." };
+    ? ({
+        word: "File",
+        mark: "file",
+        note: "A real directory inside the shared ~/.agents hub.",
+      } as const)
+    : ({
+        word: "File",
+        mark: "file",
+        note: "A real directory in the agent's own config, not a link.",
+      } as const);
+}
+
+/// What a copy's own row action does: unlink a symlink, delete a real directory
+/// and every link to it. One rule for the verb, the hint and the refusal, so an
+/// agent's own skill list and the skills panel cannot describe it two ways.
+export function copyRemoval(copy: SkillCopy) {
+  if (copy.is_symlink || copy.broken) {
+    return {
+      run: "unlink" as const,
+      hint: copy.removable
+        ? `Unlink ${copy.dir}; the file stays`
+        : "Cannot remove this link here: it sits outside the agent's config or the shared hub.",
+    };
+  }
+  return {
+    run: "delete" as const,
+    hint: copy.removable
+      ? `Delete ${copy.dir} and every symlink that points at it`
+      : "Cannot remove this file here: it sits outside the agent's config or the shared hub.",
+  };
+}
+
+/// One icon button for that action. A copy that cannot be removed keeps its
+/// button focusable and reports the reason, rather than a disabled control whose
+/// title no keyboard user can reach.
+function RowAction({
+  copy,
+  onDelete,
+  onUnlink,
+}: {
+  copy: SkillCopy;
+  onDelete: (path: string) => void;
+  onUnlink: (path: string) => void;
+}) {
+  const action = copyRemoval(copy);
+  return (
+    <button
+      className={`copybtn ${action.run === "delete" ? "danger" : ""}`}
+      aria-disabled={!copy.removable}
+      title={action.hint}
+      aria-label={action.hint}
+      onClick={() => {
+        if (!copy.removable) return;
+        if (action.run === "delete") onDelete(copy.dir);
+        else onUnlink(copy.dir);
+      }}
+    >
+      {action.run === "delete" ? <TrashIcon /> : <UnlinkIcon />}
+    </button>
+  );
 }
 
 /// Skill designations, problems first, so a narrow column leads with what needs
@@ -40,16 +101,22 @@ const SKILL_STATE_ORDER = ["drift", "duplicate", "shared", "single"];
 
 /// Skills as one flat list, problems first. Each row carries its own state word,
 /// so a drift or duplicate is labelled where it is rather than under a group
-/// heading, and the copy label is short enough ("File", "Symlink") for both
-/// stamps to sit on the line.
+/// heading, and the copy kind is one mark before the name so both fit on the
+/// line.
 export function SkillList({
   entries,
   agentId,
   appName,
+  onDelete,
+  onUnlink,
 }: {
   entries: Skill[];
   agentId: string;
   appName: string;
+  /// Offered only where the agent owns the copy, so a row the agent merely
+  /// reads carries no action.
+  onDelete?: (path: string) => void;
+  onUnlink?: (path: string) => void;
 }) {
   const rows = useMemo(() => {
     const rank = (state: string) => {
@@ -79,6 +146,23 @@ export function SkillList({
         return (
           <span className="inspectrow" key={entry.name}>
             <span className="inspecttop">
+              {/* The copy's kind leads the row, as one mark in one quiet ink:
+                  the shape says file or link, and the tooltip keeps the word
+                  and the place the stamp used to show. */}
+              <span
+                className="copymark"
+                role="img"
+                aria-label={kind ? kind.word : "Copy kind unknown"}
+                title={
+                  kind
+                    ? copy?.real_path
+                      ? `${kind.note} ${copy.real_path}`
+                      : kind.note
+                    : "No copy of this skill sits on disk."
+                }
+              >
+                {kind?.mark === "file" ? <FileIcon /> : <LinkIcon />}
+              </span>
               <span className="listname">{entry.name}</span>
               {flag ? (
                 <span className="stamp attention">
@@ -88,13 +172,6 @@ export function SkillList({
                   {flag.word}
                 </span>
               ) : null}
-              {kind ? (
-                <span className={`stamp ${kind.tone}`} title={`${kind.note} ${copy?.real_path}`}>
-                  {kind.word}
-                </span>
-              ) : (
-                <span className="stamp">link</span>
-              )}
               {off ? (
                 <span
                   className="stamp off"
@@ -105,6 +182,13 @@ export function SkillList({
                 </span>
               ) : null}
               <NameMismatch skill={entry} />
+              <InstallMark skill={entry} />
+              {/* The row's own action: unlink a symlink, delete a real
+                  directory. The same plans the skills panel runs, so the diff
+                  sheet, the backup and the undo are the same. */}
+              {copy && onDelete && onUnlink ? (
+                <RowAction copy={copy} onDelete={onDelete} onUnlink={onUnlink} />
+              ) : null}
             </span>
             {copy ? (
               <span className="inspectpath" title={copy.dir}>
@@ -118,6 +202,83 @@ export function SkillList({
   );
 }
 
+/// Agent ids in agent-name order, not registry-id order: the panel lists
+/// people the way the app labels them. Ties fall back to the id so the order
+/// never changes between scans.
+export function sortedAgents(ids: string[], nameOf: (id: string) => string): string[] {
+  return Array.from(new Set(ids)).sort(
+    (a, b) =>
+      nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base" }) ||
+      a.localeCompare(b),
+  );
+}
+
+/// One skill file and the places that point at it. Copies are grouped by the
+/// file they resolve to, so a shared ~/.agents directory and the symlinks that
+/// reach it are one block instead of several equal rows. A broken link has no
+/// file, so it groups by its own path and reads as missing.
+export interface CopyGroup {
+  file: string;
+  common: boolean;
+  broken: boolean;
+  /// A real directory that sits at the file itself.
+  inPlace: SkillCopy[];
+  /// Symlinks and copies elsewhere that lead to the file.
+  elsewhere: SkillCopy[];
+  copies: SkillCopy[];
+}
+
+/// Hub first, then a copy in an agent's own directory, then a broken link:
+/// the shared file is the one most agents read, so it leads.
+function copyRank(copy: SkillCopy): number {
+  if (copy.place === "hub") return 0;
+  return copy.broken ? 2 : 1;
+}
+
+export function groupCopies(
+  copies: SkillCopy[],
+  nameOf: (id: string) => string,
+): CopyGroup[] {
+  const sets = new Map<string, SkillCopy[]>();
+  for (const copy of copies ?? []) {
+    const key = copy.broken ? `broken:${copy.dir}` : copy.real_path;
+    sets.set(key, [...(sets.get(key) ?? []), copy]);
+  }
+  const label = (copy: SkillCopy) =>
+    sortedAgents(copy.agents, nameOf)
+      .map(nameOf)
+      .join(", ");
+  const groupRank = (list: SkillCopy[]) =>
+    list.some((copy) => copy.place === "hub") ? 0 : list.every((copy) => copy.broken) ? 2 : 1;
+
+  return Array.from(sets.values())
+    .map((list) => {
+      const sorted = [...list].sort(
+        (a, b) =>
+          copyRank(a) - copyRank(b) ||
+          label(a).localeCompare(label(b), undefined, { sensitivity: "base" }) ||
+          a.dir.localeCompare(b.dir),
+      );
+      const first = sorted[0];
+      return {
+        file: first.broken ? first.real_path || first.dir : first.real_path,
+        common: sorted.some((copy) => copy.place === "hub"),
+        broken: sorted.every((copy) => copy.broken),
+        // A real directory is the file itself; everything else is a pointer to
+        // it. The two are compared by kind, not by path text: a canonical path
+        // and the one the user writes can differ (`/tmp` and `/private/tmp`).
+        inPlace: sorted.filter((copy) => !copy.broken && !copy.is_symlink),
+        elsewhere: sorted.filter((copy) => copy.broken || copy.is_symlink),
+        copies: sorted,
+      };
+    })
+    .sort(
+      (a, b) =>
+        groupRank(a.copies) - groupRank(b.copies) ||
+        a.file.localeCompare(b.file, undefined, { sensitivity: "base" }),
+    );
+}
+
 /// A skill whose frontmatter name and directory disagree. The spec forbids it,
 /// but clients load the skill and warn, so this is a muted marker beside the
 /// name rather than a lamp that overrides the state.
@@ -129,6 +290,41 @@ export function NameMismatch({ skill }: { skill: Skill }) {
       name ≠ dir
     </span>
   );
+}
+
+/// The files changed after install: the folder no longer matches the hash the
+/// installer wrote. A muted attention stamp, like the name mismatch: the skill
+/// still loads, but it is not what was installed.
+export function InstallMark({ skill }: { skill: Skill }) {
+  return <InstallCheckMark check={skill.install_check} />;
+}
+
+/// The record's verdict, wherever the record is shown: the list, the panel and
+/// the SKILL.md sheet. `changed` is an amber stamp; `unverified` is a muted
+/// marker, like `NAME ≠ DIR`, because the files are not known to be wrong —
+/// only unchecked. Neither is ever drawn when there is no record.
+export function InstallCheckMark({ check }: { check?: InstallCheck }) {
+  if (check === "changed") {
+    return (
+      <span
+        className="stamp changed"
+        title="The files changed after install: they no longer match the record."
+      >
+        changed
+      </span>
+    );
+  }
+  if (check === "unverified") {
+    return (
+      <span
+        className="mismatch"
+        title="The install record holds no hash this build can reproduce from the files on disk."
+      >
+        unverified
+      </span>
+    );
+  }
+  return null;
 }
 
 /// How one agent reaches a skill: through the global shared directory, through

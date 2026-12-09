@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AgentMark } from "./agent-mark";
 import {
   SEVERITY_GLYPH,
@@ -10,7 +11,17 @@ import {
 import { Lamp, SkillStateLamp, Stamp } from "./lamps";
 import { McpGroups, divergenceFields } from "./mcp-parts";
 import { CopyPath, MonoBlock, PathLine, copyText } from "./mono";
-import { SkillList, copyKind } from "./skill-parts";
+import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "./icons";
+import { SkillManifestSheet } from "./skill-manifest";
+import { UpstreamCheck } from "./upstream-check";
+import {
+  InstallMark,
+  SkillList,
+  copyKind,
+  copyRemoval,
+  groupCopies,
+  sortedAgents,
+} from "./skill-parts";
 import type { McpServer, Probe, Selection, Snapshot } from "./types";
 
 /// The vendor whose own database holds a finding's evidence, if any: those rows
@@ -53,12 +64,21 @@ export function Inspector({
   selection,
   onClose,
   onToggleServer,
+  onDeleteServer,
+  onSkillDelete,
+  onSkillUnlink,
 }: {
   snapshot: Snapshot;
   selection: Selection;
   onClose: () => void;
   onToggleServer: (server: McpServer, enabled: boolean) => void;
+  onDeleteServer: (server: McpServer) => void;
+  onSkillDelete: (path: string) => void;
+  onSkillUnlink: (path: string) => void;
 }) {
+  // Which copy's SKILL.md the viewer holds, if any. Declared before the early
+  // return below so the hook order never changes.
+  const [manifestPath, setManifestPath] = useState<string | null>(null);
   const agent = selection?.kind === "agent" ? snapshot.agents.find((a) => a.id === selection.id) : undefined;
   const server =
     selection?.kind === "server"
@@ -97,6 +117,10 @@ export function Inspector({
     selection?.kind === "finding" ? snapshot.findings[selection.index] : undefined;
   const appDatabase = finding ? appDatabaseFor(snapshot, finding.evidence.file) : null;
   const agentName = (id: string) => snapshot.agents.find((entry) => entry.id === id)?.name ?? id;
+  // One block per file, with the links that reach it nested under it.
+  const skillGroups = skill ? groupCopies(skill.copies ?? [], agentName) : [];
+  // The first file group with content: a broken link has no SKILL.md to show.
+  const viewGroup = skillGroups.find((group) => !group.broken);
   // Own configuration first, then what the agent merely also reads.
   const agentMcp = agent
     ? snapshot.mcp.filter((server) => server.agent === agent.id && !server.shared)
@@ -165,6 +189,10 @@ export function Inspector({
   return (
     <aside className="inspector" aria-label="Inspector">
       <div className="inspector-head">
+        {/* The agent's own mark sits with its name, as the agent table draws
+            it, so the panel is recognisable before its file paths are read. The
+            name is right beside it, so the mark is not labelled again. */}
+        {agent ? <AgentMark id={agent.id} size={15} /> : null}
         <span className="title">
           {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? finding?.title ?? "Selection"}
         </span>
@@ -240,7 +268,11 @@ export function Inspector({
                   None configured in this agent's own files.
                 </span>
               ) : (
-                <McpGroups entries={agentMcp} />
+                <McpGroups
+                  entries={agentMcp}
+                  onToggle={onToggleServer}
+                  onDelete={onDeleteServer}
+                />
               )}
             </div>
 
@@ -265,7 +297,13 @@ export function Inspector({
                   None installed in this agent's own directories.
                 </span>
               ) : (
-                <SkillList entries={agentSkills} agentId={agent.id} appName={agent.name} />
+                <SkillList
+                  entries={agentSkills}
+                  agentId={agent.id}
+                  appName={agent.name}
+                  onDelete={onSkillDelete}
+                  onUnlink={onSkillUnlink}
+                />
               )}
             </div>
 
@@ -288,7 +326,11 @@ export function Inspector({
 
         {server ? (
           <>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div className="chiprow">
+              <AgentMark id={server.agent} size={16} title={serverOwner} />
+              <span className="value plain" style={{ fontWeight: 600 }}>
+                {serverOwner}
+              </span>
               <Lamp
                 tone={server.enabled ? "ok" : "attention"}
                 glyph={server.enabled ? "●" : "◐"}
@@ -299,9 +341,15 @@ export function Inspector({
             </div>
             <div className="field">
               <span className="micro">Source</span>
-              <span className="value">
-                {server.source.file}
-                {server.source.line ? `:${server.source.line}` : ""}
+              <span className="pathrow">
+                <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+                  {server.source.file}
+                  {server.source.line ? `:${server.source.line}` : ""}
+                </span>
+                <CopyPath
+                  text={`${server.source.file}${server.source.line ? `:${server.source.line}` : ""}`}
+                  label="source path"
+                />
               </span>
             </div>
             {server.command ? (
@@ -363,16 +411,15 @@ export function Inspector({
                     : `${server.source.file} is a file Agent Toolbox reads but cannot edit. Change it in the file.`}
                 </span>
               ) : (
-                <button className="btn" onClick={() => onToggleServer(server, !server.enabled)}>
-                  {server.enabled ? "Disable…" : "Enable…"}
-                </button>
+                <>
+                  <button className="btn" onClick={() => onToggleServer(server, !server.enabled)}>
+                    {server.enabled ? "Disable…" : "Enable…"}
+                  </button>
+                  <button className="btn danger" onClick={() => onDeleteServer(server)}>
+                    Delete…
+                  </button>
+                </>
               )}
-              <button
-                className="btn"
-                onClick={() => copyText(`${server.source.file}${server.source.line ? `:${server.source.line}` : ""}`)}
-              >
-                Copy path
-              </button>
             </div>
           </>
         ) : null}
@@ -451,6 +498,7 @@ export function Inspector({
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <SkillStateLamp skill={skill} />
               <span className="micro">
+                {skillGroups.length} {skillGroups.length === 1 ? "file" : "files"} ·{" "}
                 {skill.copies.length} {skill.copies.length === 1 ? "copy" : "copies"}
               </span>
             </div>
@@ -460,61 +508,204 @@ export function Inspector({
                 <span className="value plain">{skill.description}</span>
               </div>
             ) : null}
+            {/* Under the description, where a reader decides what to do next:
+                the file itself is the first answer, not the last. */}
+            <div className="actions">
+              <button
+                className="btn"
+                disabled={!viewGroup}
+                title={
+                  viewGroup
+                    ? `Read ${viewGroup.file}/SKILL.md`
+                    : "Every copy of this skill is a broken link, so there is no file to read."
+                }
+                onClick={() => {
+                  if (viewGroup) setManifestPath(viewGroup.file);
+                }}
+              >
+                View SKILL.md
+              </button>
+            </div>
+            <div
+              className="field"
+              title={
+                !skill.installed_from
+                  ? "No install record: a hand copy or a plugin install writes none."
+                  : skill.install_check === "changed"
+                    ? "The files changed after install: they no longer match the hash in the install record."
+                    : skill.install_check === "unverified"
+                      ? "The record holds no hash this build can reproduce from the files on disk, so their content is unchecked."
+                      : "The source named in the installer's lock file, and the files match its hash."
+              }
+            >
+              <span className="micro">Installed from</span>
+              {skill.installed_from ? (
+                <span
+                  className="value"
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+                >
+                  {skill.installed_from.source}
+                  {skill.installed_from.commit ? (
+                    <span style={{ color: "var(--ink-faint)" }}>
+                      {" · "}
+                      {skill.installed_from.commit.slice(0, 10)}
+                    </span>
+                  ) : null}
+                  <InstallMark skill={skill} />
+                </span>
+              ) : (
+                <span className="value" style={{ color: "var(--ink-faint)" }}>
+                  —
+                </span>
+              )}
+              {/* The record cannot check this one by itself: offer the one
+                  read-only check that can, next to the mark it answers. */}
+              {skill.install_check === "unverified" ? (
+                <UpstreamCheck
+                  path={
+                    (skill.copies ?? []).find(
+                      (copy) => copy.place === "hub" && !copy.is_symlink,
+                    )?.dir ?? skill.copies?.[0]?.dir ?? ""
+                  }
+                />
+              ) : null}
+            </div>
             <div className="field">
               <span className="micro">Copies</span>
-              {(skill.copies ?? []).map((copy) => {
-                const readers = copy.agents.filter((id) => !copy.owners.includes(id));
-                const kind = copyKind(copy);
-                // The setting belongs to the app, so a shared copy can be off for
-                // one of its readers: name every agent whose settings name it.
-                const offHere = copy.agents.filter((id) =>
-                  (skill.disabled_in ?? []).includes(id),
-                );
+              {skillGroups.map((group) => {
+                // The reading agents of every copy that leads to this file, in
+                // agent-name order, so one line names who loads it and who has
+                // it switched off.
+                const readsIn = (list: typeof group.copies) =>
+                  sortedAgents(
+                    list.flatMap((copy) => copy.agents),
+                    agentName,
+                  );
+                const offIn = (list: typeof group.copies) =>
+                  readsIn(list).filter((id) => (skill.disabled_in ?? []).includes(id));
+                const here = group.inPlace.length ? readsIn(group.inPlace) : [];
+                const offHere = group.inPlace.length ? offIn(group.inPlace) : [];
+                // A delete takes the file and every link in the group, so it is
+                // offered only when each of them can be removed here.
+                const canDelete =
+                  !group.broken && group.copies.every((copy) => copy.removable);
+                const deleteHint = group.broken
+                  ? "There is no file to delete: every copy is a link that does not resolve."
+                  : canDelete
+                    ? `Delete ${group.file} and every symlink that points at it`
+                    : "Cannot remove this file here: a copy sits outside the agent's config or the shared hub.";
                 return (
-                <div key={copy.dir} className="copyblock">
-                  <span className="pathrow">
-                    <span className={`stamp ${kind.tone}`} title={kind.note}>
-                      {kind.word}
-                    </span>
-                    <span className="value" style={{ flex: 1, minWidth: 0 }}>
-                      {copy.dir}
-                    </span>
-                    <CopyPath text={copy.dir} label="copy path" />
-                  </span>
-                  {copy.is_symlink ? (
-                    <span className="pathrow">
-                      <span
-                        className="value"
-                        style={{ flex: 1, minWidth: 0, color: "var(--ink-faint)" }}
-                      >
-                        → {copy.real_path}
+                  <div key={group.file} className="copyblock">
+                    <span
+                      className="copykind"
+                      title={
+                        group.common
+                          ? "The shared ~/.agents copy: the links below point here."
+                          : group.broken
+                            ? "The link target does not exist."
+                            : "A real directory in one agent's own config."
+                      }
+                    >
+                      <FileIcon />
+                      <span className="micro">
+                        {group.common ? "Shared" : group.broken ? "Missing" : "File"}
                       </span>
-                      <CopyPath text={copy.real_path} label="target path" />
                     </span>
-                  ) : null}
-                  <span className="micro" style={{ color: "var(--ink-faint)" }}>
-                    {copy.owners.length
-                      ? `owned by ${copy.owners.map(agentName).join(", ")}`
-                      : "shared directory"}
-                    {readers.length
-                      ? ` · read by ${readers.length} agent${readers.length === 1 ? "" : "s"}`
-                      : ""}
-                    {!copy.valid ? " · invalid" : ""}
-                    {offHere.length
-                      ? ` · switched off in ${offHere.map(agentName).join(", ")}`
-                      : ""}
-                  </span>
-                  {copy.problem && !copy.valid ? (
-                    <Lamp tone="broken" glyph="✕">
-                      {copy.problem}
-                    </Lamp>
-                  ) : null}
-                  {copy.mismatch && copy.valid ? (
-                    <span className="mismatch" title={copy.problem}>
-                      name ≠ dir
+                    <span className="pathrow">
+                      <span className="value" style={{ flex: 1, minWidth: 0 }}>
+                        {group.file}
+                      </span>
+                      <CopyPath text={group.file} label="file path" />
+                      <button
+                        className="copybtn danger"
+                        disabled={!canDelete}
+                        title={deleteHint}
+                        aria-label={deleteHint}
+                        onClick={() => onSkillDelete(group.file)}
+                      >
+                        <TrashIcon />
+                      </button>
                     </span>
-                  ) : null}
-                </div>
+                    {here.length ? (
+                      <span className="copyagents">
+                        <span className="micro">In place for</span>
+                        {here.map((id) => (
+                          <span className="agentchip" key={id} title={agentName(id)}>
+                            <AgentMark id={id} size={11} />
+                            {agentName(id)}
+                          </span>
+                        ))}
+                        {offHere.length ? (
+                          <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+                            off in {offHere.map(agentName).join(", ")}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {group.elsewhere.map((copy) => {
+                      const kind = copyKind(copy);
+                      const offHere = offIn([copy]);
+                      const ids = sortedAgents(copy.agents, agentName);
+                      const unlinkHint = copyRemoval(copy).hint;
+                      return (
+                        <span key={copy.dir} className="copylink">
+                          <span className="copyagents" title={kind.note}>
+                            <LinkIcon />
+                            {ids.length ? (
+                              ids.map((id) => (
+                                <span className="agentchip" key={id} title={agentName(id)}>
+                                  <AgentMark id={id} size={11} />
+                                  {agentName(id)}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="micro">No agent reads it</span>
+                            )}
+                            {offHere.length ? (
+                              <span
+                                className="micro"
+                                style={{ color: "var(--lamp-attention)" }}
+                              >
+                                off in {offHere.map(agentName).join(", ")}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="pathrow">
+                            <span className="value" style={{ flex: 1, minWidth: 0 }}>
+                              {copy.dir}
+                            </span>
+                            <CopyPath text={copy.dir} label="copy path" />
+                            <button
+                              className="copybtn"
+                              aria-disabled={!copy.removable}
+                              title={unlinkHint}
+                              aria-label={unlinkHint}
+                              onClick={() => {
+                                if (copy.removable) onSkillUnlink(copy.dir);
+                              }}
+                            >
+                              <UnlinkIcon />
+                            </button>
+                          </span>
+                          {!copy.valid ? (
+                            <span className="micro" style={{ color: "var(--lamp-broken)" }}>
+                              invalid
+                            </span>
+                          ) : null}
+                          {copy.problem && !copy.valid ? (
+                            <Lamp tone="broken" glyph="✕">
+                              {copy.problem}
+                            </Lamp>
+                          ) : null}
+                          {copy.mismatch && copy.valid ? (
+                            <span className="mismatch" title={copy.problem}>
+                              name ≠ dir
+                            </span>
+                          ) : null}
+                        </span>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
@@ -523,14 +714,6 @@ export function Inspector({
               <span className="value">
                 {skill.lines} lines · {(skill.bytes / 1024).toFixed(1)} KB
               </span>
-            </div>
-            <div className="actions">
-              <button className="btn" onClick={() => copyText(skill.copies[0]?.real_path ?? skill.name)}>
-                Copy path
-              </button>
-              <button className="btn" onClick={() => copyText(`npx skills add ${skill.name}`)}>
-                Copy command
-              </button>
             </div>
           </>
         ) : null}
@@ -599,6 +782,9 @@ export function Inspector({
           </>
         ) : null}
       </div>
+      {manifestPath ? (
+        <SkillManifestSheet path={manifestPath} onClose={() => setManifestPath(null)} />
+      ) : null}
     </aside>
   );
 }

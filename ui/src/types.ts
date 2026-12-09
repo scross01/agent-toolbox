@@ -5,6 +5,7 @@ export type FindingKind =
   | "broken_symlink"
   | "skill_drift"
   | "skill_duplicate"
+  | "skill_changed"
   | "invalid_frontmatter"
   | "mcp_divergent"
   | "config_unparseable"
@@ -100,6 +101,12 @@ interface SkillCopyBase {
   mismatch?: boolean;
   /** The owning app lists this skill as switched off in its own settings. */
   disabled?: boolean;
+  /**
+   * This exact path can be removed here: inside `$HOME`, and in the agent's own
+   * configuration or the shared hub. False for another app's data or a
+   * checkout, which the app reads but does not own.
+   */
+  removable: boolean;
 }
 
 /**
@@ -112,6 +119,8 @@ export type SkillCopy =
   | (SkillCopyBase & { broken: true; place?: never })
   | (SkillCopyBase & { broken?: false; place: "hub" | "config" | "outside" });
 
+export type InstallCheck = "match" | "changed" | "unverified";
+
 export interface Skill {
   name: string;
   description?: string;
@@ -122,8 +131,61 @@ export interface Skill {
   owners: string[];
   /** Agents whose settings switch this skill off, including a shared reader. */
   disabled_in?: string[];
+  /** Where the install record says it came from; absent when nothing did. */
+  installed_from?: InstallSource;
+  /**
+   * What the install record says about the files. Absent when there is no
+   * record; `unverified` when the record holds no hash this build can check.
+   */
+  install_check?: InstallCheck;
   bytes: number;
   lines: number;
+}
+
+export type DifferenceKind = "content" | "line_endings" | "mode" | "kind";
+
+/** One skill compared with the upstream tree its install record names. */
+export interface InstallVerification {
+  name: string;
+  dir: string;
+  source: string;
+  commit?: string;
+  tree: string;
+  state: "match" | "changed" | "unknown";
+  reason?: string;
+  compared: number;
+  /**
+   * Files that differ in a way that counts, plus missing and extra files. A
+   * file that differs only in line endings is listed but not counted.
+   */
+  differing: number;
+  /** One row per file, with every way it differs; never an empty list. */
+  changed: { path: string; kinds: DifferenceKind[] }[];
+  missing: string[];
+  extra: string[];
+}
+
+export interface ManifestField {
+  key: string;
+  value: string;
+}
+
+/** What `npx skills add` recorded for a global install, when it recorded it. */
+export interface InstallSource {
+  source: string;
+  commit?: string;
+  skill_path?: string;
+}
+
+/** One skill's `SKILL.md`, read in the core and rendered here. */
+export interface SkillManifest {
+  file: string;
+  name: string;
+  fields: ManifestField[];
+  body: string;
+  installed_from?: InstallSource;
+  /** The record's verdict, as in the panel: changed, unverified or match. */
+  install_check?: InstallCheck;
 }
 
 export interface Finding {

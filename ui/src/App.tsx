@@ -4,7 +4,10 @@ import {
   loadSnapshot,
   loadUsage,
   mergeUsage,
+  planMcpDelete,
   planMcpToggle,
+  planSkillDelete,
+  planSkillUnlink,
   sessionTotal,
   type Loaded,
 } from "./api";
@@ -157,7 +160,7 @@ export default function App() {
   const startToggle = useCallback(
     async (server: McpServer, enabled: boolean) => {
       try {
-        const next = await planMcpToggle(server.agent, server.name, enabled);
+        const next = await planMcpToggle(server.agent, server.name, server.source.file, enabled);
         setPlan(next);
       } catch (error) {
         setToast(`Cannot compute a diff: ${String(error)}`);
@@ -165,6 +168,36 @@ export default function App() {
     },
     [],
   );
+
+  const startDelete = useCallback(
+    async (server: McpServer) => {
+      try {
+        const next = await planMcpDelete(server.agent, server.name, server.source.file);
+        setPlan(next);
+      } catch (error) {
+        setToast(`Cannot compute a diff: ${String(error)}`);
+      }
+    },
+    [],
+  );
+
+  /// A skill file and every link to it: one plan, so the sheet lists the whole
+  /// change before anything moves.
+  const startSkillDelete = useCallback(async (path: string) => {
+    try {
+      setPlan(await planSkillDelete(path));
+    } catch (error) {
+      setToast(`Cannot compute a diff: ${String(error)}`);
+    }
+  }, []);
+
+  const startSkillUnlink = useCallback(async (path: string) => {
+    try {
+      setPlan(await planSkillUnlink(path));
+    } catch (error) {
+      setToast(`Cannot compute a diff: ${String(error)}`);
+    }
+  }, []);
 
   const commitPlan = useCallback(async () => {
     if (!plan) return;
@@ -348,6 +381,9 @@ export default function App() {
               else setInspectorOpen(false);
             }}
             onToggleServer={startToggle}
+            onDeleteServer={startDelete}
+            onSkillDelete={startSkillDelete}
+            onSkillUnlink={startSkillUnlink}
           />
         </Boundary>
       ) : null}

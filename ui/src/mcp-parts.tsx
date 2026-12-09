@@ -1,11 +1,24 @@
 import { useMemo } from "react";
 import { shortPath, TRANSPORT_WORD } from "./format";
+import { PowerIcon, TrashIcon } from "./icons";
 import type { McpServer } from "./types";
 
 /// MCP servers use the same two-line rows as skills. The state is the group
 /// heading (a disabled server is not an error, just off), which leaves the row
 /// free for the name, the transport and the file it came from.
-export function McpGroups({ entries }: { entries: McpServer[] }) {
+///
+/// A server the agent owns takes two action icons: a power switch, which plans
+/// an enable or a disable, and a bin. The core says whether this file can be
+/// edited at all (`writable`), so a row it cannot write carries neither.
+export function McpGroups({
+  entries,
+  onToggle,
+  onDelete,
+}: {
+  entries: McpServer[];
+  onToggle?: (server: McpServer, enabled: boolean) => void;
+  onDelete?: (server: McpServer) => void;
+}) {
   const groups = useMemo(() => {
     const by = new Map<boolean, McpServer[]>();
     for (const entry of entries) {
@@ -42,6 +55,30 @@ export function McpGroups({ entries }: { entries: McpServer[] }) {
               <span className="inspecttop">
                 <span className="listname">{mcp.name}</span>
                 <span className="micro dim">{TRANSPORT_WORD[mcp.transport]}</span>
+                {mcp.writable && onToggle && onDelete ? (
+                  <>
+                    <button
+                      className="copybtn"
+                      title={
+                        mcp.enabled
+                          ? `Disable ${mcp.name} in ${mcp.source.file}…`
+                          : `Enable ${mcp.name} in ${mcp.source.file}…`
+                      }
+                      aria-label={`${mcp.enabled ? "Disable" : "Enable"} ${mcp.name} in ${mcp.source.file}`}
+                      onClick={() => onToggle(mcp, !mcp.enabled)}
+                    >
+                      <PowerIcon />
+                    </button>
+                    <button
+                      className="copybtn danger"
+                      title={`Delete ${mcp.name} from ${mcp.source.file}…`}
+                      aria-label={`Delete ${mcp.name} from ${mcp.source.file}`}
+                      onClick={() => onDelete(mcp)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </>
+                ) : null}
               </span>
               <span className="inspectpath" title={mcp.source.file}>
                 {shortPath(mcp.source.file, "file")}

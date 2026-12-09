@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
-import { NameMismatch, Reach } from "../skill-parts";
+import { InstallMark, NameMismatch, Reach } from "../skill-parts";
 import type { Skill } from "../types";
 import { FilterBar, FilterChips, ViewProps } from "../view-shared";
 
@@ -31,13 +31,15 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
     );
   }
 
-  // The search covers what the row shows: the name, the copies' paths and the
-  // agents in Reach. Description stays out — it is not on the table.
+  // The search covers what the row shows: the name, the install source, the
+  // copies' paths and the agents in Reach. Description stays out — it is not
+  // on the table.
   const q = query.trim().toLowerCase();
   const skills = snapshot.skills.filter((skill) => {
     if (filter !== "all" && skill.state !== filter) return false;
     if (!q) return true;
     if (skill.name.toLowerCase().includes(q)) return true;
+    if (skill.installed_from?.source.toLowerCase().includes(q)) return true;
     if (
       (skill.copies ?? []).some(
         (copy) => copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
@@ -98,16 +100,11 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
               <th scope="col">State</th>
               <th scope="col">Reach</th>
               <th scope="col">Copies</th>
-              <th scope="col">Path</th>
+              <th scope="col">Installed from</th>
             </tr>
           </thead>
           <tbody>
             {skills.map((skill) => {
-              // The shared hub first, as in the agent panels: a skill reachable
-              // through ~/.agents should not be named by another vendor's copy.
-              const shown =
-                (skill.copies ?? []).find((copy) => !copy.owners.length && copy.place === "hub") ??
-                skill.copies?.[0];
               return (
                 <tr
                   key={skill.name}
@@ -126,6 +123,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                   <td className="strong">
                     {skill.name}
                     <NameMismatch skill={skill} />
+                    <InstallMark skill={skill} />
                   </td>
                   <td>
                     <SkillStateLamp skill={skill} />
@@ -134,8 +132,31 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                     <Reach skill={skill} allAgents={snapshot.agents} />
                   </td>
                   <td className="num">{(skill.copies ?? []).length}</td>
-                  <td className="mono">
-                    {shown?.broken ? shown.dir : (shown?.real_path ?? "—")}
+                  <td
+                    className="mono"
+                    title={
+                      skill.installed_from
+                        ? `${skill.installed_from.source}${
+                            skill.installed_from.commit
+                              ? ` · ${skill.installed_from.commit}`
+                              : ""
+                          }`
+                        : "No install record"
+                    }
+                  >
+                    {skill.installed_from ? (
+                      <>
+                        {skill.installed_from.source}
+                        {skill.installed_from.commit ? (
+                          <span style={{ color: "var(--ink-faint)" }}>
+                            {" · "}
+                            {skill.installed_from.commit.slice(0, 10)}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--ink-faint)" }}>—</span>
+                    )}
                   </td>
                 </tr>
               );

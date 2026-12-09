@@ -1,4 +1,14 @@
-import type { Agent, InstallState, Severity, Transport } from "./types";
+import type { Agent, DifferenceKind, InstallState, Severity, Transport } from "./types";
+
+/// The words for one way a file differs, as DESIGN.md names them. The CLI prints
+/// the same phrases from its own copy of this table, so the two surfaces read
+/// alike wherever a reader meets them.
+export const DIFFERENCE_WORD: Record<DifferenceKind, string> = {
+  content: "content differs",
+  line_endings: "line endings only",
+  mode: "executable bit differs",
+  kind: "file where the source has a link",
+};
 
 export const TRANSPORT_WORD: Record<Transport, string> = {
   stdio: "stdio",
