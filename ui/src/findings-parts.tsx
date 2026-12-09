@@ -5,7 +5,6 @@ import type { Agent, Finding, Selection, Severity } from "./types";
 export function FindingRow({
   finding,
   agents,
-  index: _index,
   selected,
   onSelect,
   onAction,
@@ -13,7 +12,6 @@ export function FindingRow({
 }: {
   finding: Finding;
   agents?: Agent[];
-  index: number;
   selected: boolean;
   onSelect: () => void;
   onAction: () => void;
@@ -143,7 +141,6 @@ export function FindingList({
                   key={`${finding.kind}-${finding.evidence.file}-${index}`}
                   finding={finding}
                   agents={agents}
-                  index={index}
                   selected={selection?.kind === "finding" && selection.index === index}
                   onSelect={() => onSelect(index)}
                   onAction={() => onAction(finding)}

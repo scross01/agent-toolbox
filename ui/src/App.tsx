@@ -348,7 +348,6 @@ export default function App() {
               else setInspectorOpen(false);
             }}
             onToggleServer={startToggle}
-            onAskApply={setPlan}
           />
         </Boundary>
       ) : null}

@@ -11,7 +11,7 @@ import { Lamp, SkillStateLamp, Stamp } from "./lamps";
 import { McpGroups, divergenceFields } from "./mcp-parts";
 import { CopyPath, MonoBlock, PathLine, copyText } from "./mono";
 import { SkillList, copyKind } from "./skill-parts";
-import type { McpServer, Plan, Probe, Selection, Snapshot } from "./types";
+import type { McpServer, Probe, Selection, Snapshot } from "./types";
 
 /// The vendor whose own database holds a finding's evidence, if any: those rows
 /// cannot be edited from here, so the panel says where the change belongs. The
@@ -53,13 +53,11 @@ export function Inspector({
   selection,
   onClose,
   onToggleServer,
-  onAskApply: _onAskApply,
 }: {
   snapshot: Snapshot;
   selection: Selection;
   onClose: () => void;
   onToggleServer: (server: McpServer, enabled: boolean) => void;
-  onAskApply: (plan: Plan) => void;
 }) {
   const agent = selection?.kind === "agent" ? snapshot.agents.find((a) => a.id === selection.id) : undefined;
   const server =
