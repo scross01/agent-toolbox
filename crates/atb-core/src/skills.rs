@@ -6,7 +6,8 @@
 //! the same real path is *shared*, never duplicated.
 
 use crate::model::{
-    Finding, FindingKind, Probe, ProbeResult, Provenance, Skill, SkillCopy, SkillState,
+    CopyPlace, Finding, FindingKind, InstallCheck, Probe, ProbeResult, Provenance, Skill,
+    SkillCopy, SkillState,
 };
 use crate::paths;
 use crate::registry;
@@ -16,7 +17,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod frontmatter;
+mod hash;
+pub mod manifest;
 mod toggles;
+pub mod verify;
+
+pub use manifest::read as read_manifest;
+pub use manifest::SkillManifest;
+pub use verify::{verify, verify_all, InstallVerification, VerifyState};
 
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
@@ -37,6 +45,31 @@ struct Acc {
     lines: u64,
 }
 
+/// Whether a copy may be removed from where it sits. Scope is `$HOME`; scope of
+/// ownership is the agent's own configuration or the shared hub. Another app's
+/// data directory or a checkout is read here, never deleted, and a link is
+/// removable because removing it touches the link and not what it points at.
+fn removable_copy(
+    raw: &Path,
+    resolved: &Path,
+    place: Option<CopyPlace>,
+    symlink: bool,
+    home: &Path,
+    home_real: &Path,
+) -> bool {
+    // macOS keeps `/tmp` as a link to `/private/tmp`, so a canonical path can
+    // disagree with the home directory as the user writes it. Both forms are
+    // inside the user's home for this decision.
+    let inside = |path: &Path| path.starts_with(home) || path.starts_with(home_real);
+    if !inside(raw) {
+        return false;
+    }
+    if symlink {
+        return true;
+    }
+    matches!(place, Some(CopyPlace::Hub | CopyPlace::Config)) && inside(resolved)
+}
+
 pub fn read_all() -> SkillsReadout {
     let mut out = SkillsReadout {
         skills: Vec::new(),
@@ -44,6 +77,9 @@ pub fn read_all() -> SkillsReadout {
         probes: Vec::new(),
     };
     let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
+    let home = paths::home();
+    let home_real = fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let installs = manifest::install_lock();
     // The one shared skills directory every agent is encouraged to link into.
     let shared_root = {
         let dir = paths::expand("~/.agents/skills");
@@ -273,6 +309,9 @@ pub fn read_all() -> SkillsReadout {
                                 // Nothing can load a broken link; the setting
                                 // would say nothing about its content.
                                 disabled: false,
+                                removable: removable_copy(
+                                    &path, &path, None, true, &home, &home_real,
+                                ),
                             });
                         continue;
                     }
@@ -360,6 +399,14 @@ pub fn read_all() -> SkillsReadout {
                     source.owners,
                     &front.name,
                     &paths::display(&resolved),
+                ),
+                removable: removable_copy(
+                    &path,
+                    &resolved,
+                    Some(place),
+                    is_symlink,
+                    &home,
+                    &home_real,
                 ),
             };
 
@@ -471,6 +518,22 @@ pub fn read_all() -> SkillsReadout {
         disabled_in.sort();
         disabled_in.dedup();
 
+        // What the install record says, keyed by the installed name. The lock
+        // is read once for the whole scan, and an unknown name stays absent.
+        let installed_from = installs.get(&name).cloned();
+
+        // What the record says about the files. The finding keeps its evidence:
+        // only a hub folder that could be read and differed earns one.
+        let install_check = installed_from
+            .as_ref()
+            .map(|source| check_install(source, &entry.copies));
+        if install_check == Some(InstallCheck::Changed) {
+            if let (Some(source), Some(dir)) = (&installed_from, installed_hub_dir(&entry.copies)) {
+                out.findings
+                    .push(changed_skill(&name, source, &dir).about(owners.iter().cloned()));
+            }
+        }
+
         out.skills.push(Skill {
             name,
             description: entry.description,
@@ -478,6 +541,8 @@ pub fn read_all() -> SkillsReadout {
             copies: entry.copies,
             owners,
             disabled_in,
+            installed_from,
+            install_check,
             agents,
             bytes: entry.bytes,
             lines: entry.lines,
@@ -486,6 +551,89 @@ pub fn read_all() -> SkillsReadout {
 
     out.skills.sort_by(|a, b| a.name.cmp(&b.name));
     out
+}
+
+/// The directory a global install wrote: the real copy in the shared hub.
+fn installed_hub_dir(copies: &[SkillCopy]) -> Option<PathBuf> {
+    copies
+        .iter()
+        .find(|copy| !copy.broken && !copy.is_symlink && copy.place == Some(CopyPlace::Hub))
+        .map(|copy| paths::expand(&copy.real_path))
+}
+
+/// What the record lets this build say about the files. The installer hashes
+/// the folder it wrote (the real directory in the shared hub); a link is not the
+/// install and another agent's copy is a different one, so only that directory
+/// is compared.
+///
+/// No `computedHash`, no hub copy, or a folder it cannot read is unverified —
+/// never a match. A v3 lock holds only `skillFolderHash`, the source folder's
+/// git tree hash, which names a tree upstream rather than these files.
+fn check_install(source: &crate::model::InstallSource, copies: &[SkillCopy]) -> InstallCheck {
+    let Some(expected) = &source.computed_hash else {
+        return InstallCheck::Unverified;
+    };
+    let Some(dir) = installed_hub_dir(copies) else {
+        return InstallCheck::Unverified;
+    };
+    match hash::folder_hash(&dir) {
+        Ok(actual) if &actual == expected => InstallCheck::Match,
+        Ok(_) => InstallCheck::Changed,
+        Err(_) => InstallCheck::Unverified,
+    }
+}
+
+/// The finding for a folder whose files no longer hash to the install record.
+/// The detail says what changed, not how much: a hash mismatch has one cause.
+fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -> Finding {
+    Finding::new(
+        FindingKind::SkillChanged,
+        format!("skill `{name}` no longer matches its install record"),
+        format!(
+            "The files in {} do not hash to the value recorded when it was installed from {}.",
+            paths::display(dir),
+            source.source
+        ),
+        Provenance::new(paths::display(dir), None),
+        Some(format!(
+            "Review the change, then reinstall with `npx skills add {}` if you did not make it.",
+            source.source
+        )),
+    )
+}
+
+/// Find the skill copy stored at `path`, as the panel shows it. An exact match
+/// wins, so a link and the file it points at stay two rows; a real directory
+/// also matches by its resolved form, because a panel can hold a canonical path
+/// while the scan reports the one the user writes (`/tmp` and `/private/tmp`).
+pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
+    let wanted = paths::expand(path);
+    let readout = read_all();
+
+    for skill in &readout.skills {
+        if let Some(index) = skill
+            .copies
+            .iter()
+            .position(|copy| paths::expand(&copy.dir) == wanted)
+        {
+            return Ok((skill.clone(), skill.copies[index].clone()));
+        }
+    }
+
+    // A link is never matched by its target here: the request named one row.
+    let canonical = fs::canonicalize(&wanted).ok();
+    for skill in &readout.skills {
+        if let Some(index) = skill.copies.iter().position(|copy| {
+            !copy.is_symlink
+                && canonical.as_ref().is_some_and(|real| {
+                    fs::canonicalize(paths::expand(&copy.dir)).is_ok_and(|dir| &dir == real)
+                })
+        }) {
+            return Ok((skill.clone(), skill.copies[index].clone()));
+        }
+    }
+
+    Err(format!("no skill copy at {}", paths::display(&wanted)))
 }
 
 /// How deep a catalog may nest categories. Augure Desktop groups skills under
@@ -586,5 +734,179 @@ mod tests {
         flat.sort();
         assert_eq!(flat, [".system", "group", "mlops", "solo"]);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Removable is a scope fact: inside `$HOME`, and either a link or a real
+    /// directory in the agent's own config or the shared hub. A checkout or
+    /// another app's data directory is outside it.
+    #[test]
+    fn a_copy_is_removable_only_inside_home_and_its_own_config() {
+        let home = Path::new("/Users/tester");
+        let hub = Path::new("/Users/tester/.agents/skills/find-skills");
+        assert!(removable_copy(
+            hub,
+            hub,
+            Some(CopyPlace::Hub),
+            false,
+            home,
+            home
+        ));
+
+        let link = Path::new("/Users/tester/.claude/skills/find-skills");
+        assert!(removable_copy(
+            link,
+            hub,
+            Some(CopyPlace::Config),
+            true,
+            home,
+            home
+        ));
+
+        let checkout = Path::new("/Users/tester/project/.claude/skills/find-skills");
+        assert!(!removable_copy(
+            checkout,
+            checkout,
+            Some(CopyPlace::Outside),
+            false,
+            home,
+            home
+        ));
+
+        assert!(!removable_copy(
+            Path::new("/tmp/checkout/skills/find-skills"),
+            Path::new("/tmp/checkout/skills/find-skills"),
+            Some(CopyPlace::Config),
+            false,
+            home,
+            home
+        ));
+
+        // A canonical path under `/private/tmp` is still inside a home written
+        // as `/tmp`, which is how macOS resolves the two.
+        assert!(removable_copy(
+            Path::new("/private/Users/tester/.agents/skills/find-skills"),
+            Path::new("/private/Users/tester/.agents/skills/find-skills"),
+            Some(CopyPlace::Hub),
+            false,
+            home,
+            Path::new("/private/Users/tester")
+        ));
+
+        // A broken link is still a link: removing it touches only itself.
+        let broken = Path::new("/Users/tester/.kilo/skills/handoff");
+        assert!(removable_copy(broken, broken, None, true, home, home));
+    }
+
+    /// The compare runs on the real hub copy: a link points at it, and another
+    /// agent's own directory is a different install of the same name.
+    #[test]
+    fn only_the_real_hub_copy_is_checked_against_the_record() {
+        let copy = |dir: &str, place: CopyPlace, symlink: bool| SkillCopy {
+            dir: dir.into(),
+            real_path: dir.into(),
+            hash: String::new(),
+            agents: Vec::new(),
+            owners: Vec::new(),
+            is_symlink: symlink,
+            place: Some(place),
+            valid: true,
+            problem: None,
+            mismatch: false,
+            disabled: false,
+            broken: false,
+            removable: true,
+        };
+        let copies = [
+            copy("/home/u/.claude/skills/demo", CopyPlace::Config, false),
+            copy("/home/u/.agents/skills/demo", CopyPlace::Hub, true),
+            copy("/home/u/.agents/skills/demo", CopyPlace::Hub, false),
+        ];
+        assert_eq!(
+            installed_hub_dir(&copies),
+            Some(paths::expand("/home/u/.agents/skills/demo"))
+        );
+        assert_eq!(installed_hub_dir(&copies[..2]), None);
+    }
+
+    /// A record with no comparable hash is unverified, never a silent match.
+    /// A v3 lock's `skillFolderHash` is a git tree id of the source folder, so
+    /// it cannot say anything about the files installed here.
+    #[test]
+    fn a_record_without_a_comparable_hash_is_unverified() {
+        let dir = std::env::temp_dir().join(format!("atb-skills-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        write_skill(&dir, "checked");
+        let raw = dir.to_string_lossy().to_string();
+        let copies = [SkillCopy {
+            dir: raw.clone(),
+            real_path: raw,
+            hash: String::new(),
+            agents: Vec::new(),
+            owners: Vec::new(),
+            is_symlink: false,
+            place: Some(CopyPlace::Hub),
+            valid: true,
+            problem: None,
+            mismatch: false,
+            disabled: false,
+            broken: false,
+            removable: true,
+        }];
+        let source = |hash: Option<String>| crate::model::InstallSource {
+            source: "vercel-labs/skills".into(),
+            commit: None,
+            skill_path: None,
+            computed_hash: hash,
+            skill_folder_hash: None,
+        };
+
+        let expected = hash::folder_hash(&dir).unwrap();
+        assert_eq!(
+            check_install(&source(Some(expected.clone())), &copies),
+            InstallCheck::Match
+        );
+        assert_eq!(
+            check_install(&source(None), &copies),
+            InstallCheck::Unverified
+        );
+
+        fs::write(dir.join("SKILL.md"), "different").unwrap();
+        assert_eq!(
+            check_install(&source(Some(expected)), &copies),
+            InstallCheck::Changed
+        );
+        // A hash with no hub copy to check is unverified, not a match.
+        assert_eq!(
+            check_install(&source(Some("x".into())), &[]),
+            InstallCheck::Unverified
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A changed folder is attention, not a blocker: the skill still works, but
+    /// what it loads is no longer what was installed.
+    #[test]
+    fn a_changed_folder_is_an_attention_finding() {
+        let source = crate::model::InstallSource {
+            source: "vercel-labs/skills".into(),
+            commit: None,
+            skill_path: None,
+            computed_hash: Some("abc".into()),
+            skill_folder_hash: None,
+        };
+        let finding = changed_skill(
+            "find-skills",
+            &source,
+            Path::new("/home/u/.agents/skills/find-skills"),
+        );
+        assert_eq!(finding.kind, FindingKind::SkillChanged);
+        assert_eq!(finding.severity, crate::model::Severity::Attention);
+        assert!(finding.title.contains("find-skills"), "{}", finding.title);
+        assert!(finding.detail.contains("vercel-labs/skills"));
+        assert_eq!(finding.evidence.file, "/home/u/.agents/skills/find-skills");
+        assert!(finding
+            .remediation
+            .unwrap()
+            .contains("npx skills add vercel-labs/skills"));
     }
 }

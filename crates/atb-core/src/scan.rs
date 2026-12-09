@@ -314,10 +314,13 @@ mod tests {
                 mismatch: false,
                 disabled: false,
                 broken: false,
+                removable: true,
             }],
             agents: ids,
             owners: Vec::new(),
             disabled_in: Vec::new(),
+            installed_from: None,
+            install_check: None,
             bytes: 1,
             lines: 1,
         }

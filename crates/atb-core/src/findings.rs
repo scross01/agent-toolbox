@@ -16,6 +16,7 @@ pub fn severity_for(kind: FindingKind) -> Severity {
 
         FindingKind::SkillDrift
         | FindingKind::SkillDuplicate
+        | FindingKind::SkillChanged
         | FindingKind::InvalidFrontmatter
         | FindingKind::McpDivergent => Severity::Attention,
 

@@ -41,6 +41,8 @@ pub enum FindingKind {
     BrokenSymlink,
     SkillDrift,
     SkillDuplicate,
+    /// The files no longer hash to what the install record says was installed.
+    SkillChanged,
     InvalidFrontmatter,
     McpDivergent,
     ConfigUnparseable,
@@ -58,6 +60,7 @@ impl FindingKind {
             FindingKind::BrokenSymlink => "broken",
             FindingKind::SkillDrift => "drift",
             FindingKind::SkillDuplicate => "duplicate",
+            FindingKind::SkillChanged => "changed",
             FindingKind::InvalidFrontmatter => "frontmatter",
             FindingKind::McpDivergent => "divergent",
             FindingKind::ConfigUnparseable => "parse",
@@ -290,6 +293,50 @@ pub struct SkillCopy {
     /// it exists to show the link itself rather than to be compared.
     #[serde(default)]
     pub broken: bool,
+    /// This exact path can be removed here: it is inside `$HOME` and belongs to
+    /// an agent's own configuration or the shared hub. False for a path outside
+    /// `$HOME` and for another app's library or a checkout, which Agent Toolbox
+    /// reads but does not own. The core answers once, so a shell never guesses
+    /// from the path.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub removable: bool,
+}
+
+/// What the install record lets the build say about the files on disk. A record
+/// with no comparable hash is not "unchanged": it is unverified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallCheck {
+    /// The folder hashes to the `computedHash` the installer wrote.
+    Match,
+    /// The files no longer hash to it: something changed them after install.
+    Changed,
+    /// The record holds no hash this build can reproduce. A v3 lock stores the
+    /// source folder's git tree hash, which names a tree upstream rather than
+    /// these files, so it cannot prove anything about them.
+    Unverified,
+}
+
+/// What the install record says about where a skill came from. The record is a
+/// lock file `npx skills add` writes; nothing verifies it, so it is a report,
+/// not a fact about the content.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstallSource {
+    /// `owner/repo` or a URL, as the installer normalised it.
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_path: Option<String>,
+    /// What the installer hashed the folder to. Kept in the core to check a
+    /// folder against it, and not sent to a shell: a hash on a screen says
+    /// nothing a reader can act on.
+    #[serde(skip_serializing)]
+    pub computed_hash: Option<String>,
+    /// The git tree id of the source folder, as a v3 lock records it. It names
+    /// a tree upstream; only a network check can compare it with these files.
+    #[serde(skip_serializing)]
+    pub skill_folder_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -309,6 +356,14 @@ pub struct Skill {
     /// shared copy. Derived in the core, so the interface reads one fact.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_in: Vec<String>,
+    /// Where the install record says it came from. Absent when nothing recorded
+    /// it: a hand copy, or a skill that came in through a plugin marketplace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_from: Option<InstallSource>,
+    /// What the record lets this build say about the files. Absent when nothing
+    /// recorded the install, so a hand copy is not called unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_check: Option<InstallCheck>,
     pub bytes: u64,
     pub lines: u64,
 }
