@@ -1,0 +1,518 @@
+//! MCP sources: the files an agent declares its servers in, and the application
+//! databases that hold them instead.
+
+use super::{McpDbSource, McpFormat, McpSource};
+use crate::platform::{common, linux, macos, unix, windows};
+
+pub const MCP_SOURCES: &[McpSource] = &[
+    McpSource {
+        path: common("~/.claude.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["claude"],
+        label: "Claude Code",
+    },
+    // The ChatGPT desktop app, Codex CLI and Codex IDE extension share this file.
+    McpSource {
+        path: common("~/.codex/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["codex"],
+        label: "Codex",
+    },
+    McpSource {
+        path: common("~/.cursor/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["cursor"],
+        label: "Cursor",
+    },
+    // Freebuff CLI and ZCode read this shared file directly; the others use the
+    // adjacent `skills/` convention only.
+    McpSource {
+        path: common("~/.agents/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &[],
+        label: "Shared .agents",
+    },
+    // A different file from the one above: Warp's provider table gives the
+    // dot-prefixed `.agents/.mcp.json` as the "Other agents" cross-tool
+    // convention (the same shape as Warp's own `.warp/.mcp.json`), and no single
+    // product owns it, so its rows are reported as shared.
+    McpSource {
+        path: common("~/.agents/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &[],
+        label: "Shared .agents",
+    },
+    McpSource {
+        path: common("~/.config/opencode/opencode.json"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["opencode"],
+        label: "OpenCode",
+    },
+    McpSource {
+        path: common("~/.config/opencode/opencode.jsonc"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["opencode"],
+        label: "OpenCode",
+    },
+    // MiMoCode's config is OpenCode-shaped: servers sit under `mcp` as `local`
+    // (array `command`, `environment`) or `remote` (`url`, `headers`). Its global
+    // directory merges three file names, so each can carry servers. The directory
+    // is home-relative on every platform for the same reason its skills are —
+    // the resolver is xdg-basedir, which has no Windows branch.
+    McpSource {
+        path: common("~/.config/mimocode/config.json"),
+        format: McpFormat::Json,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
+    McpSource {
+        path: common("~/.config/mimocode/mimocode.json"),
+        format: McpFormat::Json,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
+    McpSource {
+        path: common("~/.config/mimocode/mimocode.jsonc"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["mimocode"],
+        label: "MiMoCode",
+    },
+    // Kilo's current CLI, VS Code and JetBrains clients all read these files.
+    McpSource {
+        path: macos("~/Library/Application Support/zot/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
+        path: linux("~/.local/state/zot/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
+        path: windows("AppData/Local/zot/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zot"],
+        label: "Zot",
+    },
+    McpSource {
+        path: common("~/.config/kilo/kilo.jsonc"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["kilo"],
+        label: "Kilo",
+    },
+    McpSource {
+        path: common("~/.config/kilo/kilo.json"),
+        format: McpFormat::Jsonc,
+        key: "mcp",
+        owners: &["kilo"],
+        label: "Kilo",
+    },
+    McpSource {
+        path: common("~/.kilocode/cli/global/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo (legacy CLI)",
+    },
+    // The VS Code extension keeps its own settings under the editor's global
+    // storage, which is where its server list actually lives.
+    McpSource {
+        path: macos("~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo Code (VS Code)",
+    },
+    McpSource {
+        path: linux("~/.config/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo Code (VS Code)",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kilo"],
+        label: "Kilo Code (VS Code)",
+    },
+    McpSource {
+        path: common("~/.gemini/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["gemini"],
+        label: "Gemini CLI",
+    },
+    McpSource {
+        path: common("~/.copilot/mcp-config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["copilot"],
+        label: "Copilot CLI",
+    },
+    McpSource {
+        path: common("~/.kimi-code/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kimi"],
+        label: "Kimi",
+    },
+    McpSource {
+        path: common("~/.kimi/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kimi"],
+        label: "Kimi (older layout)",
+    },
+    McpSource {
+        path: common("~/.continue/config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["continue"],
+        label: "Continue",
+    },
+    McpSource {
+        path: common("~/.config/crush/crush.json"),
+        format: McpFormat::Json,
+        key: "mcp",
+        owners: &["crush"],
+        label: "Crush",
+    },
+    // Vibe writes `[[mcp_servers]]`, one self-naming table per server; the
+    // TOML reader switches to array-of-tables for that shape.
+    McpSource {
+        path: common("~/.vibe/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["vibe"],
+        label: "Mistral Vibe",
+    },
+    McpSource {
+        path: common("~/.factory/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["factory"],
+        label: "Factory Droid",
+    },
+    McpSource {
+        path: common("~/.zcode/cli/config.json"),
+        format: McpFormat::Json,
+        key: "mcp.servers",
+        owners: &["zcode"],
+        label: "ZCode",
+    },
+    McpSource {
+        path: common("~/.qwen/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["qwen"],
+        label: "Qwen Code",
+    },
+    McpSource {
+        path: common("~/.augment/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["augment"],
+        label: "Augment",
+    },
+    // Devin for Terminal and Devin Desktop, the renamed Windsurf, both keep
+    // their user servers in this file, so both own it. The older
+    // ~/.codeium/windsurf file is still imported on every platform.
+    McpSource {
+        path: unix("~/.config/devin/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["devin", "windsurf"],
+        label: "Devin · Windsurf",
+    },
+    McpSource {
+        path: common("~/.codeium/windsurf/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["windsurf"],
+        label: "Windsurf (older layout)",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/devin/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["devin", "windsurf"],
+        label: "Devin · Windsurf",
+    },
+    McpSource {
+        path: unix("~/.config/zed/settings.json"),
+        format: McpFormat::Jsonc,
+        key: "context_servers",
+        owners: &["zed"],
+        label: "Zed",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Zed/settings.json"),
+        format: McpFormat::Jsonc,
+        key: "context_servers",
+        owners: &["zed"],
+        label: "Zed",
+    },
+    McpSource {
+        path: common("~/.omp/agent/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["omp"],
+        label: "Oh-My-Pi",
+    },
+    McpSource {
+        path: common("~/.pi/agent/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["pi"],
+        label: "Pi",
+    },
+    McpSource {
+        path: common("~/.config/amp/settings.json"),
+        format: McpFormat::Jsonc,
+        key: "amp.mcpServers",
+        owners: &["amp"],
+        label: "Amp",
+    },
+    McpSource {
+        path: unix("~/.config/coworker/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["openworker"],
+        label: "OpenWorker",
+    },
+    McpSource {
+        path: common("~/.openhands/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["openhands"],
+        label: "OpenHands (legacy CLI)",
+    },
+    // VS Code's own server list, read by Copilot Chat and by extensions that do
+    // not keep a list of their own.
+    McpSource {
+        path: macos("~/Library/Application Support/Code/User/mcp.json"),
+        format: McpFormat::Json,
+        key: "servers",
+        owners: &["vscode"],
+        label: "VS Code",
+    },
+    McpSource {
+        path: linux("~/.config/Code/User/mcp.json"),
+        format: McpFormat::Json,
+        key: "servers",
+        owners: &["vscode"],
+        label: "VS Code",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/mcp.json"),
+        format: McpFormat::Json,
+        key: "servers",
+        owners: &["vscode"],
+        label: "VS Code",
+    },
+    // Command Code keeps its servers in its own directory, with an inline form
+    // in settings.json that this file wins over.
+    McpSource {
+        path: common("~/.commandcode/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["commandcode"],
+        label: "Command Code",
+    },
+    // Junie CLI and the JetBrains plugin share one user file.
+    McpSource {
+        path: common("~/.junie/mcp/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["junie"],
+        label: "Junie",
+    },
+    // CodeBuddy reads the first of these that exists; the plain name is the
+    // deprecated spelling still found on older installs.
+    McpSource {
+        path: common("~/.codebuddy/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["codebuddy"],
+        label: "CodeBuddy",
+    },
+    McpSource {
+        path: common("~/.codebuddy/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["codebuddy"],
+        label: "CodeBuddy (deprecated layout)",
+    },
+    // Jan writes servers into its platform data folder, keys `mcpServers`.
+    McpSource {
+        path: macos("~/Library/Application Support/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    McpSource {
+        path: linux("~/.local/share/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    // Warp keeps MCP servers and skills in ~/.warp on every platform, unlike
+    // its settings, which are platform data directories.
+    McpSource {
+        path: common("~/.warp/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["warp"],
+        label: "Warp",
+    },
+    // Goose keeps built-in and platform extensions in the same `extensions`
+    // map as MCP servers; the reader skips the types that are not MCP. Its
+    // stdio entries spell the command `cmd`, the environment `envs` and a
+    // remote endpoint `uri`. Windows nests the file one level deeper.
+    McpSource {
+        path: unix("~/.config/goose/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "extensions",
+        owners: &["goose"],
+        label: "Goose",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Block/goose/config/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "extensions",
+        owners: &["goose"],
+        label: "Goose",
+    },
+    McpSource {
+        path: unix("~/.hermes/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "mcp_servers",
+        owners: &["hermes"],
+        label: "Hermes Agent",
+    },
+    // Continue writes a sequence, not a mapping; the legacy config.json stays
+    // declared for installs that still carry one.
+    McpSource {
+        path: common("~/.continue/config.yaml"),
+        format: McpFormat::YamlList,
+        key: "mcpServers",
+        owners: &["continue"],
+        label: "Continue",
+    },
+    // Grok Build keeps its server list in the same file as its hooks and
+    // compatibility settings, one `[mcp_servers.<name>]` table per server.
+    McpSource {
+        path: common("~/.grok/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["grok"],
+        label: "Grok Build",
+    },
+    // MiniMax Code keeps its servers beside its skills in the data directory.
+    McpSource {
+        path: common("~/.minimax/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["minimax"],
+        label: "MiniMax Code",
+    },
+    // Tabnine's CLI settings hold the server map beside its other settings.
+    McpSource {
+        path: common("~/.tabnine/agent/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["tabnine"],
+        label: "Tabnine CLI",
+    },
+    McpSource {
+        path: common("~/.rovodev/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["rovodev"],
+        label: "Rovo Dev",
+    },
+    // AiderDesk's file is the server map itself, with no `mcpServers` wrapper.
+    // The empty key starts the reader at the root, and it leaves the file
+    // read-only, because no writer can upsert under no key.
+    McpSource {
+        path: common("~/.aider-desk/mcp-servers.json"),
+        format: McpFormat::Json,
+        key: "",
+        owners: &["aider-desk"],
+        label: "AiderDesk",
+    },
+    McpSource {
+        path: common("~/.openinterpreter/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["openinterpreter"],
+        label: "Open Interpreter",
+    },
+    // gptme nests its `[[mcp.servers]]` tables under `[mcp]`, so the key is a
+    // path and its rows are read-only.
+    McpSource {
+        path: unix("~/.config/gptme/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp.servers",
+        owners: &["gptme"],
+        label: "gptme",
+    },
+    // OpenClaw writes JSON5, so comments and trailing commas are stripped
+    // before parsing, and its servers sit under the nested `mcp.servers` key.
+    McpSource {
+        path: common("~/.openclaw/openclaw.json"),
+        format: McpFormat::Jsonc,
+        key: "mcp.servers",
+        owners: &["openclaw"],
+        label: "OpenClaw",
+    },
+];
+
+/// Servers stored in an application database rather than a config file.
+pub const MCP_DB_SOURCES: &[McpDbSource] = &[
+    McpDbSource {
+        path: macos("~/Library/Application Support/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    McpDbSource {
+        path: linux("~/.config/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    McpDbSource {
+        path: windows("AppData/Roaming/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+];
