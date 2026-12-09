@@ -1,0 +1,784 @@
+//! Read-only check of an installed skill against the upstream folder tree its
+//! install record names.
+//!
+//! A v3 lock stores `skillFolderHash`, the git tree id of the skill folder in
+//! the source repository. This module fetches that tree from GitHub and compares
+//! each file's git blob id with the copy in the shared hub. Nothing is written:
+//! no file, no backup, no journal.
+//!
+//! The network is used only when a person asks for it (`atb skills --verify`).
+//! A scan never calls out, and a failure to reach GitHub is reported as "not
+//! checked" rather than as a change.
+
+use super::hash::{EXCLUDED_DIRS, EXCLUDED_FILES};
+use super::{copy_at, installed_hub_dir, manifest};
+use crate::model::InstallSource;
+use crate::paths;
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const API: &str = "https://api.github.com";
+/// How many changed files get a second request to tell an edit from a line
+/// ending. Enough for a normal skill; a cap keeps the request count bounded.
+const BLOB_FETCH_LIMIT: usize = 5;
+
+#[derive(Debug, Serialize)]
+pub struct InstallVerification {
+    pub name: String,
+    /// The hub directory that was compared, as the user writes home.
+    pub dir: String,
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The upstream tree the install record names.
+    pub tree: String,
+    pub state: VerifyState,
+    /// Why the check could not run; absent when it did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Files present on both sides.
+    pub compared: usize,
+    /// Files that differ in a way that counts, plus the files that are missing
+    /// here or extra. A file that differs only in its line endings is named in
+    /// `changed` but not counted, as the installer's own hash ignores CRLF.
+    pub differing: usize,
+    pub changed: Vec<FileDifference>,
+    pub missing: Vec<String>,
+    pub extra: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyState {
+    Match,
+    Changed,
+    Unknown,
+}
+
+impl VerifyState {
+    /// 0 when the files match, 1 when they differ, 3 when nothing could be
+    /// checked. The same codes the rest of the CLI uses.
+    pub fn exit_code(self) -> i32 {
+        match self {
+            VerifyState::Match => 0,
+            VerifyState::Changed => 1,
+            VerifyState::Unknown => 3,
+        }
+    }
+}
+
+/// One file that differs, and every way it differs. A file can be wrong in
+/// more than one way at once: an edited script whose bit also changed names
+/// both, so one run is enough to know what to fix.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct FileDifference {
+    pub path: String,
+    /// Never empty. `content` or `line_endings` first where present, then the
+    /// bit, then `kind`.
+    pub kinds: Vec<DifferenceKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DifferenceKind {
+    /// The bytes differ, and not only in their line endings.
+    Content,
+    /// The bytes are equal once CRLF becomes LF.
+    LineEndings,
+    /// The executable bit differs: a script that can no longer run, or one that
+    /// suddenly can.
+    Mode,
+    /// One side has a file where the other has a link, or the reverse.
+    Kind,
+}
+
+/// Check one installed skill against the tree its record names. `path` is any
+/// copy's directory, as `atb skills` shows it.
+pub fn verify(path: &str) -> Result<InstallVerification, String> {
+    let (skill, _copy) = copy_at(path)?;
+    let Some(source) = manifest::install_lock().remove(&skill.name) else {
+        return Err(format!(
+            "`{}` has no install record, so nothing names an upstream tree",
+            skill.name
+        ));
+    };
+    let Some(tree) = source.skill_folder_hash.clone() else {
+        return Err(format!(
+            "the install record for `{}` holds no skillFolderHash; run `npx skills add` again to record one",
+            skill.name
+        ));
+    };
+    let Some(dir) = installed_hub_dir(&skill.copies) else {
+        return Err(format!(
+            "`{}` has no copy in the shared hub to compare",
+            skill.name
+        ));
+    };
+
+    let mut result = InstallVerification {
+        name: skill.name,
+        dir: paths::display(&dir),
+        source: source.source.clone(),
+        commit: source.commit.clone(),
+        tree,
+        state: VerifyState::Unknown,
+        reason: None,
+        compared: 0,
+        differing: 0,
+        changed: Vec::new(),
+        missing: Vec::new(),
+        extra: Vec::new(),
+    };
+
+    let upstream = match upstream_tree(&source.source, &result.tree) {
+        Ok(tree) => tree,
+        Err(reason) => {
+            result.reason = Some(reason);
+            return Ok(result);
+        }
+    };
+    let local = match local_files(&dir) {
+        Ok(files) => files,
+        Err(error) => {
+            result.reason = Some(format!("cannot read {}: {error}", result.dir));
+            return Ok(result);
+        }
+    };
+
+    let (mut changed, missing, extra) = compare(&upstream, &local);
+    result.compared = upstream
+        .keys()
+        .filter(|path| local.contains_key(*path))
+        .count();
+
+    // A file whose bytes differ may differ only in its line endings: the v2
+    // folder hash ignores that, and so should this. Fetch the upstream bytes
+    // for a few files to tell one from the other. A bit that also differs keeps
+    // its own entry: only the content word changes here.
+    let mut fetches = 0;
+    for difference in &mut changed {
+        if fetches == BLOB_FETCH_LIMIT {
+            break;
+        }
+        let Some(index) = difference
+            .kinds
+            .iter()
+            .position(|kind| *kind == DifferenceKind::Content)
+        else {
+            continue;
+        };
+        let Some(upstream_file) = upstream.get(&difference.path) else {
+            continue;
+        };
+        fetches += 1;
+        let Ok(bytes) = upstream_blob(&source.source, &upstream_file.sha) else {
+            continue;
+        };
+        if let Some(local_file) = local.get(&difference.path) {
+            if normalize(&bytes) == normalize(&local_file.bytes) {
+                difference.kinds[index] = DifferenceKind::LineEndings;
+            }
+        }
+    }
+
+    // A file that differs only in its line endings is not a changed file: the
+    // installer's own hash ignores CRLF, so a Windows checkout is not drift.
+    // It is still named, so the reader sees why the bytes were not equal.
+    let substantive = changed.iter().any(|difference| {
+        difference
+            .kinds
+            .iter()
+            .any(|kind| *kind != DifferenceKind::LineEndings)
+    });
+    result.state = if substantive || !missing.is_empty() || !extra.is_empty() {
+        VerifyState::Changed
+    } else {
+        VerifyState::Match
+    };
+    result.differing = differing_files(&changed, missing.len(), extra.len());
+    result.changed = changed;
+    result.missing = missing;
+    result.extra = extra;
+    Ok(result)
+}
+
+/// Every install record, checked one by one. A record whose skill has no copy
+/// on disk is reported as not checked rather than dropped: the record still
+/// says an install happened, and its absence is worth seeing.
+pub fn verify_all() -> Vec<InstallVerification> {
+    let scan = super::read_all();
+    let lock = manifest::install_lock();
+    let mut out = Vec::new();
+    for (name, source) in &lock {
+        let dir = scan
+            .skills
+            .iter()
+            .find(|skill| &skill.name == name)
+            .and_then(|skill| skill.copies.iter().find(|copy| !copy.broken))
+            .map(|copy| copy.dir.clone());
+        match dir {
+            Some(dir) => match verify(&dir) {
+                Ok(check) => out.push(check),
+                Err(reason) => out.push(unchecked(name, source, reason)),
+            },
+            None => out.push(unchecked(
+                name,
+                source,
+                format!("no copy of `{name}` is installed"),
+            )),
+        }
+    }
+    out
+}
+
+/// What the summary line counts: every file that differs in a way that counts,
+/// a missing file and an extra one. A CRLF-only file is named, not counted.
+fn differing_files(changed: &[FileDifference], missing: usize, extra: usize) -> usize {
+    changed
+        .iter()
+        .filter(|difference| {
+            difference
+                .kinds
+                .iter()
+                .any(|kind| *kind != DifferenceKind::LineEndings)
+        })
+        .count()
+        + missing
+        + extra
+}
+
+/// A record that could not be checked, with the reason it could not.
+fn unchecked(name: &str, source: &InstallSource, reason: String) -> InstallVerification {
+    InstallVerification {
+        name: name.to_string(),
+        dir: String::new(),
+        source: source.source.clone(),
+        commit: source.commit.clone(),
+        tree: source.skill_folder_hash.clone().unwrap_or_default(),
+        state: VerifyState::Unknown,
+        reason: Some(reason),
+        compared: 0,
+        differing: 0,
+        changed: Vec::new(),
+        missing: Vec::new(),
+        extra: Vec::new(),
+    }
+}
+
+struct UpstreamFile {
+    sha: String,
+    mode: String,
+}
+
+#[derive(Deserialize)]
+struct TreeAnswer {
+    tree: Vec<TreeEntry>,
+    #[serde(default)]
+    truncated: bool,
+}
+
+#[derive(Deserialize)]
+struct TreeEntry {
+    path: String,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    sha: String,
+    #[serde(default)]
+    mode: String,
+}
+
+/// The folder's files, keyed by their `/`-separated path inside it.
+fn upstream_tree(source: &str, tree: &str) -> Result<BTreeMap<String, UpstreamFile>, String> {
+    let url = format!("{API}/repos/{source}/git/trees/{tree}?recursive=1");
+    let body = get(&url)?;
+    let answer: TreeAnswer = serde_json::from_slice(&body)
+        .map_err(|error| format!("GitHub answered with JSON this build does not read: {error}"))?;
+    if answer.truncated {
+        return Err("the upstream tree is too large for one GitHub answer".to_string());
+    }
+    let mut out = BTreeMap::new();
+    for entry in answer.tree {
+        // A submodule is not a file this copy carries, so it is not compared.
+        if entry.kind == "blob" {
+            out.insert(
+                entry.path,
+                UpstreamFile {
+                    sha: entry.sha,
+                    mode: entry.mode,
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+fn upstream_blob(source: &str, sha: &str) -> Result<Vec<u8>, String> {
+    let body = get(&format!("{API}/repos/{source}/git/blobs/{sha}"))?;
+    let value: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|error| format!("GitHub answered with JSON this build does not read: {error}"))?;
+    let encoding = value.get("encoding").and_then(|v| v.as_str()).unwrap_or("");
+    let content = value.get("content").and_then(|v| v.as_str()).unwrap_or("");
+    if encoding != "base64" {
+        return Err(format!("GitHub sent the blob as {encoding}"));
+    }
+    decode_base64(content).ok_or_else(|| "GitHub sent a blob this build cannot decode".to_string())
+}
+
+/// One HTTPS GET through the system's `curl`, so the core needs no TLS stack.
+/// The token goes in on stdin: a command line is readable by other processes.
+fn get(url: &str) -> Result<Vec<u8>, String> {
+    let mut command = Command::new("curl");
+    command
+        .args([
+            "-sS",
+            "--fail",
+            "--max-time",
+            "20",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: agent-toolbox",
+            "--config",
+            "-",
+            url,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("cannot run curl: {error}"))?;
+    {
+        let stdin = child.stdin.as_mut().expect("stdin is piped");
+        if let Some(token) = github_token() {
+            let token = token.replace('\\', "\\\\").replace('"', "\\\"");
+            writeln!(stdin, "header = \"Authorization: Bearer {token}\"").ok();
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("curl did not answer: {error}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            "the GitHub request failed".to_string()
+        } else {
+            format!("the GitHub request failed: {detail}")
+        });
+    }
+    Ok(output.stdout)
+}
+
+/// `GITHUB_TOKEN` or `GH_TOKEN`, as the installer reads them.
+fn github_token() -> Option<String> {
+    ["GITHUB_TOKEN", "GH_TOKEN"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok())
+        .filter(|token| !token.is_empty())
+}
+
+struct LocalFile {
+    bytes: Vec<u8>,
+    symlink: bool,
+    /// The executable bit, or `None` where the platform has no such bit
+    /// (Windows), so a missing bit is not invented there.
+    executable: Option<bool>,
+}
+
+fn local_files(root: &Path) -> io::Result<BTreeMap<String, LocalFile>> {
+    let mut out = BTreeMap::new();
+    let mut ancestors = HashSet::new();
+    walk(root, "", &mut ancestors, &mut out)?;
+    Ok(out)
+}
+
+fn walk(
+    dir: &Path,
+    prefix: &str,
+    ancestors: &mut HashSet<PathBuf>,
+    out: &mut BTreeMap<String, LocalFile>,
+) -> io::Result<()> {
+    let real = fs::canonicalize(dir)?;
+    if !ancestors.insert(real.clone()) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if EXCLUDED_FILES.contains(&name.as_str()) {
+            continue;
+        }
+        let path = format!("{prefix}{name}");
+        let full = entry.path();
+        let meta = fs::symlink_metadata(&full)?;
+        if meta.file_type().is_symlink() {
+            // A link is a blob of its target text in git.
+            out.insert(
+                path,
+                LocalFile {
+                    bytes: fs::read_link(&full)?.to_string_lossy().as_bytes().to_vec(),
+                    symlink: true,
+                    executable: None,
+                },
+            );
+        } else if meta.is_dir() {
+            if EXCLUDED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            walk(&full, &format!("{path}/"), ancestors, out)?;
+        } else if meta.is_file() {
+            out.insert(
+                path,
+                LocalFile {
+                    bytes: fs::read(&full)?,
+                    symlink: false,
+                    executable: is_executable(&meta),
+                },
+            );
+        }
+    }
+    ancestors.remove(&real);
+    Ok(())
+}
+
+/// Compare the two sides. Every difference names the file and each way it
+/// differs; an edit reads as `content`, a CRLF change as `line_endings`, and
+/// both go with the bit when it also changed.
+fn compare(
+    upstream: &BTreeMap<String, UpstreamFile>,
+    local: &BTreeMap<String, LocalFile>,
+) -> (Vec<FileDifference>, Vec<String>, Vec<String>) {
+    let mut changed = Vec::new();
+    let mut missing = Vec::new();
+    for (path, file) in upstream {
+        let Some(local_file) = local.get(path) else {
+            missing.push(path.clone());
+            continue;
+        };
+        let upstream_link = file.mode == "120000";
+        let mut kinds = Vec::new();
+        // A link has no executable bit of its own, so the two checks never
+        // both fire for the same file.
+        if upstream_link != local_file.symlink {
+            kinds.push(DifferenceKind::Kind);
+        } else if blob_sha(&local_file.bytes) != file.sha {
+            kinds.push(DifferenceKind::Content);
+        }
+        if let (Some(upstream), Some(local)) =
+            (upstream_executable(&file.mode), local_file.executable)
+        {
+            if upstream != local {
+                kinds.push(DifferenceKind::Mode);
+            }
+        }
+        if !kinds.is_empty() {
+            changed.push(FileDifference {
+                path: path.clone(),
+                kinds,
+            });
+        }
+    }
+    let extra = local
+        .keys()
+        .filter(|path| !upstream.contains_key(*path))
+        .cloned()
+        .collect();
+    (changed, missing, extra)
+}
+
+/// What git says about the executable bit. A mode this build does not know
+/// (`040000`, a tree) answers `None` and is not compared.
+fn upstream_executable(mode: &str) -> Option<bool> {
+    match mode {
+        "100755" => Some(true),
+        "100644" | "100664" => Some(false),
+        _ => None,
+    }
+}
+
+/// The local executable bit, or `None` where the platform has none.
+#[cfg(unix)]
+fn is_executable(meta: &fs::Metadata) -> Option<bool> {
+    use std::os::unix::fs::PermissionsExt;
+    Some(meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_meta: &fs::Metadata) -> Option<bool> {
+    None
+}
+
+/// A git blob id: SHA-1 over `blob <len>NUL<bytes>`.
+fn blob_sha(bytes: &[u8]) -> String {
+    let mut hash = Sha1::new();
+    hash.update(format!("blob {}\0", bytes.len()).as_bytes());
+    hash.update(bytes);
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// CRLF becomes LF, so a Windows checkout compares equal to its source.
+fn normalize(bytes: &[u8]) -> Vec<u8> {
+    if !bytes.windows(2).any(|pair| pair == b"\r\n") {
+        return bytes.to_vec();
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\r' && bytes.get(index + 1) == Some(&b'\n') {
+            out.push(b'\n');
+            index += 2;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    out
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut buffer = 0u32;
+    let mut bits = 0;
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        } as u32;
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upstream(mode: &str, sha: &str) -> UpstreamFile {
+        UpstreamFile {
+            sha: sha.into(),
+            mode: mode.into(),
+        }
+    }
+
+    fn local(bytes: &[u8], symlink: bool) -> LocalFile {
+        LocalFile {
+            bytes: bytes.to_vec(),
+            symlink,
+            executable: Some(false),
+        }
+    }
+
+    fn local_executable(bytes: &[u8]) -> LocalFile {
+        LocalFile {
+            bytes: bytes.to_vec(),
+            symlink: false,
+            executable: Some(true),
+        }
+    }
+
+    #[test]
+    fn a_blob_id_matches_git() {
+        // `git hash-object` for a file holding one byte, "x".
+        assert_eq!(blob_sha(b"x"), "c1b0730e0133447badcfd47fd144e254807b06e1");
+    }
+
+    /// A file edited and chmodded is named twice in one run: the reader does
+    /// not fix the content, then run again to learn the bit is wrong too.
+    #[test]
+    fn an_edit_and_a_bit_change_are_both_named() {
+        let upstream = BTreeMap::from([(
+            "run.sh".to_string(),
+            upstream("100755", &blob_sha(b"#!/bin/sh\n")),
+        )]);
+        let local = BTreeMap::from([("run.sh".to_string(), local(b"#!/bin/sh\n# edit\n", false))]);
+
+        let (changed, _, _) = compare(&upstream, &local);
+        assert_eq!(
+            changed,
+            [FileDifference {
+                path: "run.sh".into(),
+                kinds: vec![DifferenceKind::Content, DifferenceKind::Mode],
+            }]
+        );
+    }
+
+    #[test]
+    fn the_two_sides_are_compared_by_content_and_kind() {
+        let sha = blob_sha(b"same");
+        let upstream = BTreeMap::from([
+            ("SKILL.md".to_string(), upstream("100644", &sha)),
+            ("gone.md".to_string(), upstream("100644", &sha)),
+            (
+                "script".to_string(),
+                upstream("100755", "0".repeat(40).as_str()),
+            ),
+        ]);
+        let local = BTreeMap::from([
+            ("SKILL.md".to_string(), local(b"changed", false)),
+            ("edited.md".to_string(), local(b"x", false)),
+            ("script".to_string(), local(b"x", false)),
+        ]);
+
+        let (changed, missing, extra) = compare(&upstream, &local);
+        assert_eq!(missing, ["gone.md"]);
+        assert_eq!(extra, ["edited.md"]);
+        assert_eq!(
+            changed,
+            [
+                FileDifference {
+                    path: "SKILL.md".into(),
+                    kinds: vec![DifferenceKind::Content]
+                },
+                FileDifference {
+                    path: "script".into(),
+                    kinds: vec![DifferenceKind::Content, DifferenceKind::Mode]
+                }
+            ]
+        );
+    }
+
+    /// A script that lost its executable bit, and one that gained it, are both
+    /// differences. Content is compared first, so an edit is not hidden behind
+    /// a mode change.
+    #[test]
+    fn a_lost_or_added_executable_bit_is_a_difference() {
+        let sha = blob_sha(b"#!/bin/sh\n");
+        let upstream = BTreeMap::from([
+            ("run.sh".to_string(), upstream("100755", &sha)),
+            ("plain.txt".to_string(), upstream("100644", &sha)),
+            ("edited.sh".to_string(), upstream("100755", &sha)),
+        ]);
+        let local = BTreeMap::from([
+            ("run.sh".to_string(), local(b"#!/bin/sh\n", false)),
+            ("plain.txt".to_string(), local_executable(b"#!/bin/sh\n")),
+            (
+                "edited.sh".to_string(),
+                local(b"#!/bin/sh # edited\n", false),
+            ),
+        ]);
+
+        let (changed, _, _) = compare(&upstream, &local);
+        assert_eq!(
+            changed,
+            [
+                FileDifference {
+                    path: "edited.sh".into(),
+                    kinds: vec![DifferenceKind::Content, DifferenceKind::Mode]
+                },
+                FileDifference {
+                    path: "plain.txt".into(),
+                    kinds: vec![DifferenceKind::Mode]
+                },
+                FileDifference {
+                    path: "run.sh".into(),
+                    kinds: vec![DifferenceKind::Mode]
+                }
+            ]
+        );
+    }
+
+    /// A platform without an executable bit (Windows) is not told that every
+    /// script lost one.
+    #[test]
+    fn a_platform_without_the_bit_does_not_report_it() {
+        let sha = blob_sha(b"x");
+        let upstream = BTreeMap::from([("run.sh".to_string(), upstream("100755", &sha))]);
+        let local = BTreeMap::from([(
+            "run.sh".to_string(),
+            LocalFile {
+                bytes: b"x".to_vec(),
+                symlink: false,
+                executable: None,
+            },
+        )]);
+        let (changed, _, _) = compare(&upstream, &local);
+        assert!(changed.is_empty());
+    }
+
+    #[test]
+    fn a_link_where_git_has_a_file_is_a_kind_difference() {
+        let upstream =
+            BTreeMap::from([("SKILL.md".to_string(), upstream("100644", &blob_sha(b"x")))]);
+        let local = BTreeMap::from([("SKILL.md".to_string(), local(b"x", true))]);
+        let (changed, _, _) = compare(&upstream, &local);
+        assert_eq!(changed[0].kinds, [DifferenceKind::Kind]);
+    }
+
+    /// A file that differs only in CRLF is named but not counted, and a missing
+    /// or extra file is counted, so "N of M" names every file a reader must fix.
+    #[test]
+    fn the_summary_counts_every_file_that_counts() {
+        let changed = vec![
+            FileDifference {
+                path: "SKILL.md".into(),
+                kinds: vec![DifferenceKind::Content, DifferenceKind::Mode],
+            },
+            FileDifference {
+                path: "run.sh".into(),
+                kinds: vec![DifferenceKind::LineEndings],
+            },
+        ];
+        assert_eq!(differing_files(&changed, 1, 2), 4);
+        assert_eq!(
+            differing_files(
+                &[FileDifference {
+                    path: "run.sh".into(),
+                    kinds: vec![DifferenceKind::LineEndings],
+                }],
+                0,
+                0
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn line_endings_alone_are_not_an_edit() {
+        assert_eq!(normalize(b"a\r\nb\r\n"), normalize(b"a\nb\n"));
+        assert_ne!(normalize(b"a\r\nb"), normalize(b"a\r\nc"));
+    }
+
+    #[test]
+    fn a_blob_is_decoded_from_githubs_base64() {
+        assert_eq!(decode_base64("aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(decode_base64("aGVs\nbG8="), Some(b"hello".to_vec()));
+    }
+
+    #[test]
+    fn a_truncated_tree_is_not_a_verdict() {
+        let answer: TreeAnswer = serde_json::from_str(
+            r#"{"sha":"x","truncated":true,"tree":[{"path":"a","type":"blob","sha":"b","mode":"100644"}]}"#,
+        )
+        .unwrap();
+        assert!(answer.truncated);
+        assert_eq!(answer.tree.len(), 1);
+    }
+
+    #[test]
+    fn the_exit_code_says_what_was_found() {
+        assert_eq!(VerifyState::Match.exit_code(), 0);
+        assert_eq!(VerifyState::Changed.exit_code(), 1);
+        assert_eq!(VerifyState::Unknown.exit_code(), 3);
+    }
+}
