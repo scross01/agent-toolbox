@@ -197,7 +197,6 @@ fn detect_in(
         discontinued: registry::discontinued(agent.id),
         state,
         binary: primary_binary,
-        version: None,
         roots,
         surfaces,
         mcp_servers: 0,
@@ -236,14 +235,6 @@ pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
     };
     agents.sort_by(|a, b| rank(a.state).cmp(&rank(b.state)).then(a.name.cmp(&b.name)));
     agents
-}
-
-pub fn kind_label(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Cli => "cli",
-        AgentKind::Desktop => "desktop",
-        AgentKind::IdeExtension => "ide",
-    }
 }
 
 #[cfg(test)]
@@ -450,7 +441,6 @@ mod tests {
             discontinued,
             state: InstallState::NotFound,
             binary: None,
-            version: None,
             roots: vec![root(root_exists)],
             surfaces: Vec::new(),
             mcp_servers: 0,

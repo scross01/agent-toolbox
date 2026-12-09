@@ -46,7 +46,6 @@ export interface Agent {
   discontinued?: boolean;
   state: InstallState;
   binary?: string;
-  version?: string;
   roots: RootInfo[];
   surfaces: SurfaceState[];
   mcp_servers: number;

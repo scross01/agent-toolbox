@@ -677,28 +677,7 @@ fn skill_dirs(root: &Path, catalog: bool) -> std::io::Result<Vec<PathBuf>> {
 /// is reported as unknown rather than as "everything is on".
 fn read_disabled(raw: &str, key: &str) -> Result<BTreeSet<String>, String> {
     let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
-    let mut current = &value;
-    for part in key.split('.') {
-        match current.get(part) {
-            Some(next) => current = next,
-            None => return Ok(BTreeSet::new()),
-        }
-    }
-    let wrong = || format!("`{key}` is present but not a list of skill names");
-    match current {
-        serde_json::Value::Null => Ok(BTreeSet::new()),
-        serde_json::Value::Array(items) => {
-            let mut names = BTreeSet::new();
-            for item in items {
-                let Some(name) = item.as_str() else {
-                    return Err(wrong());
-                };
-                names.insert(name.to_string());
-            }
-            Ok(names)
-        }
-        _ => Err(wrong()),
-    }
+    names_from_value(jsonc::dotted_get(&value, key)?, key)
 }
 
 /// The names a JSON settings file lists as switched off. A missing key is no
@@ -706,30 +685,31 @@ fn read_disabled(raw: &str, key: &str) -> Result<BTreeSet<String>, String> {
 /// reported as unknown rather than as "everything is on".
 fn read_json_names(raw: &str, key: &str) -> Result<BTreeSet<String>, String> {
     let value = jsonc::parse_jsonc(raw)?;
-    let mut current = &value;
-    for part in key.split('.') {
-        let Some(map) = current.as_object() else {
-            return Err(format!("`{key}` is not under a mapping"));
-        };
-        match map.get(part) {
-            Some(next) => current = next,
-            None => return Ok(BTreeSet::new()),
-        }
-    }
-    let wrong = || format!("`{key}` is present but not a list of skill names");
-    match current {
+    names_from_value(jsonc::dotted_get(&value, key)?, key)
+}
+
+/// The names in the value a dotted key reached: null is "no opinion", a list is
+/// the names, anything else is unknown.
+fn names_from_value(
+    value: Option<&serde_json::Value>,
+    key: &str,
+) -> Result<BTreeSet<String>, String> {
+    let Some(value) = value else {
+        return Ok(BTreeSet::new());
+    };
+    match value {
         serde_json::Value::Null => Ok(BTreeSet::new()),
         serde_json::Value::Array(items) => {
             let mut names = BTreeSet::new();
             for item in items {
                 let Some(name) = item.as_str() else {
-                    return Err(wrong());
+                    return Err(format!("`{key}` is present but not a list of skill names"));
                 };
                 names.insert(name.to_string());
             }
             Ok(names)
         }
-        _ => Err(wrong()),
+        _ => Err(format!("`{key}` is present but not a list of skill names")),
     }
 }
 
@@ -1088,10 +1068,6 @@ fn shell_quote(s: &str) -> String {
     }
 }
 
-pub fn manifest_path(real: &Path) -> std::path::PathBuf {
-    real.join("SKILL.md")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1184,6 +1160,22 @@ mod tests {
 
         // A present key of another shape is unknown, not "all on".
         assert!(read_disabled("skills:\n  disabled: true\n", "skills.disabled").is_err());
+        // A parent that is not a mapping is unknown too, exactly as in JSON.
+        assert!(read_disabled("skills: true\n", "skills.disabled").is_err());
+    }
+
+    /// The two readers share one walker, so identical content gives an
+    /// identical answer whichever format holds it.
+    #[test]
+    fn yaml_and_json_agree_on_a_dotted_key() {
+        let yaml = read_disabled(
+            "skills:\n  disabled:\n    - a\n    - b\n",
+            "skills.disabled",
+        );
+        let json = read_json_names(r#"{"skills": {"disabled": ["a", "b"]}}"#, "skills.disabled");
+        assert_eq!(yaml.unwrap(), json.unwrap());
+        assert!(read_disabled("skills: true\n", "skills.disabled").is_err());
+        assert!(read_json_names(r#"{"skills": true}"#, "skills.disabled").is_err());
     }
 
     fn toggles_for(agent: &'static str, names: &[&str]) -> BTreeMap<&'static str, ToggleSet> {

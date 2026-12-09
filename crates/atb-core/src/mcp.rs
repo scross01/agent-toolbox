@@ -586,11 +586,9 @@ fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
     if let Some(found) = value.get(key) {
         return Some(found);
     }
-    let mut current = value;
-    for part in key.split('.') {
-        current = current.get(part)?;
-    }
-    Some(current)
+    // A miss and a hop through a non-object both read as absent here;
+    // `key_parent_present` reports the wrong shape separately.
+    jsonc::dotted_get(value, key).ok().flatten()
 }
 
 /// One declared file's read: the rows it yields and the parts whose shape this

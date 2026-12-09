@@ -67,12 +67,6 @@ pub fn redact() -> String {
     REDACTED.to_string()
 }
 
-/// True when a serialised blob leaked a known secret value.
-pub fn leaks(serialised: &str, raw_value: &str) -> bool {
-    let needle = raw_value.trim();
-    needle.len() >= 8 && serialised.contains(needle)
-}
-
 /// Redact credential-looking values in arbitrary text — a diff, a snippet, an
 /// error message. Diffs are the dangerous case: the context lines of a config
 /// edit contain the token the finding is about.
@@ -178,7 +172,7 @@ mod tests {
     fn redaction_does_not_contain_the_value() {
         let raw = "ctx7sk-eb86fb7c-16bf-42a6-88e0-2a4048793182";
         let out = format!("{{\"Authorization\":\"{}\"}}", redact());
-        assert!(!leaks(&out, raw));
+        assert!(!out.contains(raw));
         assert!(out.contains(REDACTED));
     }
 }

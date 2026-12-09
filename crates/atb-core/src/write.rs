@@ -89,7 +89,7 @@ impl Plan {
     /// Hunks only: three lines of context around each change. A whole-file
     /// context is unusable in a sheet and prints configuration unrelated to the
     /// edit.
-    pub fn diff(&self) -> Vec<DiffLine> {
+    pub(crate) fn diff(&self) -> Vec<DiffLine> {
         trim_context(diff_lines(&self.before, &self.after), 3)
     }
 

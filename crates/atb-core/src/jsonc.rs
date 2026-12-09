@@ -4,13 +4,6 @@
 //! loss, so reads strip comments for parsing while edits are textual splices into
 //! the original source. Every edit is re-parsed before it is offered.
 
-use crate::model::Provenance;
-
-#[derive(Debug, Clone)]
-pub struct JsoncDoc {
-    pub text: String,
-}
-
 #[derive(Debug)]
 pub enum EditError {
     NotFound(String),
@@ -236,6 +229,7 @@ pub fn upsert_member(
                 out.push_str(&src[..ms]);
                 out.push_str(&member);
                 out.push_str(&src[me..]);
+                reparse(&strip_comments(&strip_trailing_commas(&out)))?;
                 return Ok(out);
             }
             let indent = indent_for(src, start + 1);
@@ -388,6 +382,27 @@ pub fn parse_jsonc(src: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&strip_comments(&strip_trailing_commas(src))).map_err(|e| e.to_string())
 }
 
+/// Follow a dotted key into a parsed document. A missing key is `Ok(None)` —
+/// the file has no opinion — while a hop through something that is not an
+/// object is an error, so a malformed setting reads as unknown and never as
+/// "nothing disabled". One walker for JSON, JSONC and YAML alike.
+pub(crate) fn dotted_get<'a>(
+    value: &'a serde_json::Value,
+    key: &str,
+) -> Result<Option<&'a serde_json::Value>, String> {
+    let mut current = value;
+    for part in key.split('.') {
+        let Some(map) = current.as_object() else {
+            return Err(format!("`{key}` is not under a mapping"));
+        };
+        match map.get(part) {
+            Some(next) => current = next,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(current))
+}
+
 /// Approximate the line a byte offset falls on, for provenance.
 pub fn line_of(src: &str, offset: usize) -> Option<u32> {
     if offset > src.len() {
@@ -396,14 +411,29 @@ pub fn line_of(src: &str, offset: usize) -> Option<u32> {
     Some(src[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1)
 }
 
-pub fn provenance(src: &str, file: &str, key: &str) -> Provenance {
-    let offset = src.find(&format!("\"{key}\"")).unwrap_or(0);
-    Provenance::new(file, line_of(src, offset))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dotted_key_walks_objects() {
+        let value = serde_json::json!({ "a": { "b": 1 } });
+        assert_eq!(
+            dotted_get(&value, "a.b").unwrap(),
+            Some(&serde_json::json!(1))
+        );
+        assert_eq!(dotted_get(&value, "a.x").unwrap(), None);
+        assert_eq!(dotted_get(&value, "x.b").unwrap(), None);
+    }
+
+    /// A hop through something that is not an object is unknown, not "nothing
+    /// there": the same answer for every format that walks a dotted key.
+    #[test]
+    fn a_dotted_key_through_a_scalar_is_an_error() {
+        let value = serde_json::json!({ "a": 5 });
+        let error = dotted_get(&value, "a.b").unwrap_err();
+        assert_eq!(error, "`a.b` is not under a mapping");
+    }
 
     const DOC: &str = r#"{
   // hand-maintained, keep this comment

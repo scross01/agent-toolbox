@@ -13,20 +13,6 @@ pub enum Severity {
 }
 
 impl Severity {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Severity::Blocker => "blocker",
-            Severity::Attention => "attention",
-            Severity::Note => "note",
-        }
-    }
-    pub fn glyph(self) -> &'static str {
-        match self {
-            Severity::Blocker => "✕",
-            Severity::Attention => "⚠",
-            Severity::Note => "○",
-        }
-    }
     /// Explicit weight, independent of declaration order. `Ord` sorts blocker
     /// first for display, which is the opposite of "worst", so exit-code
     /// selection must not rely on it.
@@ -179,8 +165,6 @@ pub struct Agent {
     pub state: InstallState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
     /// Union of every surface's roots, retained for callers that only need paths.
     pub roots: Vec<RootInfo>,
     /// Per-surface detection: cli, desktop, ide. Empty never happens once detect runs.

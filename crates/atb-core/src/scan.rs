@@ -10,7 +10,6 @@ use crate::model::{
     Agent, Counters, Finding, FindingKind, InstallState, Provenance, Severity, Snapshot, Surface,
     UsageState,
 };
-use crate::paths;
 use crate::skills::SkillsReadout;
 use crate::{mcp, skills};
 use std::collections::HashSet;
@@ -250,10 +249,6 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-pub fn data_dir_display() -> String {
-    paths::display(&paths::home().join(".agent-toolbox"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,7 +263,6 @@ mod tests {
             discontinued: false,
             state,
             binary: None,
-            version: None,
             roots: Vec::new(),
             surfaces: Vec::new(),
             mcp_servers: 0,

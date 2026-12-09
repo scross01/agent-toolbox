@@ -97,10 +97,6 @@ const WRAPPER_ROOTS: &[&str] = &[".cmuxterm"];
 /// desktop process starts without the shell that puts Homebrew on `$PATH`, so a
 /// name resolved on the ambient `PATH` alone would read a brew-installed CLI as
 /// absent.
-pub fn binary(declared: &str) -> Option<PathBuf> {
-    binary_on(declared, Os::current())
-}
-
 pub fn binary_on(declared: &str, os: Os) -> Option<PathBuf> {
     if declared.starts_with('~') || declared.starts_with('/') {
         let path = root(declared);
@@ -109,12 +105,6 @@ pub fn binary_on(declared: &str, os: Os) -> Option<PathBuf> {
             .find(|candidate| candidate.is_file());
     }
     which_on(declared, os)
-}
-
-/// Resolve a binary name on `$PATH` and in Homebrew's `bin`, ignoring wrapper
-/// paths.
-pub fn which(bin: &str) -> Option<PathBuf> {
-    which_on(bin, Os::current())
 }
 
 fn which_on(bin: &str, os: Os) -> Option<PathBuf> {
@@ -175,10 +165,6 @@ fn is_wrapper_under(path: &Path, home: &Path) -> bool {
             .any(|root| candidate.starts_with(home.join(root)))
     };
     under_wrapper(path) || std::fs::canonicalize(path).is_ok_and(|real| under_wrapper(&real))
-}
-
-pub fn app_bundle(name: &str) -> PathBuf {
-    app_bundle_in(Path::new("/Applications"), name)
 }
 
 /// The bundle search itself, with the applications directory handed in rather
@@ -267,9 +253,15 @@ mod tests {
         let executable = dir.join("atb-agent-binary");
         std::fs::write(&executable, "").unwrap();
 
-        assert_eq!(binary(executable.to_str().unwrap()), Some(executable));
         assert_eq!(
-            binary(dir.join("atb-not-installed").to_str().unwrap()),
+            binary_on(executable.to_str().unwrap(), Os::current()),
+            Some(executable)
+        );
+        assert_eq!(
+            binary_on(
+                dir.join("atb-not-installed").to_str().unwrap(),
+                Os::current()
+            ),
             None,
             "an absent declared path is not an installation"
         );
