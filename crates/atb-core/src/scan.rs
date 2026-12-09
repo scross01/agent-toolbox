@@ -5,12 +5,15 @@
 
 use crate::detect;
 use crate::findings;
+use crate::mcp::McpReadout;
 use crate::model::{
-    Counters, Finding, FindingKind, InstallState, Provenance, Severity, Snapshot, Surface,
+    Agent, Counters, Finding, FindingKind, InstallState, Provenance, Severity, Snapshot, Surface,
     UsageState,
 };
 use crate::paths;
+use crate::skills::SkillsReadout;
 use crate::{mcp, skills};
+use std::collections::HashSet;
 use std::time::Instant;
 
 pub fn scan() -> Snapshot {
@@ -27,8 +30,10 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
 
     let mut agents = detect::detect_all(usage.as_ref());
 
-    let mcp_readout = mcp::read_all();
-    let skills_readout = skills::read_all();
+    let mut mcp_readout = mcp::read_all();
+    let mut skills_readout = skills::read_all();
+
+    forget_readers_that_are_absent(&agents, &mut mcp_readout, &mut skills_readout);
 
     for agent in agents.iter_mut() {
         agent.mcp_servers = mcp_readout
@@ -179,6 +184,30 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
     }
 }
 
+/// A row that is not installed loads nothing. Its shared MCP servers and its
+/// skill readers come from other agents' files, which it would load only if it
+/// were there, so the scan drops them before counting. The CLI, the desktop app
+/// and the interface then all show the same zero.
+fn forget_readers_that_are_absent(
+    agents: &[Agent],
+    mcp: &mut McpReadout,
+    skills: &mut SkillsReadout,
+) {
+    let absent: HashSet<&str> = agents
+        .iter()
+        .filter(|agent| agent.state == InstallState::NotFound)
+        .map(|agent| agent.id.as_str())
+        .collect();
+    mcp.servers
+        .retain(|server| !(server.shared && absent.contains(server.agent.as_str())));
+    for skill in skills.skills.iter_mut() {
+        skill.agents.retain(|id| !absent.contains(id.as_str()));
+        for copy in skill.copies.iter_mut() {
+            copy.agents.retain(|id| !absent.contains(id.as_str()));
+        }
+    }
+}
+
 pub fn hostname() -> String {
     std::process::Command::new("hostname")
         .output()
@@ -223,4 +252,111 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 pub fn data_dir_display() -> String {
     paths::display(&paths::home().join(".agent-toolbox"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AgentKind, CopyPlace, McpServer, Skill, SkillCopy, SkillState, Transport};
+    use std::collections::BTreeMap;
+
+    fn agent(id: &str, state: InstallState) -> Agent {
+        Agent {
+            id: id.into(),
+            name: id.into(),
+            kind: AgentKind::Cli,
+            discontinued: false,
+            state,
+            binary: None,
+            version: None,
+            roots: Vec::new(),
+            surfaces: Vec::new(),
+            mcp_servers: 0,
+            skills: 0,
+            mcp_shared: 0,
+            skills_shared: 0,
+            last_used: None,
+            sessions: None,
+            tokens: None,
+            cost_usd: None,
+        }
+    }
+
+    fn server(agent: &str, shared: bool) -> McpServer {
+        McpServer {
+            name: "shared-server".into(),
+            agent: agent.into(),
+            shared,
+            transport: Transport::Stdio,
+            command: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            url: None,
+            headers: BTreeMap::new(),
+            enabled: true,
+            source: Provenance::new("~/.agents/mcp.json", None),
+            redacted: Vec::new(),
+            read_only: false,
+            writable: false,
+        }
+    }
+
+    fn skill(readers: &[&str]) -> Skill {
+        let ids: Vec<String> = readers.iter().map(|id| id.to_string()).collect();
+        Skill {
+            name: "shared-skill".into(),
+            description: None,
+            state: SkillState::Shared,
+            copies: vec![SkillCopy {
+                dir: "~/.agents/skills/shared-skill".into(),
+                real_path: "~/.agents/skills/shared-skill".into(),
+                hash: "abc".into(),
+                agents: ids.clone(),
+                owners: Vec::new(),
+                is_symlink: false,
+                place: Some(CopyPlace::Hub),
+                valid: true,
+                problem: None,
+                mismatch: false,
+                disabled: false,
+                broken: false,
+            }],
+            agents: ids,
+            owners: Vec::new(),
+            disabled_in: Vec::new(),
+            bytes: 1,
+            lines: 1,
+        }
+    }
+
+    #[test]
+    fn an_absent_agent_keeps_no_shared_reads() {
+        let agents = vec![
+            agent("owner", InstallState::Installed),
+            agent("reader", InstallState::ConfigOnly),
+            agent("gone", InstallState::NotFound),
+        ];
+        let mut mcp = McpReadout {
+            servers: vec![
+                server("owner", false),
+                server("reader", true),
+                server("gone", true),
+            ],
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        let mut skills = SkillsReadout {
+            skills: vec![skill(&["reader", "gone"])],
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+
+        forget_readers_that_are_absent(&agents, &mut mcp, &mut skills);
+
+        // Config only still loads the files it reads; not found loads none.
+        let kept: Vec<&str> = mcp.servers.iter().map(|s| s.agent.as_str()).collect();
+        assert_eq!(kept, ["owner", "reader"]);
+        assert_eq!(skills.skills[0].agents, ["reader"]);
+        assert_eq!(skills.skills[0].copies[0].agents, ["reader"]);
+    }
 }
