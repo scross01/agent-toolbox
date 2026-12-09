@@ -56,6 +56,35 @@ pub fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// The file a write must land in. A symlinked path resolves to the file it
+/// points at, so a toggle edits the dotfiles file the user linked instead of
+/// replacing the link with a regular file. A missing path is a new file and is
+/// returned unchanged: there is nothing to follow.
+pub fn resolve_target(path: &Path) -> PathBuf {
+    let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
+    if !is_link {
+        return path.to_path_buf();
+    }
+    match std::fs::canonicalize(path) {
+        Ok(real) => strip_verbatim(real),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+/// Windows canonicalize returns a verbatim path (`\\?\C:\…`, or
+/// `\\?\UNC\server\share` for a share). The prefix is stripped so the resolved
+/// path compares equal to a registry path and reads as the user writes it. Other
+/// platforms return the path as it is.
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    match rest.strip_prefix("UNC\\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => PathBuf::from(rest),
+    }
+}
+
 /// Directories whose executables are wrappers that launch an agent rather than
 /// being it. cmux creates a `cmux-cli-shims/<session>/<agent>` script per terminal
 /// and puts it on `PATH`, so a hit there says nothing about whether the agent is
@@ -308,6 +337,24 @@ mod tests {
         assert_eq!(
             prefix_from_env(Some(OsString::from("/opt/homebrew"))),
             Some(PathBuf::from("/opt/homebrew"))
+        );
+    }
+
+    /// A verbatim path is what Windows canonicalize returns; the prefix is
+    /// dropped so the path reads and compares as the user wrote it.
+    #[test]
+    fn windows_verbatim_paths_lose_their_prefix() {
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\C:\work\config.json")),
+            PathBuf::from(r"C:\work\config.json")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\nas\share\config.json")),
+            PathBuf::from(r"\\nas\share\config.json")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from("/home/me/config.json")),
+            PathBuf::from("/home/me/config.json")
         );
     }
 

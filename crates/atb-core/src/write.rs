@@ -5,10 +5,15 @@
 
 use crate::paths;
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Suffix for the temp file of an atomic write, so two applies to one file in
+/// one process cannot collide on the same name.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,7 +141,12 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
     let backup = dir.join(&file_name);
     fs::write(&backup, &plan.before)?;
 
-    atomic_write(&plan.target, &plan.after)?;
+    if let Err(error) = atomic_write(&plan.target, &plan.after) {
+        // The write never landed, so the backup describes nothing; do not leave
+        // a folder behind that the journal cannot reach.
+        let _ = fs::remove_dir_all(&dir);
+        return Err(error);
+    }
 
     let entry = JournalEntry {
         id: id.clone(),
@@ -145,7 +155,6 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
         backup: backup.display().to_string(),
         op: plan.op.clone(),
     };
-    fs::create_dir_all(data_dir)?;
     append_journal_in(data_dir, &entry)?;
 
     Ok(Applied {
@@ -155,12 +164,18 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
     })
 }
 
+/// Append one line and nothing else. A read-modify-write of the whole file lost
+/// an entry whenever two applies overlapped; every journal write is one entry.
 fn append_journal_in(data_dir: &Path, entry: &JournalEntry) -> io::Result<()> {
-    let path = data_dir.join("journal.jsonl");
-    let mut existing = fs::read_to_string(&path).unwrap_or_default();
-    existing.push_str(&serde_json::to_string(entry).unwrap_or_default());
-    existing.push('\n');
-    atomic_write(&path, &existing)
+    fs::create_dir_all(data_dir)?;
+    let mut line = serde_json::to_string(entry)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    line.push('\n');
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data_dir.join("journal.jsonl"))?;
+    file.write_all(line.as_bytes())
 }
 
 pub fn journal() -> Vec<JournalEntry> {
@@ -205,18 +220,38 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     Ok(reverted)
 }
 
+/// Write beside the target, then rename over it. A symlink is refused rather
+/// than followed: renaming over it would replace the user's link with a regular
+/// file, and writing through it would edit a file the plan never named.
 fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
+    if fs::symlink_metadata(target).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is a symlink; resolve it and target the real file",
+                target.display()
+            ),
+        ));
+    }
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
+    let name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
     let tmp = parent.join(format!(
-        ".{}.atb-tmp",
-        target
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "file".into())
+        ".{name}.{}-{}.atb-tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     fs::write(&tmp, content)?;
-    fs::rename(&tmp, target)
+    match fs::rename(&tmp, target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs::remove_file(&tmp);
+            Err(error)
+        }
+    }
 }
 
 fn trim_context(lines: Vec<DiffLine>, context: usize) -> Vec<DiffLine> {
@@ -345,6 +380,98 @@ pub fn diff_lines(before: &str, after: &str) -> Vec<DiffLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("atb-write-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A config reached through a dotfiles link: the plan names the real file,
+    /// so the link survives and the journal can undo into it.
+    #[cfg(unix)]
+    #[test]
+    fn a_plan_for_a_link_writes_the_file_and_keeps_the_link() {
+        let dir = scratch("link");
+        let real = dir.join("real.json");
+        fs::write(&real, "{\"a\": 1}\n").unwrap();
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let plan = Plan::new(
+            paths::resolve_target(&link),
+            "{\"a\": 1}\n",
+            "{\"a\": 2}\n",
+            "mcp.enable",
+        );
+        let data = dir.join("data");
+        let applied = apply_in(&plan, &data).unwrap();
+
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{\"a\": 2}\n");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link stays a link"
+        );
+        let real = fs::canonicalize(&real).unwrap().display().to_string();
+        assert_eq!(applied.target, real);
+        assert_eq!(journal_in(&data)[0].target, real);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Defence against a link swapped in after the plan was built: writing
+    /// would replace the link or edit a file the plan never named.
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_refuses_a_symlink() {
+        let dir = scratch("refuse");
+        let real = dir.join("real.toml");
+        fs::write(&real, "x = 1\n").unwrap();
+        let link = dir.join("link.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let error = atomic_write(&link, "x = 2\n").expect_err("a symlink is not a write target");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains(&link.display().to_string()));
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "x = 1\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Two applies, two journal lines: the journal is appended, never rewritten
+    /// from a stale copy.
+    #[test]
+    fn every_apply_appends_one_journal_line() {
+        let dir = scratch("journal");
+        let target = dir.join("config.json");
+        fs::write(&target, "{}\n").unwrap();
+        let data = dir.join("data");
+        apply_in(
+            &Plan::new(&target, "{}\n", "{\"a\": 1}\n", "mcp.enable"),
+            &data,
+        )
+        .unwrap();
+        apply_in(
+            &Plan::new(&target, "{\"a\": 1}\n", "{\"a\": 2}\n", "mcp.disable"),
+            &data,
+        )
+        .unwrap();
+
+        let entries = journal_in(&data);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].op, "mcp.enable");
+        assert_eq!(entries[1].op, "mcp.disable");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn diff_marks_added_line() {

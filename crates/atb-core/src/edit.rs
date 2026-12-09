@@ -111,7 +111,7 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
     };
 
     let plan = Plan::new(
-        &path,
+        paths::resolve_target(&path),
         before,
         after,
         if enabled { "mcp.enable" } else { "mcp.disable" },
