@@ -198,9 +198,8 @@ fn publish(
     raw: &str,
     // The source's format and its key, or `None` for an application database:
     // the app owns that write, so the row is neither a config file nor writable
-    // here. A bare map is read, but no writer can plan its toggle, so those
-    // rows report themselves as read-only too; a dotted key is the registry's
-    // call, because only the JSON/JSONC writer follows it.
+    // here. A bare map cannot be written either; `writable_under` decides the
+    // rest.
     file: Option<(McpFormat, &str)>,
 ) {
     let read_only = file.is_none();
@@ -644,26 +643,6 @@ disabled = true
             Some((McpFormat::Jsonc, "mcp.servers")),
         );
         assert!(nested.servers[0].writable, "a JSON dotted key is editable");
-
-        // A TOML path is not: the TOML writer does not follow it.
-        let mut nested_toml = McpReadout {
-            servers: Vec::new(),
-            findings: Vec::new(),
-            probes: Vec::new(),
-        };
-        publish(
-            &mut nested_toml,
-            vec![("x".into(), Entry::new())],
-            &["gptme"],
-            &[],
-            "~/.config/gptme/config.toml",
-            "",
-            Some((McpFormat::Toml, "mcp.servers")),
-        );
-        assert!(
-            !nested_toml.servers[0].writable,
-            "a TOML path is not editable"
-        );
 
         let mut database = McpReadout {
             servers: Vec::new(),

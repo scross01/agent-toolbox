@@ -123,52 +123,23 @@ fn skip_ws_comments(b: &[u8], mut i: usize) -> usize {
     }
 }
 
-/// Span of the value that follows `key` inside the document's root object.
-fn value_span(src: &str, key: &str) -> Option<(usize, usize)> {
+/// Span of the document's root object.
+fn root_span(src: &str) -> Option<(usize, usize)> {
     let b = src.as_bytes();
-    let mut i = skip_ws_comments(b, 0);
-    if i >= b.len() || b[i] != b'{' {
+    let start = skip_ws_comments(b, 0);
+    if start >= b.len() || b[start] != b'{' {
         return None;
     }
-    i += 1;
-    loop {
-        i = skip_ws_comments(b, i);
-        if i >= b.len() {
-            return None;
-        }
-        if b[i] == b'}' {
-            return None;
-        }
-        if b[i] != b'"' {
-            // Not a plain object member; give up rather than misfire.
-            return None;
-        }
-        let key_end = string_end(b, i)?;
-        let name = &src[i + 1..key_end];
-        i = skip_ws_comments(b, key_end + 1);
-        if i >= b.len() || b[i] != b':' {
-            return None;
-        }
-        i = skip_ws_comments(b, i + 1);
-        let (start, end) = value_bounds(b, i)?;
-        if name == key {
-            return Some((start, end));
-        }
-        i = skip_ws_comments(b, end);
-        if i < b.len() && b[i] == b',' {
-            i += 1;
-        } else {
-            return None;
-        }
-    }
+    value_bounds(b, start)
 }
 
-/// Span of the value a dotted key names, walking from the root object. The
-/// registry gives nested keys as paths (`mcp.servers`), the same form the
-/// readers follow with `dotted_get`.
-fn value_span_path(src: &str, key: &str) -> Option<(usize, usize)> {
+/// Span of the value a key names, walking from the root object. The registry
+/// gives nested keys as dotted paths (`mcp.servers`), the same form the readers
+/// follow with `dotted_get`.
+fn value_span(src: &str, key: &str) -> Option<(usize, usize)> {
     let mut parts = key.split('.');
-    let mut span = value_span(src, parts.next()?)?;
+    let (start, end) = root_span(src)?;
+    let mut span = member_span(src, start, end, parts.next()?).map(|(_, s, e)| (s, e))?;
     for part in parts {
         let (_, start, end) = member_span(src, span.0, span.1, part)?;
         span = (start, end);
@@ -240,7 +211,7 @@ pub fn upsert_nested_member(
     member: &str,
     value_json: &str,
 ) -> Result<String, EditError> {
-    let (start, end) = value_span_path(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
+    let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
     let (_, value_start, value_end) = member_span(src, start, end, name)
         .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
     if !src[value_start..].starts_with('{') {
@@ -524,6 +495,12 @@ mod tests {
     fn a_missing_server_is_not_invented() {
         assert!(upsert_nested_member(CLAUDE, "mcpServers", "missing", "enabled", "false").is_err());
         assert!(upsert_nested_member(CLAUDE, "nope", "solidcraft", "enabled", "false").is_err());
+        // A dotted path must reach an object at every hop.
+        assert!(
+            upsert_nested_member(CLAUDE, "mcp.servers", "solidcraft", "enabled", "false").is_err()
+        );
+        let flat = "{\n  \"mcp\": 5\n}";
+        assert!(upsert_nested_member(flat, "mcp.servers", "a", "enabled", "false").is_err());
     }
 
     #[test]
