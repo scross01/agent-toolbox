@@ -6,7 +6,7 @@ import { divergenceFields, portState, type PortState } from "../mcp-parts";
 import type { McpServer } from "../types";
 import type { ViewProps } from "../view-shared";
 
-export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewProps) {
+export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavigate }: ViewProps) {
   const [filter, setFilter] = useState<string | null>(null);
 
   const agents = useMemo(() => {
@@ -107,7 +107,10 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
                       title={`Open ${agent.name}`}
                       aria-label={`Open ${agent.name}`}
                       aria-pressed={agentSelected(agent.id)}
-                      onClick={() => onSelect({ kind: "agent", id: agent.id })}
+                      onClick={() => {
+                        onSelect({ kind: "agent", id: agent.id });
+                        onNavigate("agents");
+                      }}
                     >
                       <AgentMark id={agent.id} size={16} title={agent.name} />
                     </button>

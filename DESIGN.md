@@ -197,6 +197,10 @@ unavailable*).
 source file path in mono, line number, the native snippet as it exists on disk,
 the normalised form beside it, and the actions available for that exact target
 (*Reveal in Finder*, *Edit in file*, *Copy vendor command*, *Delegate to CLI*).
+A name in the panel is a way through the app: a skill, a server or an agent name
+opens that row's own panel and the view that holds it, so a reader can follow a
+target without going back to the rail. The name keeps the row's type and gains
+an underline on hover, never a button frame.
 When nothing is selected it shows the scan's own provenance: which registry
 entries were probed and which paths were absent.
 

@@ -109,10 +109,14 @@ export function SkillList({
   appName,
   onDelete,
   onUnlink,
+  onOpen,
 }: {
   entries: Skill[];
   agentId: string;
   appName: string;
+  /// A click on the name opens that skill's own panel, so a reader can move
+  /// from an agent to what it loads without using the rail.
+  onOpen: (name: string) => void;
   /// Offered only where the agent owns the copy, so a row the agent merely
   /// reads carries no action.
   onDelete?: (path: string) => void;
@@ -163,7 +167,14 @@ export function SkillList({
               >
                 {kind?.mark === "file" ? <FileIcon /> : <LinkIcon />}
               </span>
-              <span className="listname">{entry.name}</span>
+              <button
+                type="button"
+                className="listname"
+                title={`Open ${entry.name}`}
+                onClick={() => onOpen(entry.name)}
+              >
+                {entry.name}
+              </button>
               {flag ? (
                 <span className="stamp attention">
                   <span className="glyph" aria-hidden="true">

@@ -14,10 +14,14 @@ export function McpGroups({
   entries,
   onToggle,
   onDelete,
+  onOpen,
 }: {
   entries: McpServer[];
   onToggle?: (server: McpServer, enabled: boolean) => void;
   onDelete?: (server: McpServer) => void;
+  /// A click on the name opens that server's own panel, so a reader can move
+  /// from an agent to the entry it declares without using the rail.
+  onOpen: (server: McpServer) => void;
 }) {
   const groups = useMemo(() => {
     const by = new Map<boolean, McpServer[]>();
@@ -53,7 +57,14 @@ export function McpGroups({
           {group.rows.map((mcp) => (
             <span className="inspectrow" key={`${mcp.name}:${mcp.source.file}`}>
               <span className="inspecttop">
-                <span className="listname">{mcp.name}</span>
+                <button
+                  type="button"
+                  className="listname"
+                  title={`Open ${mcp.name} in ${mcp.source.file}`}
+                  onClick={() => onOpen(mcp)}
+                >
+                  {mcp.name}
+                </button>
                 <span className="micro dim">{TRANSPORT_WORD[mcp.transport]}</span>
                 {mcp.writable && onToggle && onDelete ? (
                   <>

@@ -1164,6 +1164,22 @@ table.jack tbody tr.rowsel:hover td.name {
   white-space: nowrap;
 }
 
+/* A chip that opens the agent keeps the row's type: no button chrome, and the
+   underline appears only on hover, so a dense list does not read as a form. */
+button.agentchip {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.agentchip:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* A link that leads to the file above it: indented under a hairline so the
    block reads as one file with its pointers, not as equal rows. */
 .copylink {
@@ -1195,6 +1211,22 @@ table.jack tbody tr.rowsel:hover td.name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A name that opens its own panel: the same type on the row, with the button
+   chrome removed and an underline kept for hover. */
+button.listname {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.listname:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .inspectgroup {

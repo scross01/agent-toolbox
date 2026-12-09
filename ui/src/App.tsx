@@ -384,6 +384,8 @@ export default function App() {
             onDeleteServer={startDelete}
             onSkillDelete={startSkillDelete}
             onSkillUnlink={startSkillUnlink}
+            onSelect={setSelection}
+            onNavigate={setView}
           />
         </Boundary>
       ) : null}

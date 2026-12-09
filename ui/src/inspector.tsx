@@ -22,7 +22,7 @@ import {
   groupCopies,
   sortedAgents,
 } from "./skill-parts";
-import type { McpServer, Probe, Selection, Snapshot } from "./types";
+import type { McpServer, Probe, Selection, Snapshot, View } from "./types";
 
 /// The vendor whose own database holds a finding's evidence, if any: those rows
 /// cannot be edited from here, so the panel says where the change belongs. The
@@ -67,6 +67,8 @@ export function Inspector({
   onDeleteServer,
   onSkillDelete,
   onSkillUnlink,
+  onSelect,
+  onNavigate,
 }: {
   snapshot: Snapshot;
   selection: Selection;
@@ -75,6 +77,8 @@ export function Inspector({
   onDeleteServer: (server: McpServer) => void;
   onSkillDelete: (path: string) => void;
   onSkillUnlink: (path: string) => void;
+  onSelect: (selection: Selection) => void;
+  onNavigate: (view: View) => void;
 }) {
   // Which copy's SKILL.md the viewer holds, if any. Declared before the early
   // return below so the hook order never changes.
@@ -117,6 +121,24 @@ export function Inspector({
     selection?.kind === "finding" ? snapshot.findings[selection.index] : undefined;
   const appDatabase = finding ? appDatabaseFor(snapshot, finding.evidence.file) : null;
   const agentName = (id: string) => snapshot.agents.find((entry) => entry.id === id)?.name ?? id;
+  // A name in the panel goes where its row lives, as the rail would: select it
+  // and open the view that holds it.
+  const open = (next: Selection, view: View) => {
+    onSelect(next);
+    onNavigate(view);
+  };
+  const agentChip = (id: string) => (
+    <button
+      type="button"
+      className="agentchip"
+      key={id}
+      title={`Open ${agentName(id)}`}
+      onClick={() => open({ kind: "agent", id }, "agents")}
+    >
+      <AgentMark id={id} size={11} />
+      {agentName(id)}
+    </button>
+  );
   // One block per file, with the links that reach it nested under it.
   const skillGroups = skill ? groupCopies(skill.copies ?? [], agentName) : [];
   // The first file group with content: a broken link has no SKILL.md to show.
@@ -272,6 +294,9 @@ export function Inspector({
                   entries={agentMcp}
                   onToggle={onToggleServer}
                   onDelete={onDeleteServer}
+                  onOpen={(entry) =>
+                    open({ kind: "server", name: entry.name, agent: entry.agent }, "mcp")
+                  }
                 />
               )}
             </div>
@@ -286,7 +311,12 @@ export function Inspector({
                   No other agent's MCP file is read.
                 </span>
               ) : (
-                <McpGroups entries={agentMcpShared} />
+                <McpGroups
+                  entries={agentMcpShared}
+                  onOpen={(entry) =>
+                    open({ kind: "server", name: entry.name, agent: entry.agent }, "mcp")
+                  }
+                />
               )}
             </div>
 
@@ -303,6 +333,7 @@ export function Inspector({
                   appName={agent.name}
                   onDelete={onSkillDelete}
                   onUnlink={onSkillUnlink}
+                  onOpen={(name) => open({ kind: "skill", name }, "skills")}
                 />
               )}
             </div>
@@ -318,6 +349,7 @@ export function Inspector({
                   entries={agentSkillsShared}
                   agentId={agent.id}
                   appName={agent.name}
+                  onOpen={(name) => open({ kind: "skill", name }, "skills")}
                 />
               )}
             </div>
@@ -469,7 +501,14 @@ export function Inspector({
                               size={12}
                               title={owner?.name ?? entry.id}
                             />
-                            <span className="listname">{owner?.name ?? entry.id}</span>
+                            <button
+                              type="button"
+                              className="listname"
+                              title={`Open ${owner?.name ?? entry.id}`}
+                              onClick={() => open({ kind: "agent", id: entry.id }, "agents")}
+                            >
+                              {owner?.name ?? entry.id}
+                            </button>
                             <span className={`stamp ${entry.own ? "" : "config_only"}`}>
                               {entry.own ? "own" : "read in"}
                             </span>
@@ -629,12 +668,7 @@ export function Inspector({
                     {here.length ? (
                       <span className="copyagents">
                         <span className="micro">In place for</span>
-                        {here.map((id) => (
-                          <span className="agentchip" key={id} title={agentName(id)}>
-                            <AgentMark id={id} size={11} />
-                            {agentName(id)}
-                          </span>
-                        ))}
+                        {here.map((id) => agentChip(id))}
                         {offHere.length ? (
                           <span className="micro" style={{ color: "var(--lamp-attention)" }}>
                             off in {offHere.map(agentName).join(", ")}
@@ -652,12 +686,7 @@ export function Inspector({
                           <span className="copyagents" title={kind.note}>
                             <LinkIcon />
                             {ids.length ? (
-                              ids.map((id) => (
-                                <span className="agentchip" key={id} title={agentName(id)}>
-                                  <AgentMark id={id} size={11} />
-                                  {agentName(id)}
-                                </span>
-                              ))
+                              ids.map((id) => agentChip(id))
                             ) : (
                               <span className="micro">No agent reads it</span>
                             )}
