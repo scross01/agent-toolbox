@@ -8,7 +8,7 @@ use crate::model::{AgentUsage, UnmappedHarness, UsageCause, UsageState};
 use crate::paths;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -129,9 +129,9 @@ pub fn fetch() -> UsageState {
                     paths::display(&crate::config::path())
                 )
             } else {
-                err
+                err.to_string()
             };
-            return unavailable(UsageCause::DaemonNotRunning, &endpoint, Some(detail));
+            return unavailable(cause_for(&err), &endpoint, Some(detail));
         }
     };
 
@@ -242,6 +242,62 @@ fn unavailable(cause: UsageCause, endpoint: &str, detail: Option<String>) -> Usa
     }
 }
 
+/// A failed request, with the io kind kept: a daemon that accepted the socket
+/// and then went quiet is a different cause on screen from one that is not
+/// running at all.
+#[derive(Debug)]
+struct HttpErr {
+    kind: io::ErrorKind,
+    detail: String,
+}
+
+impl HttpErr {
+    fn other(detail: impl Into<String>) -> Self {
+        Self {
+            kind: io::ErrorKind::Other,
+            detail: detail.into(),
+        }
+    }
+
+    /// The socket timed out: the daemon may be there but is not answering.
+    fn is_timeout(&self) -> bool {
+        matches!(
+            self.kind,
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        )
+    }
+}
+
+impl std::fmt::Display for HttpErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl From<io::Error> for HttpErr {
+    fn from(error: io::Error) -> Self {
+        Self {
+            kind: error.kind(),
+            detail: error.to_string(),
+        }
+    }
+}
+
+/// Which cause a failed request reports: only a timeout is constructed here as
+/// `Timeout`, because a refusal is a daemon that is not running.
+fn cause_for(error: &HttpErr) -> UsageCause {
+    if error.is_timeout() {
+        UsageCause::Timeout
+    } else {
+        UsageCause::DaemonNotRunning
+    }
+}
+
+/// A token with a line break would end the header line and start another one.
+fn header_value_ok(value: &str) -> bool {
+    !value.contains('\r') && !value.contains('\n')
+}
+
 /// A harness Agents View names that maps to no registry row. Keeping it makes
 /// the gap between the agent rows and the fleet total explainable.
 fn unmapped_entry<'a>(
@@ -273,7 +329,7 @@ fn read_agents<F>(
     unmapped: &mut BTreeMap<String, UnmappedHarness>,
 ) -> AgentsOutcome
 where
-    F: FnMut() -> Result<(u16, Value), String>,
+    F: FnMut() -> Result<(u16, Value), HttpErr>,
 {
     let mut reason = String::new();
     for _ in 0..2 {
@@ -557,7 +613,10 @@ fn read_token(dir: &Path) -> Option<String> {
     None
 }
 
-fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value), String> {
+fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value), HttpErr> {
+    if token.is_some_and(|value| !header_value_ok(value)) {
+        return Err(HttpErr::other("the token contains a line break"));
+    }
     let mut stream = connect(addr)?;
     let mut request = format!(
         "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
@@ -567,11 +626,9 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value),
     }
     request.push_str("\r\n");
 
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|e| e.to_string())?;
+    stream.write_all(request.as_bytes())?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    stream.read_to_end(&mut raw)?;
 
     let text = String::from_utf8_lossy(&raw);
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_ref(), ""));
@@ -596,21 +653,16 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value),
     Ok((status, value))
 }
 
-fn connect(addr: &str) -> Result<TcpStream, String> {
+fn connect(addr: &str) -> Result<TcpStream, HttpErr> {
     let socket = addr
-        .to_socket_addrs()
-        .map_err(|e| e.to_string())?
+        .to_socket_addrs()?
         .next()
-        .ok_or_else(|| "no address".to_string())?;
-    let stream = TcpStream::connect_timeout(&socket, TIMEOUT).map_err(|e| e.to_string())?;
+        .ok_or_else(|| HttpErr::other("no address"))?;
+    let stream = TcpStream::connect_timeout(&socket, TIMEOUT)?;
     // The connect timeout covers only the handshake. A listener that accepts and
     // then says nothing would otherwise wedge the caller forever.
-    stream
-        .set_read_timeout(Some(TIMEOUT))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(TIMEOUT))
-        .map_err(|e| e.to_string())?;
+    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_write_timeout(Some(TIMEOUT))?;
     Ok(stream)
 }
 
@@ -618,8 +670,15 @@ fn dechunk(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
     while let Some((size_line, tail)) = rest.split_once("\r\n") {
-        let size = usize::from_str_radix(size_line.trim(), 16).unwrap_or(0);
+        // A size line may carry extensions (`a;ext=1`); only the size counts.
+        let size_text = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_text, 16) else {
+            // A line this build cannot read: keep what was read and stop rather
+            // than inventing a boundary for the rest.
+            break;
+        };
         if size == 0 {
+            // Trailers follow the last chunk; the body ends before them.
             break;
         }
         let take = tail.len().min(size);
@@ -646,6 +705,36 @@ mod tests {
                 { "date": "2026-11-20", "agentBreakdowns": [{ "agent": "codex" }] }
             ]
         })
+    }
+
+    #[test]
+    fn a_chunk_extension_and_a_trailer_do_not_lose_the_body() {
+        assert_eq!(dechunk("5;foo=bar\r\nhello\r\n0\r\n"), "hello");
+        assert_eq!(
+            dechunk("5\r\nhello\r\n0\r\nX-Trailer: v\r\n"),
+            "hello",
+            "the body ends at the last chunk, not after the trailers"
+        );
+    }
+
+    #[test]
+    fn a_size_line_this_build_cannot_read_keeps_what_was_read() {
+        assert_eq!(dechunk("2\r\nok\r\nzz\r\nrest"), "ok");
+    }
+
+    #[test]
+    fn a_token_with_a_line_break_is_refused() {
+        assert!(header_value_ok("plain-token-123"));
+        assert!(!header_value_ok("token\r\nX-Injected: 1"));
+        assert!(!header_value_ok("token\nX-Injected: 1"));
+    }
+
+    #[test]
+    fn a_timeout_is_not_a_daemon_that_is_not_running() {
+        let timed_out = HttpErr::from(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
+        let refused = HttpErr::from(io::Error::new(io::ErrorKind::ConnectionRefused, "refused"));
+        assert_eq!(cause_for(&timed_out), UsageCause::Timeout);
+        assert_eq!(cause_for(&refused), UsageCause::DaemonNotRunning);
     }
 
     #[test]
@@ -677,7 +766,7 @@ mod tests {
             || {
                 attempts += 1;
                 if attempts == 1 {
-                    Err("timed out".to_string())
+                    Err(HttpErr::other("timed out"))
                 } else {
                     Ok((
                         200,

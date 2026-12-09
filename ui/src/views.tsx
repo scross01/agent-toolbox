@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { AgentMark } from "./agent-mark";
-import { loadConfig, saveConfig } from "./api";
+import { loadConfig, saveConfig, sessionTotal } from "./api";
 import type { AppConfig } from "./api";
 import type { Agent, McpServer, Selection, Skill, Snapshot, Surface, UsageCause } from "./types";
 import {
@@ -967,10 +967,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   // dash, not zero sessions. The fleet token total is the daemon's own figure
   // when it sends one, because summing rows misses agents with no token data;
   // the session total is only summed when every row has a count to add.
-  const totalSessions: number | null =
-    withUsage.length > 0 && withUsage.every((agent) => agent.sessions !== undefined)
-      ? withUsage.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0)
-      : null;
+  const totalSessions = sessionTotal(usage, snapshot.agents);
   const summedTokens: number | null = withTokens.length
     ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;

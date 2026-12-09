@@ -1,5 +1,13 @@
 import React, { Component, useCallback, useEffect, useMemo, useState } from "react";
-import { applyPlan, loadSnapshot, loadUsage, mergeUsage, planMcpToggle, type Loaded } from "./api";
+import {
+  applyPlan,
+  loadSnapshot,
+  loadUsage,
+  mergeUsage,
+  planMcpToggle,
+  sessionTotal,
+  type Loaded,
+} from "./api";
 import type { McpServer, Plan, Selection, View } from "./types";
 import {
   CommandPalette,
@@ -89,13 +97,11 @@ export default function App() {
       // The scan is complete without usage. Fetch it separately so an idle or
       // unresponsive Agents View cannot hold up the inventory.
       const usage = await loadUsage();
-      if (usage) {
-        setLoaded((current) =>
-          current && current.startedAt === next.startedAt
-            ? { ...current, snapshot: mergeUsage(current.snapshot, usage) }
-            : current,
-        );
-      }
+      setLoaded((current) =>
+        current && current.startedAt === next.startedAt
+          ? { ...current, snapshot: mergeUsage(current.snapshot, usage) }
+          : current,
+      );
     } catch (error) {
       setToast(`Scan failed: ${String(error)}`);
     } finally {
@@ -175,7 +181,7 @@ export default function App() {
       findings: c.findings,
       blockers: c.blockers,
       usage: loaded.snapshot.usage?.available
-        ? loaded.snapshot.agents.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0)
+        ? sessionTotal(loaded.snapshot.usage, loaded.snapshot.agents)
         : null,
     };
   }, [loaded]);
