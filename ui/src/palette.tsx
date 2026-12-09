@@ -68,7 +68,12 @@ export function CommandPalette({
         kind: "MCP server",
         run: () => {
           onNavigate("mcp");
-          onSelect({ kind: "server", name: server.name, agent: server.agent });
+          onSelect({
+            kind: "server",
+            name: server.name,
+            agent: server.agent,
+            file: server.source.file,
+          });
         },
       });
     }

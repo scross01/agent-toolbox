@@ -297,7 +297,9 @@ export type View = "overview" | "agents" | "mcp" | "skills" | "usage" | "finding
 
 export type Selection =
   | { kind: "agent"; id: string }
-  | { kind: "server"; name: string; agent: string }
+  /// One agent's declaration of a server. `file` is part of the key: an agent
+  /// can declare the same name in two files, and each row is its own target.
+  | { kind: "server"; name: string; agent: string; file: string }
   /// A server as a whole: which agents have it, not one agent's config for it.
   | { kind: "server_overview"; name: string }
   | { kind: "skill"; name: string }

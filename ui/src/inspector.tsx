@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentMark } from "./agent-mark";
 import {
   SEVERITY_GLYPH,
@@ -86,7 +86,12 @@ export function Inspector({
   const agent = selection?.kind === "agent" ? snapshot.agents.find((a) => a.id === selection.id) : undefined;
   const server =
     selection?.kind === "server"
-      ? snapshot.mcp.find((s) => s.name === selection.name && s.agent === selection.agent)
+      ? snapshot.mcp.find(
+          (s) =>
+            s.name === selection.name &&
+            s.agent === selection.agent &&
+            s.source.file === selection.file,
+        )
       : undefined;
   const overviewName = selection?.kind === "server_overview" ? selection.name : undefined;
   const overview = overviewName ? snapshot.mcp.filter((s) => s.name === overviewName) : [];
@@ -139,6 +144,14 @@ export function Inspector({
       {agentName(id)}
     </button>
   );
+  // A name click unmounts the button that was pressed, so focus would fall to
+  // the page. Put it on the panel title instead, where the new panel starts.
+  const headRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!selection || (active && active !== document.body)) return;
+    headRef.current?.focus();
+  }, [selection]);
   // One block per file, with the links that reach it nested under it.
   const skillGroups = skill ? groupCopies(skill.copies ?? [], agentName) : [];
   // The first file group with content: a broken link has no SKILL.md to show.
@@ -215,7 +228,7 @@ export function Inspector({
             it, so the panel is recognisable before its file paths are read. The
             name is right beside it, so the mark is not labelled again. */}
         {agent ? <AgentMark id={agent.id} size={15} /> : null}
-        <span className="title">
+        <span className="title" ref={headRef} tabIndex={-1}>
           {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? finding?.title ?? "Selection"}
         </span>
         <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close inspector">
@@ -295,7 +308,15 @@ export function Inspector({
                   onToggle={onToggleServer}
                   onDelete={onDeleteServer}
                   onOpen={(entry) =>
-                    open({ kind: "server", name: entry.name, agent: entry.agent }, "mcp")
+                    open(
+                      {
+                        kind: "server",
+                        name: entry.name,
+                        agent: entry.agent,
+                        file: entry.source.file,
+                      },
+                      "mcp",
+                    )
                   }
                 />
               )}
@@ -314,7 +335,15 @@ export function Inspector({
                 <McpGroups
                   entries={agentMcpShared}
                   onOpen={(entry) =>
-                    open({ kind: "server", name: entry.name, agent: entry.agent }, "mcp")
+                    open(
+                      {
+                        kind: "server",
+                        name: entry.name,
+                        agent: entry.agent,
+                        file: entry.source.file,
+                      },
+                      "mcp",
+                    )
                   }
                 />
               )}
@@ -597,9 +626,9 @@ export function Inspector({
                   —
                 </span>
               )}
-              {/* The record cannot check this one by itself: offer the one
-                  read-only check that can, next to the mark it answers. */}
-              {skill.install_check === "unverified" ? (
+              {/* Either verdict can be checked against the source tree: the
+                  record's own hash cannot say which files moved. */}
+              {skill.install_check === "unverified" || skill.install_check === "changed" ? (
                 <UpstreamCheck
                   path={
                     (skill.copies ?? []).find(

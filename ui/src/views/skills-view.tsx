@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
+import { reveal } from "../reveal";
 import { InstallMark, NameMismatch, Reach } from "../skill-parts";
 import type { Skill } from "../types";
 import { FilterBar, FilterChips, ViewProps } from "../view-shared";
@@ -18,7 +19,6 @@ const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
 export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<SkillFilter>("all");
   const [query, setQuery] = useState("");
-
   if (snapshot.skills.length === 0) {
     return (
       <div className="canvas-inner">
@@ -105,12 +105,12 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
           </thead>
           <tbody>
             {skills.map((skill) => {
+              const isSelected = selection?.kind === "skill" && selection.name === skill.name;
               return (
                 <tr
                   key={skill.name}
-                  className={
-                    selection?.kind === "skill" && selection.name === skill.name ? "selected" : ""
-                  }
+                  ref={isSelected ? reveal : undefined}
+                  className={isSelected ? "selected" : ""}
                   tabIndex={0}
                   onClick={() => onSelect({ kind: "skill", name: skill.name })}
                   onKeyDown={(event) => {

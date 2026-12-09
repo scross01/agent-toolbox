@@ -94,6 +94,8 @@ export default function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [view, setView] = useState<View>("overview");
   const [selection, setSelection] = useState<Selection>(null);
+  // The view a name click left, so Escape can go back to it.
+  const [returnView, setReturnView] = useState<View | null>(null);
   const [palette, setPalette] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [density, setDensity] = useState<"compact" | "comfortable">("compact");
@@ -149,13 +151,25 @@ export default function App() {
         setInspectorOpen((open) => !open);
       }
       if (event.key === "Escape") {
-        setPalette(false);
-        setPlan(null);
+        if (palette) {
+          setPalette(false);
+          return;
+        }
+        if (plan) {
+          setPlan(null);
+          return;
+        }
+        // A name in the panel changed the view: Escape takes the reader back
+        // to the one it left, the way a browser's back button would.
+        if (returnView) {
+          setView(returnView);
+          setReturnView(null);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [palette, plan, returnView]);
 
   const startToggle = useCallback(
     async (server: McpServer, enabled: boolean) => {
@@ -251,13 +265,24 @@ export default function App() {
   const note = SOURCE_NOTE[loaded.source];
   const word = SOURCE_WORD[loaded.source];
 
+  // A rail or palette jump is a fresh destination, not a place to come back
+  // to; a name click in the panel is, and records the view it leaves.
+  const goTo = (next: View) => {
+    setView(next);
+    setReturnView(null);
+  };
+  const followFromPanel = (next: View) => {
+    if (next !== view) setReturnView(view);
+    setView(next);
+  };
+
   const shared = {
     snapshot,
     selection,
     onSelect: setSelection,
     onToggleServer: startToggle,
     onRescan: refresh,
-    onNavigate: setView,
+    onNavigate: goTo,
   };
 
   return (
@@ -328,7 +353,7 @@ export default function App() {
                 key={item.view}
                 className={`rail-item ${view === item.view ? "active" : ""}`}
                 aria-current={view === item.view ? "page" : undefined}
-                onClick={() => setView(item.view)}
+                onClick={() => goTo(item.view)}
               >
                 {item.label}
                 {count !== null || item.view === "usage" ? (
@@ -385,7 +410,7 @@ export default function App() {
             onSkillDelete={startSkillDelete}
             onSkillUnlink={startSkillUnlink}
             onSelect={setSelection}
-            onNavigate={setView}
+            onNavigate={followFromPanel}
           />
         </Boundary>
       ) : null}
@@ -394,7 +419,7 @@ export default function App() {
         <CommandPalette
           snapshot={snapshot}
           onClose={() => setPalette(false)}
-          onNavigate={setView}
+          onNavigate={goTo}
           onSelect={setSelection}
           onRescan={refresh}
         />

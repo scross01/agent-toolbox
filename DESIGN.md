@@ -200,7 +200,9 @@ the normalised form beside it, and the actions available for that exact target
 A name in the panel is a way through the app: a skill, a server or an agent name
 opens that row's own panel and the view that holds it, so a reader can follow a
 target without going back to the rail. The name keeps the row's type and gains
-an underline on hover, never a button frame.
+an underline on hover, never a button frame. The view it opens scrolls to the
+selected row, focus moves to the panel title rather than the page, and Escape
+returns to the view the click left.
 When nothing is selected it shows the scan's own provenance: which registry
 entries were probed and which paths were absent.
 

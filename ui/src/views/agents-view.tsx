@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { Stamp } from "../lamps";
+import { reveal } from "../reveal";
 import type { Agent, Selection, Surface } from "../types";
 import { FilterBar, FilterChips, ViewProps } from "../view-shared";
 
@@ -83,67 +84,73 @@ export function AgentTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((agent) => (
-            <tr
-              key={agent.id}
-              className={[
-                selection?.kind === "agent" && selection.id === agent.id ? "selected" : "",
-                agent.discontinued ? "muted" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              tabIndex={0}
-              onClick={() => onSelect({ kind: "agent", id: agent.id })}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onSelect({ kind: "agent", id: agent.id });
-                }
-              }}
-            >
-              <td className="strong">
-                <span className="namecell">
-                  <AgentMark id={agent.id} size={14} title={agent.name} />
-                  {agent.name}
-                  {agent.discontinued ? (
-                    <span className="micro">discontinued</span>
-                  ) : null}
-                </span>
-              </td>
-                              <td>
-                <Stamp state={agent.state} />
-              </td>
-              <td>
-                <SurfaceChips agent={agent} />
-              </td>
-              <td className="num" title={`${agent.mcp_shared} read in from other agents`}>
-                {agent.mcp_servers}
-                {agent.mcp_shared > 0 ? <span className="micro"> +{agent.mcp_shared}</span> : null}
-              </td>
-              <td className="num" title={`${agent.skills_shared} read in from shared directories`}>
-                {agent.skills}
-                {agent.skills_shared > 0 ? <span className="micro"> +{agent.skills_shared}</span> : null}
-              </td>
-              <td className="num">
-                {agent.sessions !== undefined ? (
-                  agent.sessions
-                ) : agent.monitored === false ? (
-                  <span
-                    className="monitored-x"
-                    role="img"
-                    title="Agents View does not monitor this agent"
-                    aria-label="Not monitored by Agents View"
-                  >
-                    ×
+          {rows.map((agent) => {
+            const isSelected = selection?.kind === "agent" && selection.id === agent.id;
+            return (
+              <tr
+                key={agent.id}
+                ref={isSelected ? reveal : undefined}
+                className={[isSelected ? "selected" : "", agent.discontinued ? "muted" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
+                tabIndex={0}
+                onClick={() => onSelect({ kind: "agent", id: agent.id })}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect({ kind: "agent", id: agent.id });
+                  }
+                }}
+              >
+                <td className="strong">
+                  <span className="namecell">
+                    <AgentMark id={agent.id} size={14} title={agent.name} />
+                    {agent.name}
+                    {agent.discontinued ? (
+                      <span className="micro">discontinued</span>
+                    ) : null}
                   </span>
-                ) : (
-                  "—"
-                )}
-              </td>
-              {compact ? null : <td className="mono">{agent.binary ?? "—"}</td>}
-              {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
-            </tr>
-          ))}
+                </td>
+                <td>
+                  <Stamp state={agent.state} />
+                </td>
+                <td>
+                  <SurfaceChips agent={agent} />
+                </td>
+                <td className="num" title={`${agent.mcp_shared} read in from other agents`}>
+                  {agent.mcp_servers}
+                  {agent.mcp_shared > 0 ? <span className="micro"> +{agent.mcp_shared}</span> : null}
+                </td>
+                <td
+                  className="num"
+                  title={`${agent.skills_shared} read in from shared directories`}
+                >
+                  {agent.skills}
+                  {agent.skills_shared > 0 ? (
+                    <span className="micro"> +{agent.skills_shared}</span>
+                  ) : null}
+                </td>
+                <td className="num">
+                  {agent.sessions !== undefined ? (
+                    agent.sessions
+                  ) : agent.monitored === false ? (
+                    <span
+                      className="monitored-x"
+                      role="img"
+                      title="Agents View does not monitor this agent"
+                      aria-label="Not monitored by Agents View"
+                    >
+                      ×
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                {compact ? null : <td className="mono">{agent.binary ?? "—"}</td>}
+                {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

@@ -3,6 +3,7 @@ import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { Lamp } from "../lamps";
 import { divergenceFields, portState, type PortState } from "../mcp-parts";
+import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import type { ViewProps } from "../view-shared";
 
@@ -40,6 +41,8 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     Boolean(
       server &&
         selection?.kind === "server" &&
+        // The matrix draws one port per agent and name, so the file a panel
+        // holds does not separate cells here.
         selection.name === server.name &&
         selection.agent === server.agent,
     );
@@ -156,7 +159,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                             ? "divergent"
                             : "absent";
                     return (
-                      <td className="port-cell" key={agent.id}>
+                      <td
+                        className="port-cell"
+                        key={agent.id}
+                        ref={isSelected(server) ? reveal : undefined}
+                      >
                         <button
                           className={`port ${state} ${isSelected(server) ? "selected" : ""}`}
                           aria-label={`${name}, ${agent.name}, ${word}`}
@@ -180,7 +187,12 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                           disabled={!server}
                           onClick={() => {
                             if (!server) return;
-                            onSelect({ kind: "server", name, agent: agent.id });
+                            onSelect({
+                              kind: "server",
+                              name,
+                              agent: agent.id,
+                              file: server.source.file,
+                            });
                           }}
                           onDoubleClick={() => {
                             if (server?.writable) onToggleServer(server, !server.enabled);

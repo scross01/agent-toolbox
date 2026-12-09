@@ -100,7 +100,11 @@ export function SkillManifestSheet({ path, onClose }: { path: string; onClose: (
                   The record holds no hash this build can reproduce from the files on disk.
                 </p>
               ) : null}
-              {manifest.install_check === "unverified" ? <UpstreamCheck path={path} /> : null}
+              {/* Either verdict can be checked against the source tree: the
+                  record's own hash cannot say which files moved. */}
+              {manifest.install_check === "unverified" || manifest.install_check === "changed" ? (
+                <UpstreamCheck path={path} />
+              ) : null}
 
               {manifest.fields.length ? (
                 <dl className="manifest-fields">
