@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { EmptyState } from "../diff-sheet";
+import { SkillStateLamp } from "../lamps";
+import { NameMismatch, Reach } from "../skill-parts";
+import type { Skill } from "../types";
+import { FilterBar, FilterChips, ViewProps } from "../view-shared";
+
+type SkillFilter = "all" | Skill["state"];
+
+const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
+  { id: "all", word: "All" },
+  { id: "single", word: "Single" },
+  { id: "shared", word: "Shared" },
+  { id: "drift", word: "Drift" },
+  { id: "duplicate", word: "Duplicate" },
+];
+
+export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
+  const [filter, setFilter] = useState<SkillFilter>("all");
+  const [query, setQuery] = useState("");
+
+  if (snapshot.skills.length === 0) {
+    return (
+      <div className="canvas-inner">
+        <h1 className="page-title">Skills</h1>
+        <EmptyState title="No skills are installed">
+          Checked {snapshot.probes.filter((probe) => probe.path.includes("skill")).length} skill
+          directories across the registry. None contained a <span className="mono">SKILL.md</span>.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  // The search covers what the row shows: the name, the copies' paths and the
+  // agents in Reach. Description stays out — it is not on the table.
+  const q = query.trim().toLowerCase();
+  const skills = snapshot.skills.filter((skill) => {
+    if (filter !== "all" && skill.state !== filter) return false;
+    if (!q) return true;
+    if (skill.name.toLowerCase().includes(q)) return true;
+    if (
+      (skill.copies ?? []).some(
+        (copy) => copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
+      )
+    ) {
+      return true;
+    }
+    return (skill.agents ?? []).some((id) =>
+      (snapshot.agents.find((agent) => agent.id === id)?.name ?? id).toLowerCase().includes(q),
+    );
+  });
+
+  const narrowed = filter !== "all" || q.length > 0;
+
+  return (
+    <div className="canvas-inner">
+      <div className="page-head">
+        <h1 className="page-title">Skills</h1>
+        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+          {snapshot.counters.skills} names
+        </span>
+      </div>
+
+      <FilterChips
+        query={query}
+        onQuery={setQuery}
+        label="Filter skills"
+        placeholder="Filter by name, path or agent"
+      >
+        {SKILL_FILTERS.map((state) => (
+          <button
+            key={state.id}
+            className={`chip ${filter === state.id ? "on" : ""}`}
+            onClick={() => setFilter(state.id)}
+            aria-pressed={filter === state.id}
+          >
+            {state.word}
+          </button>
+        ))}
+      </FilterChips>
+
+      {narrowed ? (
+        <FilterBar shown={skills.length} total={snapshot.counters.skills}>
+          Filter: <b>{filter === "all" ? "all states" : filter}</b>
+          {q ? (
+            <>
+              {" "}matching <b>“{query.trim()}”</b>
+            </>
+          ) : null}
+        </FilterBar>
+      ) : null}
+
+      <div className="tablewrap" style={{ marginTop: 16 }}>
+        <table className="data">
+          <thead>
+            <tr>
+              <th scope="col">Skill</th>
+              <th scope="col">State</th>
+              <th scope="col">Reach</th>
+              <th scope="col">Copies</th>
+              <th scope="col">Path</th>
+            </tr>
+          </thead>
+          <tbody>
+            {skills.map((skill) => {
+              // The shared hub first, as in the agent panels: a skill reachable
+              // through ~/.agents should not be named by another vendor's copy.
+              const shown =
+                (skill.copies ?? []).find((copy) => !copy.owners.length && copy.place === "hub") ??
+                skill.copies?.[0];
+              return (
+                <tr
+                  key={skill.name}
+                  className={
+                    selection?.kind === "skill" && selection.name === skill.name ? "selected" : ""
+                  }
+                  tabIndex={0}
+                  onClick={() => onSelect({ kind: "skill", name: skill.name })}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelect({ kind: "skill", name: skill.name });
+                    }
+                  }}
+                >
+                  <td className="strong">
+                    {skill.name}
+                    <NameMismatch skill={skill} />
+                  </td>
+                  <td>
+                    <SkillStateLamp skill={skill} />
+                  </td>
+                  <td>
+                    <Reach skill={skill} allAgents={snapshot.agents} />
+                  </td>
+                  <td className="num">{(skill.copies ?? []).length}</td>
+                  <td className="mono">
+                    {shown?.broken ? shown.dir : (shown?.real_path ?? "—")}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {skills.length === 0 ? (
+        <EmptyState title="No skill matches this filter">
+          {snapshot.counters.skills} names are in the inventory; none match the current filter. Clear
+          it to see them all.
+        </EmptyState>
+      ) : null}
+    </div>
+  );
+}

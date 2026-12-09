@@ -1,0 +1,59 @@
+import type { Agent, InstallState, Severity, Transport } from "./types";
+
+export const TRANSPORT_WORD: Record<Transport, string> = {
+  stdio: "stdio",
+  http: "http",
+  sse: "sse",
+  in_process: "in-process",
+};
+
+export const SURFACE_WORD: Record<"cli" | "desktop" | "ide", string> = {
+  cli: "CLI",
+  desktop: "Desktop",
+  ide: "IDE",
+};
+
+export const SURFACE_STATE_WORD: Record<InstallState, string> = {
+  installed: "installed",
+  config_only: "config only",
+  not_found: "not found",
+};
+
+export const SEVERITY_GLYPH: Record<Severity, string> = { blocker: "✕", attention: "⚠", note: "○" };
+
+export const SEVERITY_WORD: Record<Severity, string> = { blocker: "Blocker", attention: "Attention", note: "Note" };
+
+export function relativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "just now";
+  const seconds = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (seconds < 5) return "just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
+
+export function shortName(agent: Agent | string): string {
+  const name = typeof agent === "string" ? agent : agent.name;
+  const words = name.split(/[\s_-]+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
+
+export function glyphFor(agent: Agent | string): string {
+  const name = typeof agent === "string" ? agent : agent.name;
+  const words = name.split(/\s+/).filter(Boolean);
+  return words.length > 1 ? (words[0][0] + words[1][0]).toUpperCase() : name.slice(0, 2).toUpperCase();
+}
+
+/// A path short enough for the inspector column: app-support boilerplate is
+/// collapsed, and a skill shows the directory it sits in (its name is already
+/// on the line above) while an MCP server shows the file it came from.
+export function shortPath(path: string, kind: "file" | "dir") {
+  const cut = path.lastIndexOf("/");
+  const base = kind === "dir" && cut > 0 ? path.slice(0, cut) : path;
+  return base.replace(/^~\/Library\/Application Support\//, "~/…/");
+}

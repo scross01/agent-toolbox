@@ -9,14 +9,17 @@ import {
   type Loaded,
 } from "./api";
 import type { McpServer, Plan, Selection, View } from "./types";
-import {
-  CommandPalette,
-  DiffSheet,
-  Inspector,
-  copyText,
-  relativeTime,
-} from "./parts";
-import { AgentsView, FindingsView, McpView, Overview, SkillsView, UsageView } from "./views";
+import { DiffSheet } from "./diff-sheet";
+import { relativeTime } from "./format";
+import { Inspector } from "./inspector";
+import { copyText } from "./mono";
+import { CommandPalette } from "./palette";
+import { AgentsView } from "./views/agents-view";
+import { FindingsView } from "./views/findings-view";
+import { McpView } from "./views/mcp-view";
+import { Overview } from "./views/overview";
+import { SkillsView } from "./views/skills-view";
+import { UsageView } from "./views/usage-view";
 
 const NAV: Array<{ view: View; label: string }> = [
   { view: "overview", label: "Overview" },

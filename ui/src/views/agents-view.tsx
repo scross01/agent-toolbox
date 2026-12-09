@@ -1,0 +1,264 @@
+import { useMemo, useState } from "react";
+import { AgentMark } from "../agent-mark";
+import { EmptyState } from "../diff-sheet";
+import { Stamp } from "../lamps";
+import type { Agent, Selection, Surface } from "../types";
+import { FilterBar, FilterChips, ViewProps } from "../view-shared";
+
+/// Which surfaces are installed, side by side: `CLI`, `Desktop`, `CLI Desktop`.
+/// A vendor that ships both is the case this column exists for.
+function SurfaceChips({ agent }: { agent: Agent }) {
+  const installed = (agent.surfaces ?? []).filter((s) => s.state === "installed");
+  const configured = (agent.surfaces ?? []).filter((s) => s.state === "config_only");
+  const shown = installed.length ? installed : configured;
+  if (shown.length === 0) return <span className="dim">—</span>;
+  return (
+    <span style={{ display: "inline-flex", gap: 4 }}>
+      {shown.map((surface) => (
+        <span
+          key={surface.surface}
+          className={`stamp ${installed.length ? "installed" : "config_only"}`}
+        >
+          {surface.surface === "cli" ? "CLI" : surface.surface === "desktop" ? "Desktop" : "IDE"}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function AgentTable({
+  agents,
+  selection,
+  onSelect,
+  compact,
+}: {
+  agents: Agent[];
+  selection: Selection;
+  onSelect: (selection: Selection) => void;
+  compact?: boolean;
+}) {
+  const [sort, setSort] = useState<{ key: keyof Agent | "state"; dir: 1 | -1 }>({ key: "name", dir: 1 });
+
+  const rows = useMemo(() => {
+    const copy = [...agents];
+    copy.sort((a, b) => {
+      const av = a[sort.key as keyof Agent];
+      const bv = b[sort.key as keyof Agent];
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * sort.dir;
+      return String(av ?? "").localeCompare(String(bv ?? "")) * sort.dir;
+    });
+    return copy;
+  }, [agents, sort]);
+
+  const header = (key: keyof Agent | "state", label: string, numeric = false) => (
+    <th
+      scope="col"
+      className={numeric ? "num" : ""}
+      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        className="th-sort"
+        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+      >
+        {label}
+        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      </button>
+    </th>
+  );
+
+  return (
+    <div className="tablewrap">
+      <table className="data">
+        <thead>
+          <tr>
+            {header("name", "Agent")}
+            {header("state", "State")}
+            <th scope="col">Surfaces</th>
+            {header("mcp_servers", "MCP", true)}
+            {header("skills", "Skills", true)}
+            {header("sessions", "Sessions", true)}
+            {compact ? null : <th scope="col">Binary</th>}
+            {compact ? null : header("last_used", "Last used")}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((agent) => (
+            <tr
+              key={agent.id}
+              className={[
+                selection?.kind === "agent" && selection.id === agent.id ? "selected" : "",
+                agent.discontinued ? "muted" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              tabIndex={0}
+              onClick={() => onSelect({ kind: "agent", id: agent.id })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelect({ kind: "agent", id: agent.id });
+                }
+              }}
+            >
+              <td className="strong">
+                <span className="namecell">
+                  <AgentMark id={agent.id} size={14} title={agent.name} />
+                  {agent.name}
+                  {agent.discontinued ? (
+                    <span className="micro">discontinued</span>
+                  ) : null}
+                </span>
+              </td>
+                              <td>
+                <Stamp state={agent.state} />
+              </td>
+              <td>
+                <SurfaceChips agent={agent} />
+              </td>
+              <td className="num" title={`${agent.mcp_shared} read in from other agents`}>
+                {agent.mcp_servers}
+                {agent.mcp_shared > 0 ? <span className="micro"> +{agent.mcp_shared}</span> : null}
+              </td>
+              <td className="num" title={`${agent.skills_shared} read in from shared directories`}>
+                {agent.skills}
+                {agent.skills_shared > 0 ? <span className="micro"> +{agent.skills_shared}</span> : null}
+              </td>
+              <td className="num">
+                {agent.sessions !== undefined ? (
+                  agent.sessions
+                ) : agent.monitored === false ? (
+                  <span
+                    className="monitored-x"
+                    role="img"
+                    title="Agents View does not monitor this agent"
+                    aria-label="Not monitored by Agents View"
+                  >
+                    ×
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </td>
+              {compact ? null : <td className="mono">{agent.binary ?? "—"}</td>}
+              {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/// Surfaces an agent can be present on. A registry entry detects all three and
+/// marks the ones it is not on as `not_found`, so a filter only counts a
+/// surface that is actually installed or configured.
+const SURFACE_FILTERS: { id: Surface; word: string }[] = [
+  { id: "desktop", word: "Desktop" },
+  { id: "cli", word: "CLI" },
+  { id: "ide", word: "IDE" },
+];
+
+export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
+  const [filter, setFilter] = useState<"all" | "installed" | "config_only" | "not_found">("all");
+  const [surfaces, setSurfaces] = useState<Surface[]>([]);
+  const [query, setQuery] = useState("");
+
+  const toggleSurface = (surface: Surface) =>
+    setSurfaces((current) =>
+      current.includes(surface)
+        ? current.filter((item) => item !== surface)
+        : [...current, surface],
+    );
+
+  const agents = snapshot.agents.filter((agent) => {
+    if (filter !== "all" && agent.state !== filter) return false;
+    if (
+      surfaces.length > 0 &&
+      !agent.surfaces.some(
+        (entry) => surfaces.includes(entry.surface) && entry.state !== "not_found",
+      )
+    ) {
+      return false;
+    }
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      agent.name.toLowerCase().includes(q) ||
+      (agent.binary ?? "").toLowerCase().includes(q) ||
+      agent.roots.some((root) => root.path.toLowerCase().includes(q))
+    );
+  });
+
+  const narrowed = filter !== "all" || surfaces.length > 0 || query.trim().length > 0;
+
+  return (
+    <div className="canvas-inner">
+      <div className="page-head">
+        <h1 className="page-title">Agents</h1>
+        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+          {snapshot.counters.agents} in inventory
+        </span>
+      </div>
+
+      <FilterChips
+        query={query}
+        onQuery={setQuery}
+        label="Filter agents"
+        placeholder="Filter by name or path"
+      >
+        {(["all", "installed", "config_only", "not_found"] as const).map((state) => (
+          <button
+            key={state}
+            className={`chip ${filter === state ? "on" : ""}`}
+            onClick={() => setFilter(state)}
+            aria-pressed={filter === state}
+          >
+            {state === "all" ? "All" : state === "config_only" ? "Config only" : state === "not_found" ? "Not found" : "Installed"}
+          </button>
+        ))}
+        <span className="chip-sep" aria-hidden="true" />
+        <span className="micro" style={{ alignSelf: "center", color: "var(--ink-faint)" }}>
+          surface
+        </span>
+        {SURFACE_FILTERS.map((surface) => (
+          <button
+            key={surface.id}
+            className={`chip ${surfaces.includes(surface.id) ? "on" : ""}`}
+            onClick={() => toggleSurface(surface.id)}
+            aria-pressed={surfaces.includes(surface.id)}
+          >
+            {surface.word}
+          </button>
+        ))}
+      </FilterChips>
+
+      {narrowed ? (
+        <FilterBar shown={agents.length} total={snapshot.counters.agents}>
+          Filter: <b>{filter === "all" ? "all states" : filter.replace("_", " ")}</b>
+          {surfaces.length > 0 ? (
+            <>
+              {" "}
+              on <b>{surfaces.map((surface) => SURFACE_FILTERS.find((f) => f.id === surface)!.word).join(" or ")}</b>
+            </>
+          ) : null}
+          {query.trim() ? (
+            <>
+              {" "}matching <b>“{query.trim()}”</b>
+            </>
+          ) : null}
+        </FilterBar>
+      ) : null}
+
+      <div className="section" style={{ marginTop: 16 }}>
+        <AgentTable agents={agents} selection={selection} onSelect={onSelect} />
+        {agents.length === 0 ? (
+          <EmptyState title="No agent matches this filter">
+            {snapshot.counters.agents} agents are in the inventory; none match the current filter.
+            Clear it to see them all.
+          </EmptyState>
+        ) : null}
+      </div>
+    </div>
+  );
+}
