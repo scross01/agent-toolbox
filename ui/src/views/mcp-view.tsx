@@ -88,7 +88,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
         </div>
       ) : null}
 
-      <div className="section" style={{ marginTop: 12 }}>
+      <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <div className="matrix-wrap">
           <table className="jack">
             <thead>
@@ -130,7 +130,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
                     </button>
                     {divergent.has(name) ? (
                       <span
-                        style={{ marginLeft: 8 }}
+                        style={{ marginLeft: "var(--space-2)" }}
                         title={`differs in ${divergent.get(name)!.join(", ")}`}
                       >
                         <Lamp tone="attention" glyph="⚠">
@@ -208,7 +208,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
             <span className="hole absent" /> <span className="micro">Absent</span>
           </span>
         </div>
-        <p className="dim" style={{ fontSize: 11.5, marginTop: 10 }}>
+        <p className="dim" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
           Select a port to open its source in the inspector. Double-click toggles a server, always
           behind a diff.
         </p>

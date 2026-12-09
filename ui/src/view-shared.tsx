@@ -20,7 +20,7 @@ const FILTER_INPUT_STYLE: CSSProperties = {
   borderRadius: 3,
   color: "var(--ink)",
   fontFamily: "var(--ui)",
-  fontSize: 12,
+  fontSize: "var(--font-small)",
   // Its own full-width line under the chips: the canvas is narrow, and a field
   // that jumps between one line and two reads as misplaced.
   width: "100%",

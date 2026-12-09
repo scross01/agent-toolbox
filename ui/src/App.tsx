@@ -12,7 +12,6 @@ import type { McpServer, Plan, Selection, View } from "./types";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
 import { Inspector } from "./inspector";
-import { copyText } from "./mono";
 import { CommandPalette } from "./palette";
 import { AgentsView } from "./views/agents-view";
 import { FindingsView } from "./views/findings-view";
@@ -75,6 +74,17 @@ const SOURCE_NOTE: Record<Loaded["source"], string | null> = {
   server: null,
   static: "Loaded a saved snapshot; Rescan needs the local server or the desktop app.",
   demo: "Sample data: no snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+  empty: "No snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+};
+
+/// What the strip and the note call each source. `tauri` and `server` need no
+/// note; the rest must say where their rows came from, or that there are none.
+const SOURCE_WORD: Record<Loaded["source"], string | null> = {
+  tauri: null,
+  server: null,
+  static: "Saved snapshot",
+  demo: "Sample data",
+  empty: "No data",
 };
 
 export default function App() {
@@ -206,6 +216,7 @@ export default function App() {
 
   const { snapshot } = loaded;
   const note = SOURCE_NOTE[loaded.source];
+  const word = SOURCE_WORD[loaded.source];
 
   const shared = {
     snapshot,
@@ -230,7 +241,7 @@ export default function App() {
           <span>Agent Toolbox</span>
           <span aria-hidden="true">/</span>
           <b>{NAV.find((item) => item.view === view)?.label}</b>
-          {note ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {loaded.source === "demo" ? "sample data" : "saved snapshot"}</span> : null}
+          {word ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {word.toLowerCase()}</span> : null}
         </div>
 
         <button className="searchbox" onClick={() => setPalette(true)} aria-label="Open search">
@@ -311,7 +322,7 @@ export default function App() {
         {note ? (
           <div className="canvas-inner" style={{ paddingBottom: 0 }}>
             <div className="filterbar" style={{ marginTop: 0, borderLeftColor: "var(--lamp-attention)" }}>
-              <b>{loaded.source === "demo" ? "Sample data" : "Saved snapshot"}</b>
+              <b>{word}</b>
               <span className="dim">· {note}</span>
             </div>
           </div>
@@ -367,5 +378,3 @@ export default function App() {
     </div>
   );
 }
-
-export { copyText };

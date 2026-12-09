@@ -50,7 +50,7 @@ export function DiffSheet({
         ))}
       </div>
       <div className="diffsheet-foot">
-        <span className="dim" style={{ fontSize: 12 }}>
+        <span className="dim" style={{ fontSize: "var(--font-small)" }}>
           A backup is written before the change and <span className="mono">atb undo</span> restores it.
         </span>
         <span style={{ marginLeft: "auto" }} />

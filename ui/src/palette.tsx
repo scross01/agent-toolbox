@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AgentMark } from "./agent-mark";
 import { useFocusTrap } from "./focus";
 import type { Selection, Snapshot, View } from "./types";
 

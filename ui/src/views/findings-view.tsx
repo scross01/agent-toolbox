@@ -24,7 +24,7 @@ export function FindingsView({ snapshot, selection, onSelect }: ViewProps) {
           {snapshot.counters.findings} total · unfiltered
         </span>
       </div>
-      <div className="section" style={{ marginTop: 12 }}>
+      <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <FindingList
           findings={snapshot.findings}
           agents={snapshot.agents}

@@ -43,12 +43,6 @@ export function shortName(agent: Agent | string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-export function glyphFor(agent: Agent | string): string {
-  const name = typeof agent === "string" ? agent : agent.name;
-  const words = name.split(/\s+/).filter(Boolean);
-  return words.length > 1 ? (words[0][0] + words[1][0]).toUpperCase() : name.slice(0, 2).toUpperCase();
-}
-
 /// A path short enough for the inspector column: app-support boilerplate is
 /// collapsed, and a skill shows the directory it sits in (its name is already
 /// on the line above) while an MCP server shows the file it came from.

@@ -250,7 +250,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         </FilterBar>
       ) : null}
 
-      <div className="section" style={{ marginTop: 16 }}>
+      <div className="section" style={{ marginTop: "var(--space-5)" }}>
         <AgentTable agents={agents} selection={selection} onSelect={onSelect} />
         {agents.length === 0 ? (
           <EmptyState title="No agent matches this filter">

@@ -66,7 +66,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
           />
         )}
         {snapshot.findings.length > OVERVIEW_FINDINGS ? (
-          <button className="iconbtn" style={{ marginTop: 10 }} onClick={() => onNavigate("findings")}>
+          <button className="iconbtn" style={{ marginTop: "var(--space-3)" }} onClick={() => onNavigate("findings")}>
             {snapshot.findings.length - OVERVIEW_FINDINGS} more in Findings →
           </button>
         ) : null}

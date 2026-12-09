@@ -84,14 +84,14 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
   };
 
   return (
-    <div className="section" style={{ marginTop: 24 }}>
+    <div className="section" style={{ marginTop: "var(--space-7)" }}>
       <div className="section-head">
         <span className="title">Agents View endpoint</span>
         <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
           {config.agentsview_url ? "set in config" : "auto-detected"}
         </span>
       </div>
-      <p className="dim" style={{ marginTop: 8 }}>
+      <p className="dim" style={{ marginTop: "var(--space-2)" }}>
         Agents View usually answers on {config.default_url}. Point this at wherever its daemon is
         running now; the value is saved to <span className="mono">{config.config_file}</span> and
         read by the next scan.
@@ -127,11 +127,11 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
         </button>
       </form>
       {error ? (
-        <p className="faint" style={{ marginTop: 8, color: "var(--lamp-broken)" }}>
+        <p className="faint" style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}>
           {error}
         </p>
       ) : saved ? (
-        <p className="faint" style={{ marginTop: 8 }}>
+        <p className="faint" style={{ marginTop: "var(--space-2)" }}>
           Saved. The endpoint takes effect on the next scan.
         </p>
       ) : null}
@@ -151,7 +151,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             reading Agents View…
           </span>
         </div>
-        <p className="dim" style={{ marginTop: 16 }}>
+        <p className="dim" style={{ marginTop: "var(--space-5)" }}>
           Usage is read from Agents View's API when this destination opens. The inventory scan is
           already complete without it.
         </p>
@@ -171,14 +171,14 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           </span>
         </div>
 
-        <div className="section" style={{ marginTop: 16 }}>
+        <div className="section" style={{ marginTop: "var(--space-5)" }}>
           <div className="section-head">
             <span className="title">{copy.title}</span>
           </div>
-          <p className="dim" style={{ marginTop: 10 }}>
+          <p className="dim" style={{ marginTop: "var(--space-3)" }}>
             {copy.body}
           </p>
-          <dl className="kv" style={{ marginTop: 12 }}>
+          <dl className="kv" style={{ marginTop: "var(--space-4)" }}>
             {usage.endpoint ? (
               <>
                 <dt>Endpoint called</dt>
@@ -206,7 +206,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
               Recheck
             </button>
           </div>
-          <p className="faint" style={{ fontSize: 11.5, marginTop: 12 }}>
+          <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-4)" }}>
             {copy.note} Every other destination stays intact, and no count on this panel reads zero
             because of it.
           </p>
@@ -271,7 +271,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         </div>
         <div className="counter">
           <span className="micro">API</span>
-          <span className="num" style={{ fontSize: 20, lineHeight: "36px" }}>
+          <span className="num" style={{ fontSize: "var(--font-display)", lineHeight: "36px" }}>
             v1
           </span>
           <span className="micro" style={{ color: "var(--ink-faint)" }}>
@@ -281,7 +281,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.sessions_detail ? (
-        <p className="faint" style={{ fontSize: 11.5, marginTop: 10 }}>
+        <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
           Session counts are unknown: Agents View {usage.sessions_detail}. Rows without a count show
           a dash, and so does the session total.
         </p>
@@ -293,7 +293,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         usage, and tokens and cost cover every session in its archive.
       </p>
 
-      <div className="tablewrap" style={{ marginTop: 20 }}>
+      <div className="tablewrap" style={{ marginTop: "var(--space-6)" }}>
         <table className="data">
           <thead>
             <tr>
@@ -336,7 +336,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.unmapped && usage.unmapped.length > 0 ? (
-        <p className="faint" style={{ fontSize: 11.5, marginTop: 10 }}>
+        <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
           Not mapped to a registry row:{" "}
           {usage.unmapped
             .map((harness) => {
@@ -351,7 +351,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         </p>
       ) : null}
 
-      <p className="faint" style={{ fontSize: 11.5, marginTop: 10 }}>
+      <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
         {totalSessions === null ? "Sessions unknown" : `${totalSessions.toLocaleString()} sessions`}{" "}
         and {totalTokens === null ? "an unreported token total" : `${totalTokens.toLocaleString()} output tokens`}{" "}
         across the fleet. A dash means Agents View did not report a value, not that it is zero.

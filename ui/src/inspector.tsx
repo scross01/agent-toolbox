@@ -53,7 +53,7 @@ export function Inspector({
   selection,
   onClose,
   onToggleServer,
-  onAskApply,
+  onAskApply: _onAskApply,
 }: {
   snapshot: Snapshot;
   selection: Selection;
@@ -68,7 +68,6 @@ export function Inspector({
       : undefined;
   const overviewName = selection?.kind === "server_overview" ? selection.name : undefined;
   const overview = overviewName ? snapshot.mcp.filter((s) => s.name === overviewName) : [];
-  const overviewEnabled = overview.filter((s) => s.enabled).length;
   // One line per agent, not per declaration: an agent can list the same server
   // in two files, and the overview is about who has it, not how many times.
   const overviewByAgent = Array.from(
@@ -134,7 +133,7 @@ export function Inspector({
           </div>
           <div className="field">
             <span className="micro">Probed paths</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 4 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: "var(--space-1)" }}>
               {snapshot.probes.slice(0, 40).map((probe: Probe) => (
                 <div key={probe.path} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
                   <span
@@ -157,7 +156,7 @@ export function Inspector({
               ))}
             </div>
           </div>
-          <p className="dim" style={{ margin: 0, fontSize: 12 }}>
+          <p className="dim" style={{ margin: 0, fontSize: "var(--font-small)" }}>
             Select a row to see the file and line it came from.
           </p>
         </div>
@@ -546,7 +545,7 @@ export function Inspector({
             >
               {SEVERITY_WORD[finding.severity]}
             </Lamp>
-            <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 12.5, lineHeight: "19px" }}>{finding.detail}</p>
+            <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: "var(--font-body)", lineHeight: "19px" }}>{finding.detail}</p>
             <div className="field">
               <span className="micro">Evidence</span>
               <span className="value">
