@@ -207,81 +207,90 @@ fn value_bounds(b: &[u8], i: usize) -> Option<(usize, usize)> {
             while j < b.len() && !matches!(b[j], b',' | b'}' | b']') {
                 j += 1;
             }
+            // The trailing space before the delimiter belongs to the layout,
+            // not the scalar: a splice must leave it in place.
+            while j > i && (b[j - 1] as char).is_whitespace() {
+                j -= 1;
+            }
             Some((i, j))
         }
     }
 }
 
-/// Insert or replace `name` inside the object stored under `key`, preserving all
-/// comments and formatting outside the touched member.
-pub fn upsert_member(
+/// Insert or replace `member` inside the object `name` that sits under the root
+/// key `key`. Only that member's text changes: every other byte, comment and
+/// line break stays as it was, so a toggle shows a one-line diff.
+pub fn upsert_nested_member(
     src: &str,
     key: &str,
     name: &str,
+    member: &str,
     value_json: &str,
 ) -> Result<String, EditError> {
-    let member = format!("{}: {}", serde_json::to_string(name).unwrap(), value_json);
-    match value_span(src, key) {
-        Some((start, end)) => {
-            // Replace an existing member of the same name if present.
-            if let Some((ms, me)) = member_span(src, start, end, name) {
-                let mut out = String::with_capacity(src.len() + member.len());
-                out.push_str(&src[..ms]);
-                out.push_str(&member);
-                out.push_str(&src[me..]);
-                reparse(&strip_comments(&strip_trailing_commas(&out)))?;
-                return Ok(out);
-            }
-            let indent = indent_for(src, start + 1);
-            let inner = src[start + 1..end - 1].trim_end();
-            let needs_comma = !inner.trim_end().ends_with('{') && !inner.trim().is_empty();
-            let insertion = if needs_comma {
-                format!(",\n{indent}{member}")
-            } else if inner.trim().is_empty() {
-                format!("\n{indent}{member}\n")
-            } else {
-                format!(",\n{indent}{member}")
-            };
-            let mut out = String::with_capacity(src.len() + insertion.len());
-            out.push_str(&src[..end - 1]);
-            out.push_str(&insertion);
-            out.push_str(&src[end - 1..]);
-            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
-            Ok(out)
-        }
-        None => {
-            // No such key: add the whole object.
-            let span =
-                root_span(src).ok_or_else(|| EditError::Malformed("no root object".into()))?;
-            let indent = indent_for(src, span.0 + 1);
-            let block = format!(
-                "{}{}: {{\n{}{}\n{indent}}}",
-                indent,
-                serde_json::to_string(key).unwrap(),
-                indent,
-                member,
-                indent = indent
-            );
-            let inner = src[span.0 + 1..span.1 - 1].trim_end();
-            let insertion = if inner.trim().is_empty() {
-                format!("\n{block}\n")
-            } else {
-                format!(",\n{block}")
-            };
-            let mut out = String::with_capacity(src.len() + insertion.len());
-            out.push_str(&src[..span.1 - 1]);
-            out.push_str(&insertion);
-            out.push_str(&src[span.1 - 1..]);
-            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
-            Ok(out)
-        }
+    let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
+    let (_, value_start, value_end) = member_span(src, start, end, name)
+        .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
+    if !src[value_start..].starts_with('{') || value_end <= value_start + 1 {
+        return Err(EditError::Malformed(format!(
+            "{key}.{name} is not an object"
+        )));
     }
+
+    let body = &src[value_start + 1..value_end - 1];
+    // Follow the spacing the object already uses, so a compact entry stays
+    // compact and a spaced one keeps its space after the colon.
+    let colon = if body.contains("\": ") { ": " } else { ":" };
+    let text = format!(
+        "{}{colon}{value_json}",
+        serde_json::to_string(member).unwrap()
+    );
+
+    if let Some((ms, _, me)) = member_span(src, value_start, value_end, member) {
+        let mut out = String::with_capacity(src.len() + text.len());
+        out.push_str(&src[..ms]);
+        out.push_str(&text);
+        out.push_str(&src[me..]);
+        reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+        return Ok(out);
+    }
+
+    // Keep the trailing whitespace before `}` so the closing brace stays on
+    // its own line, at the indentation it already had.
+    let trimmed_end = value_start + 1 + body.trim_end().len();
+    let mut insertion = String::with_capacity(text.len() + 16);
+    if body.contains('\n') {
+        let indent: String = body
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| {
+                line.chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !src[..trimmed_end].ends_with(',') {
+            insertion.push(',');
+        }
+        insertion.push('\n');
+        insertion.push_str(&indent);
+        insertion.push_str(&text);
+    } else {
+        insertion.push_str(if body.contains(", ") { ", " } else { "," });
+        insertion.push_str(&text);
+    }
+
+    let mut out = String::with_capacity(src.len() + insertion.len());
+    out.push_str(&src[..trimmed_end]);
+    out.push_str(&insertion);
+    out.push_str(&src[trimmed_end..]);
+    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+    Ok(out)
 }
 
 /// Remove `name` from the object stored under `key`.
 pub fn remove_member(src: &str, key: &str, name: &str) -> Result<String, EditError> {
     let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
-    let (ms, me) = member_span(src, start, end, name)
+    let (ms, _, me) = member_span(src, start, end, name)
         .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
     // Swallow the separating comma that precedes or follows the removed member.
     let b = src.as_bytes();
@@ -315,17 +324,9 @@ pub fn remove_member(src: &str, key: &str, name: &str) -> Result<String, EditErr
     Ok(out)
 }
 
-fn root_span(src: &str) -> Option<(usize, usize)> {
-    let b = src.as_bytes();
-    let start = skip_ws_comments(b, 0);
-    if start >= b.len() || b[start] != b'{' {
-        return None;
-    }
-    value_bounds(b, start)
-}
-
-/// Span of `name`'s member (key through value) inside the object `[start, end)`.
-fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize, usize)> {
+/// Spans of `name`'s member inside the object `[start, end)`: key start, value
+/// start and value end.
+fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize, usize, usize)> {
     let b = src.as_bytes();
     let mut i = skip_ws_comments(b, start + 1);
     while i < end {
@@ -343,9 +344,9 @@ fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize
             return None;
         }
         j = skip_ws_comments(b, j + 1);
-        let (_, v_end) = value_bounds(b, j)?;
+        let (v_start, v_end) = value_bounds(b, j)?;
         if key_name == name {
-            return Some((i, v_end));
+            return Some((i, v_start, v_end));
         }
         i = skip_ws_comments(b, v_end);
         if i < end && b[i] == b',' {
@@ -355,21 +356,6 @@ fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize
         }
     }
     None
-}
-
-fn indent_for(src: &str, object_start: usize) -> String {
-    // Infer one level of indentation from the first indented line inside the object.
-    let rest = &src[object_start..];
-    for line in rest.lines().take(6) {
-        let ws: String = line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .collect();
-        if !ws.is_empty() {
-            return format!("{ws}  ");
-        }
-    }
-    "  ".to_string()
 }
 
 fn reparse(text: &str) -> Result<(), EditError> {
@@ -449,33 +435,78 @@ mod tests {
         assert_eq!(parsed["mcp"]["context7"]["url"], "https://x");
     }
 
+    /// The shape `claude.json` uses: one server per pretty-printed block.
+    const CLAUDE: &str = r#"{
+  "mcpServers": {
+    "solidcraft": {
+      "args": [
+        "mcp"
+      ],
+      "command": "/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli",
+      "type": "stdio"
+    },
+    "other": {
+      "command": "other-cli"
+    }
+  }
+}"#;
+
     #[test]
-    fn insert_preserves_comment_and_is_valid() {
-        let out = upsert_member(
-            DOC,
-            "mcp",
-            "posthog",
-            r#"{"type":"remote","url":"https://y"}"#,
-        )
-        .unwrap();
-        assert!(out.contains("// hand-maintained, keep this comment"));
-        let parsed = parse_jsonc(&out).unwrap();
-        assert_eq!(parsed["mcp"]["posthog"]["url"], "https://y");
-        assert_eq!(parsed["mcp"]["context7"]["url"], "https://x");
+    fn nested_insert_adds_one_line_and_keeps_the_block() {
+        let out =
+            upsert_nested_member(CLAUDE, "mcpServers", "solidcraft", "enabled", "false").unwrap();
+        assert_eq!(
+            out,
+            CLAUDE.replace(
+                "      \"type\": \"stdio\"\n",
+                "      \"type\": \"stdio\",\n      \"enabled\": false\n"
+            )
+        );
     }
 
     #[test]
-    fn replace_updates_in_place() {
-        let out = upsert_member(
-            DOC,
-            "mcp",
-            "context7",
-            r#"{"type":"remote","url":"https://z"}"#,
-        )
-        .unwrap();
-        let parsed = parse_jsonc(&out).unwrap();
-        assert_eq!(parsed["mcp"]["context7"]["url"], "https://z");
-        assert!(out.contains("keep this comment"));
+    fn nested_replace_changes_only_the_value() {
+        let disabled = CLAUDE.replace(
+            "\"type\": \"stdio\"",
+            "\"type\": \"stdio\",\n      \"enabled\": true",
+        );
+        let out = upsert_nested_member(&disabled, "mcpServers", "solidcraft", "enabled", "false")
+            .unwrap();
+        assert_eq!(
+            out,
+            disabled.replace("\"enabled\": true", "\"enabled\": false")
+        );
+    }
+
+    #[test]
+    fn nested_insert_keeps_a_comment_and_a_compact_object_compact() {
+        let out = upsert_nested_member(DOC, "mcp", "context7", "enabled", "false").unwrap();
+        assert!(out.contains("// hand-maintained, keep this comment"));
+        assert!(
+            out.contains(r#""url": "https://x", "enabled": false"#),
+            "{out}"
+        );
+        assert_eq!(
+            parse_jsonc(&out).unwrap()["mcp"]["context7"]["enabled"],
+            false
+        );
+    }
+
+    #[test]
+    fn nested_insert_does_not_double_a_trailing_comma() {
+        let doc = "{\n  \"mcp\": {\n    \"a\": {\n      \"type\": \"stdio\",\n    },\n  },\n}";
+        let out = upsert_nested_member(doc, "mcp", "a", "enabled", "false").unwrap();
+        assert!(
+            out.contains("\"type\": \"stdio\",\n      \"enabled\": false\n"),
+            "{out}"
+        );
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn a_missing_server_is_not_invented() {
+        assert!(upsert_nested_member(CLAUDE, "mcpServers", "missing", "enabled", "false").is_err());
+        assert!(upsert_nested_member(CLAUDE, "nope", "solidcraft", "enabled", "false").is_err());
     }
 
     #[test]

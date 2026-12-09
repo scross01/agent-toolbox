@@ -56,21 +56,16 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
         })?;
 
     let after = match source.format {
-        McpFormat::Json | McpFormat::Jsonc => {
-            let value = jsonc::parse_jsonc(&before)
-                .map_err(|error| format!("{} does not parse: {error}", server.source.file))?;
-            let mut object = value
-                .get(source.key)
-                .and_then(|node| node.get(name))
-                .and_then(|node| node.as_object())
-                .cloned()
-                .unwrap_or_default();
-            object.insert("enabled".into(), serde_json::Value::Bool(enabled));
-            let text = serde_json::to_string(&serde_json::Value::Object(object))
-                .map_err(|error| error.to_string())?;
-            jsonc::upsert_member(&before, source.key, name, &text)
-                .map_err(|error| error.to_string())?
-        }
+        // Splice only the `enabled` member; the entry keeps its own line
+        // breaks, ordering and indentation, so the diff is one line.
+        McpFormat::Json | McpFormat::Jsonc => jsonc::upsert_nested_member(
+            &before,
+            source.key,
+            name,
+            "enabled",
+            if enabled { "true" } else { "false" },
+        )
+        .map_err(|error| format!("{}: {error}", server.source.file))?,
         // Defence in depth: `server.writable` already refused the row, and a
         // future YAML writer must replace this arm deliberately.
         McpFormat::Yaml | McpFormat::YamlList => {
