@@ -206,7 +206,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
               Recheck
             </button>
           </div>
-          <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-4)" }}>
+          <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-4)" }}>
             {copy.note} Every other destination stays intact, and no count on this panel reads zero
             because of it.
           </p>
@@ -281,7 +281,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.sessions_detail ? (
-        <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
+        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
           Session counts are unknown: Agents View {usage.sessions_detail}. Rows without a count show
           a dash, and so does the session total.
         </p>
@@ -336,7 +336,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.unmapped && usage.unmapped.length > 0 ? (
-        <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
+        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
           Not mapped to a registry row:{" "}
           {usage.unmapped
             .map((harness) => {
@@ -351,7 +351,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         </p>
       ) : null}
 
-      <p className="faint" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
+      <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
         {totalSessions === null ? "Sessions unknown" : `${totalSessions.toLocaleString()} sessions`}{" "}
         and {totalTokens === null ? "an unreported token total" : `${totalTokens.toLocaleString()} output tokens`}{" "}
         across the fleet. A dash means Agents View did not report a value, not that it is zero.

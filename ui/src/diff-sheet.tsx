@@ -65,20 +65,3 @@ export function DiffSheet({
   );
 }
 
-export function EmptyState({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="empty">
-      <span className="title">{title}</span>
-      <p>{children}</p>
-      {action}
-    </div>
-  );
-}

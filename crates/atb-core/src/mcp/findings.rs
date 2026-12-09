@@ -126,19 +126,15 @@ pub(super) fn value_deltas(group: &[&McpServer]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn env_of(server: &McpServer) -> BTreeMap<String, String> {
+fn env_of(server: &McpServer) -> BTreeMap<String, String> {
     server.env.clone()
 }
 
-pub(super) fn headers_of(server: &McpServer) -> BTreeMap<String, String> {
+fn headers_of(server: &McpServer) -> BTreeMap<String, String> {
     server.headers.clone()
 }
 
-pub(super) fn push_scalar(
-    out: &mut Vec<String>,
-    label: &str,
-    values: impl IntoIterator<Item = String>,
-) {
+fn push_scalar(out: &mut Vec<String>, label: &str, values: impl IntoIterator<Item = String>) {
     let distinct: BTreeSet<String> = values.into_iter().collect();
     if distinct.len() > 1 {
         let shown: Vec<String> = distinct.iter().take(2).map(|v| brief(v)).collect();
@@ -147,7 +143,7 @@ pub(super) fn push_scalar(
 }
 
 /// Keep a value readable inside one finding line.
-pub(super) fn brief(value: &str) -> String {
+fn brief(value: &str) -> String {
     let value = value.trim();
     if value.is_empty() {
         return "(none)".to_string();
@@ -159,7 +155,7 @@ pub(super) fn brief(value: &str) -> String {
     }
 }
 
-pub(super) fn transport_word(transport: Transport) -> &'static str {
+fn transport_word(transport: Transport) -> &'static str {
     match transport {
         Transport::Stdio => "stdio",
         Transport::Http => "http",

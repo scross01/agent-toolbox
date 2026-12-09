@@ -1,11 +1,11 @@
-//! MCP configuration readers.
+//! MCP servers as each vendor declares them.
 //!
 //! Each vendor keeps servers in its own shape. Everything is normalised into
 //! `McpServer`, provenance is preserved, and secret-looking values are replaced
-//! before the server leaves this module.
+//! before the row leaves the readers.
 //!
-//! The readers live in `readers`, the findings in `findings`; this module keeps
-//! the orchestration.
+//! The readers live in `readers`, the findings in `findings`; this module reads
+//! every registered source and publishes the rows.
 
 mod findings;
 mod readers;

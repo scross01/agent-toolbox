@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { EmptyState } from "../diff-sheet";
+import { EmptyState } from "../empty-state";
 import { Lamp } from "../lamps";
 import { divergenceFields, portState, type PortState } from "../mcp-parts";
 import type { McpServer } from "../types";
@@ -208,7 +208,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer }: ViewP
             <span className="hole absent" /> <span className="micro">Absent</span>
           </span>
         </div>
-        <p className="dim" style={{ fontSize: "var(--font-micro)", marginTop: "var(--space-3)" }}>
+        <p className="dim" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
           Select a port to open its source in the inspector. Double-click toggles a server, always
           behind a diff.
         </p>

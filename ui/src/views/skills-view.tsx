@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EmptyState } from "../diff-sheet";
+import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
 import { NameMismatch, Reach } from "../skill-parts";
 import type { Skill } from "../types";

@@ -1,4 +1,4 @@
-import { EmptyState } from "../diff-sheet";
+import { EmptyState } from "../empty-state";
 import { FindingList } from "../findings-parts";
 import { StateStrip } from "../lamps";
 import { copyText } from "../mono";

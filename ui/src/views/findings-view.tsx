@@ -1,4 +1,4 @@
-import { EmptyState } from "../diff-sheet";
+import { EmptyState } from "../empty-state";
 import { FindingList } from "../findings-parts";
 import { copyText } from "../mono";
 import type { ViewProps } from "../view-shared";

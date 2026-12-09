@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 /// (`mongodb://user:token@host`). Replaced rather than parsed: a URL with no
 /// userinfo is returned unchanged, and only the authority is examined, so an
 /// `@` in a path is left alone.
-pub(super) fn scrub_url(url: &str) -> String {
+fn scrub_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };
@@ -27,7 +27,7 @@ pub(super) fn scrub_url(url: &str) -> String {
 /// A flag whose value is a credential by name: `--token`, `--api-key`. The
 /// names come from the same list `secrets` uses, so a new flag there arrives
 /// here too.
-pub(super) fn is_credential_flag(arg: &str) -> bool {
+fn is_credential_flag(arg: &str) -> bool {
     let name = arg.trim_start_matches('-');
     let name = name.split('=').next().unwrap_or("");
     secrets::is_secret_key(name)
@@ -35,7 +35,7 @@ pub(super) fn is_credential_flag(arg: &str) -> bool {
 
 /// One argument: a credential flag's inline value (`--api-key=…`), a value with
 /// a secret's shape, or a URL with userinfo. Anything else is returned as it is.
-pub(super) fn scrub_arg(arg: &str) -> String {
+fn scrub_arg(arg: &str) -> String {
     if let Some((flag, _)) = arg.split_once('=') {
         if is_credential_flag(flag) {
             return format!("{flag}={}", secrets::REDACTED);
@@ -49,7 +49,7 @@ pub(super) fn scrub_arg(arg: &str) -> String {
 
 /// Every argument, with one rule: a credential flag takes the next argument as
 /// its value, so that one is replaced whatever it looks like.
-pub(super) fn scrub_argv(args: &[String]) -> Vec<String> {
+fn scrub_argv(args: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(args.len());
     let mut value_follows = false;
     for arg in args {
@@ -138,7 +138,7 @@ pub(super) fn entry_from_db(
     e
 }
 
-pub(super) fn json_array(text: &str) -> Option<Vec<String>> {
+fn json_array(text: &str) -> Option<Vec<String>> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let items = value.as_array()?;
     Some(
@@ -149,7 +149,7 @@ pub(super) fn json_array(text: &str) -> Option<Vec<String>> {
     )
 }
 
-pub(super) fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
+fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let items = value.as_object()?;
     Some(
@@ -163,7 +163,7 @@ pub(super) fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
 /// A dotted key whose first segment exists but is not a mapping cannot be
 /// followed: the servers are hidden behind a shape this reader does not accept,
 /// which is unknown rather than absent.
-pub(super) fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
+fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
     match key.split_once('.') {
         Some((head, _)) => value.get(head).is_some(),
         None => false,
@@ -172,10 +172,7 @@ pub(super) fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
 
 /// Look a key up flat first, then as a dotted path, so sources that nest their
 /// servers (`"mcp": {"servers": …}`) read the same as flat ones.
-pub(super) fn json_key<'a>(
-    value: &'a serde_json::Value,
-    key: &str,
-) -> Option<&'a serde_json::Value> {
+fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
     if let Some(found) = value.get(key) {
         return Some(found);
     }
@@ -209,12 +206,7 @@ impl Read {
 /// `env`, `environment` and Goose's `envs` all hold the same map. A key that is
 /// present with another shape (`envs: [A=1]`) means the variables are unknown,
 /// not absent. Only the first spelling the entry uses is checked.
-pub(super) fn note_env_shape(
-    read: &mut Read,
-    name: &str,
-    value: &serde_json::Value,
-    keys: &[&str],
-) {
+fn note_env_shape(read: &mut Read, name: &str, value: &serde_json::Value, keys: &[&str]) {
     let Some(obj) = value.as_object() else {
         return;
     };
@@ -232,13 +224,13 @@ pub(super) fn note_env_shape(
 /// A key that is there but empty in a vendor's own way — `mcpServers:` in YAML,
 /// `"mcpServers": null`, Vibe's `mcp_servers = []` — means no servers. The same
 /// key holding data in another shape is unknown.
-pub(super) fn empty_shape(value: &serde_json::Value) -> bool {
+fn empty_shape(value: &serde_json::Value) -> bool {
     value.is_null()
         || value.as_array().is_some_and(|a| a.is_empty())
         || value.as_object().is_some_and(|o| o.is_empty())
 }
 
-pub(super) fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::TableLike) {
+fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::TableLike) {
     if let Some(env) = table.get("env") {
         if env.as_table_like().is_none() {
             read.unrecognised
@@ -368,7 +360,7 @@ pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
 
 /// Look a key up flat first, then as a dotted path, so gptme's
 /// `[[mcp.servers]]` tables read the same as a top-level table.
-pub(super) fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::Item> {
+fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::Item> {
     if let Some(found) = doc.get(key) {
         return Some(found);
     }
@@ -478,7 +470,7 @@ impl Entry {
     }
 }
 
-pub(super) fn entry_from_json(value: &serde_json::Value) -> Entry {
+fn entry_from_json(value: &serde_json::Value) -> Entry {
     let mut e = Entry::new();
     if let Some(obj) = value.as_object() {
         // Gemini CLI spells the endpoint `httpUrl`; Goose uses `uri`. Goose
@@ -544,14 +536,14 @@ pub(super) fn entry_from_json(value: &serde_json::Value) -> Entry {
     e
 }
 
-pub(super) fn json_scalar(v: &serde_json::Value) -> String {
+fn json_scalar(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),
     }
 }
 
-pub(super) fn entry_from_toml_table(t: &dyn toml_edit::TableLike) -> Entry {
+fn entry_from_toml_table(t: &dyn toml_edit::TableLike) -> Entry {
     let mut e = Entry::new();
     e.url = t.get("url").and_then(|i| i.as_str()).map(str::to_string);
     // Vibe also accepts a one-element array here, like the JSON sources.

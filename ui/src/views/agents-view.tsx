@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { EmptyState } from "../diff-sheet";
+import { EmptyState } from "../empty-state";
 import { Stamp } from "../lamps";
 import type { Agent, Selection, Surface } from "../types";
 import { FilterBar, FilterChips, ViewProps } from "../view-shared";

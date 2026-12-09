@@ -23,7 +23,7 @@
   --inspector: 336px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* Type scale: the sizes inline styles used to hardcode. */
-  --font-micro: 11.5px;
+  --font-code: 11.5px;
   --font-small: 12px;
   --font-body: 12.5px;
   --font-display: 20px;
