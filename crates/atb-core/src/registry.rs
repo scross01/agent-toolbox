@@ -95,7 +95,7 @@ pub struct SkillSource {
 
 impl SkillSource {
     /// Whether this source groups skills into category folders rather than
-    /// holding one directory per skill. See `CATALOG_SKILL_SOURCES`.
+    /// holding one directory per skill. See `skill_sources::CATALOG_SKILL_SOURCES`.
     pub fn is_catalog(&self) -> bool {
         CATALOG_SKILL_SOURCES.contains(&self.path.raw)
     }
@@ -106,8 +106,8 @@ mod skill_sources;
 
 use skill_sources::CATALOG_SKILL_SOURCES;
 
-// The tables moved out to keep each vendor row's diff small; the paths callers
-// use stay exactly as they were.
+// The vendor tables, grouped by what they describe. Callers use these names, so
+// the modules behind them stay private to this one.
 pub use agents::AGENTS;
 pub use mcp_sources::{MCP_DB_SOURCES, MCP_SOURCES};
 pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
