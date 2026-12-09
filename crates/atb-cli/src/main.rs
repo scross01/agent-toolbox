@@ -2,6 +2,11 @@
 //!
 //! The CLI is the engine, not a subset of the app: every capability has a flag
 //! here, output is parseable when piped, and exit codes are the CI contract.
+//!
+//! Exit codes: 0 clean, 1 attention, 2 blocker (from `Snapshot::exit_code`),
+//! 3 the operation could not complete (usage error, write failure, a vendor
+//! command that failed). A vendor CLI code returned by `--delegate` is mapped
+//! to 3 because it is not an atb finding severity.
 
 use atb_core::edit::{plan_id, PlanView};
 use atb_core::model::{InstallState, McpServer, Severity, Skill};
@@ -88,7 +93,7 @@ enum Command {
     Journal,
 }
 
-#[derive(Copy, Clone, ValueEnum)]
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
 enum StateFilter {
     All,
     Installed,
@@ -330,7 +335,7 @@ fn cmd_scan(out: Option<PathBuf>, json: bool, p: &Paint) -> i32 {
     }
     if json {
         emit_json(&snap);
-        return 0;
+        return snap.exit_code();
     }
 
     let c = &snap.counters;
@@ -358,7 +363,7 @@ fn cmd_scan(out: Option<PathBuf>, json: bool, p: &Paint) -> i32 {
             snap.probes.len()
         ))
     );
-    0
+    snap.exit_code()
 }
 
 fn cmd_agents(state: StateFilter, json: bool, p: &Paint) -> i32 {
@@ -375,7 +380,12 @@ fn cmd_agents(state: StateFilter, json: bool, p: &Paint) -> i32 {
         .collect();
 
     if json {
-        emit_json(&serde_json::json!({ "agents": agents }));
+        // The unfiltered set the exit code is computed from, plus the marker
+        // that says a human-facing view was narrowed.
+        emit_json(&serde_json::json!({
+            "agents": snap.agents,
+            "filtered": state != StateFilter::All,
+        }));
         return 0;
     }
 
@@ -445,6 +455,10 @@ fn cmd_mcp(
     json: bool,
     p: &Paint,
 ) -> i32 {
+    if disable.is_some() && enable.is_some() {
+        eprintln!("atb: --disable and --enable are mutually exclusive");
+        return 3;
+    }
     if let Some(name) = disable.as_deref().or(enable.as_deref()) {
         let want_enabled = enable.is_some();
         let Some(agent_id) = agent.as_deref() else {
@@ -464,7 +478,7 @@ fn cmd_mcp(
 
     if json {
         emit_json(&serde_json::json!({
-            "servers": servers,
+            "servers": snap.mcp,
             "filtered": filtered,
         }));
         return 0;
@@ -564,7 +578,7 @@ fn edit_mcp(
     if delegate {
         if let Some(vendor) = registry::vendor_mcp_cli(agent_id) {
             let verb = if want_enabled { "add" } else { "remove" };
-            return run_delegated(&format!("{vendor} mcp {verb} {name}"));
+            return run_delegated(vendor, &["mcp", verb, name]);
         }
         eprintln!("atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit");
     }
@@ -635,14 +649,27 @@ fn edit_mcp(
     }
 }
 
-fn run_delegated(command: &str) -> i32 {
-    println!("$ {command}");
-    let mut parts = command.split_whitespace();
-    let Some(program) = parts.next() else {
-        return 3;
-    };
-    match std::process::Command::new(program).args(parts).status() {
-        Ok(status) => status.code().unwrap_or(3),
+/// Run the vendor's own command with its arguments passed as one argument each,
+/// so a server name with a space stays one name. Only a vendor exit of 0 is a
+/// success: the rest is an operation that did not complete, never a finding
+/// severity this tool did not compute.
+fn run_delegated(program: &str, args: &[&str]) -> i32 {
+    let shown: Vec<&str> = std::iter::once(program)
+        .chain(args.iter().copied())
+        .collect();
+    println!("$ {}", shown.join(" "));
+    match std::process::Command::new(program).args(args).status() {
+        Ok(status) if status.success() => 0,
+        Ok(status) => {
+            let code = status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "on a signal".into());
+            eprintln!(
+                "atb: {program} exited {code} (the vendor's code is not an atb finding severity)"
+            );
+            3
+        }
         Err(e) => {
             eprintln!("atb: cannot run {program}: {e}");
             3
@@ -665,7 +692,10 @@ fn cmd_skills(agent: Option<String>, json: bool, p: &Paint) -> i32 {
         .collect();
 
     if json {
-        emit_json(&serde_json::json!({ "skills": skills, "filtered": filtered }));
+        emit_json(&serde_json::json!({
+            "skills": snap.skills,
+            "filtered": filtered,
+        }));
         return 0;
     }
 
@@ -831,6 +861,21 @@ fn app_database_label(file: &str) -> Option<&'static str> {
         .map(|source| source.label)
 }
 
+/// Poll for a daemon this run just started: a fixed delay is either longer than
+/// needed or shorter than the start takes.
+fn wait_for_usage() -> atb_core::model::UsageState {
+    const STEP: std::time::Duration = std::time::Duration::from_millis(200);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+    let start = std::time::Instant::now();
+    loop {
+        let usage = atb_core::usage::fetch();
+        if usage.available || start.elapsed() >= LIMIT {
+            return usage;
+        }
+        std::thread::sleep(STEP);
+    }
+}
+
 fn cmd_usage(start_daemon: bool, json: bool, p: &Paint) -> i32 {
     if start_daemon {
         // Explicit, never a side effect of a scan.
@@ -848,10 +893,14 @@ fn cmd_usage(start_daemon: bool, json: bool, p: &Paint) -> i32 {
                 return 3;
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(1500));
     }
 
-    let usage = atb_core::usage::fetch();
+    // The daemon answers when it is ready, not when its parent returns.
+    let usage = if start_daemon {
+        wait_for_usage()
+    } else {
+        atb_core::usage::fetch()
+    };
 
     if json {
         emit_json(&usage);
