@@ -253,6 +253,8 @@ fn detect_divergence(findings: &mut Vec<Finding>, servers: &[McpServer]) {
 /// part of this: only transport, command, args, URL, env and headers count.
 fn value_deltas(group: &[&McpServer]) -> Vec<String> {
     let mut out = Vec::new();
+    // Rows are scrubbed when they are built; this is defence in depth for any
+    // field a future reader adds without that treatment.
     push_scalar(
         &mut out,
         "transport",
@@ -294,7 +296,9 @@ fn value_deltas(group: &[&McpServer]) -> Vec<String> {
             out.push(format!("{label} ({})", differing.join(", ")));
         }
     }
-    out
+    out.into_iter()
+        .map(|delta| secrets::redact_text(&delta))
+        .collect()
 }
 
 fn env_of(server: &McpServer) -> BTreeMap<String, String> {
@@ -311,6 +315,64 @@ fn push_scalar(out: &mut Vec<String>, label: &str, values: impl IntoIterator<Ite
         let shown: Vec<String> = distinct.iter().take(2).map(|v| brief(v)).collect();
         out.push(format!("{label} ({})", shown.join(" vs ")));
     }
+}
+
+/// The userinfo part of a URL is a credential in plain sight
+/// (`mongodb://user:token@host`). Replaced rather than parsed: a URL with no
+/// userinfo is returned unchanged, and only the authority is examined, so an
+/// `@` in a path is left alone.
+fn scrub_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let Some(at) = rest[..authority_end].rfind('@') else {
+        return url.to_string();
+    };
+    if at == 0 {
+        return url.to_string();
+    }
+    format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..])
+}
+
+/// A flag whose value is a credential by name: `--token`, `--api-key`. The
+/// names come from the same list `secrets` uses, so a new flag there arrives
+/// here too.
+fn is_credential_flag(arg: &str) -> bool {
+    let name = arg.trim_start_matches('-');
+    let name = name.split('=').next().unwrap_or("");
+    secrets::is_secret_key(name)
+}
+
+/// One argument: a credential flag's inline value (`--api-key=…`), a value with
+/// a secret's shape, or a URL with userinfo. Anything else is returned as it is.
+fn scrub_arg(arg: &str) -> String {
+    if let Some((flag, _)) = arg.split_once('=') {
+        if is_credential_flag(flag) {
+            return format!("{flag}={}", secrets::REDACTED);
+        }
+    }
+    if secrets::looks_secret(arg) {
+        return secrets::redact();
+    }
+    scrub_url(arg)
+}
+
+/// Every argument, with one rule: a credential flag takes the next argument as
+/// its value, so that one is replaced whatever it looks like.
+fn scrub_argv(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut value_follows = false;
+    for arg in args {
+        if value_follows {
+            out.push(secrets::redact());
+            value_follows = false;
+            continue;
+        }
+        out.push(scrub_arg(arg));
+        value_follows = is_credential_flag(arg) && !arg.contains('=');
+    }
+    out
 }
 
 /// Keep a value readable inside one finding line.
@@ -710,7 +772,7 @@ fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
 
 /// Look a key up flat first, then as a dotted path, so gptme's
 /// `[[mcp.servers]]` tables read the same as a top-level table.
-fn toml_item<'a>(doc: &'a toml_edit::DocumentMut, key: &str) -> Option<&'a toml_edit::Item> {
+fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::Item> {
     if let Some(found) = doc.get(key) {
         return Some(found);
     }
@@ -723,9 +785,10 @@ fn toml_item<'a>(doc: &'a toml_edit::DocumentMut, key: &str) -> Option<&'a toml_
 }
 
 fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
-    let doc: toml_edit::DocumentMut = raw
-        .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    // `ImDocument` keeps each table's span, which is what gives a row its own
+    // line. A `DocumentMut` would be despanned and fall back to a text search.
+    let doc: toml_edit::ImDocument<&str> =
+        toml_edit::ImDocument::parse(raw).map_err(|e: toml_edit::TomlError| e.to_string())?;
     let Some(item) = toml_item(&doc, key) else {
         return Ok(Read::absent());
     };
@@ -741,8 +804,9 @@ fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
                 continue;
             };
             note_toml_env_shape(&mut read, name, table);
-            read.rows
-                .push((name.to_string(), entry_from_toml_table(table)));
+            let mut entry = entry_from_toml_table(table);
+            entry.span = table.span().map(|span| span.start);
+            read.rows.push((name.to_string(), entry));
         }
         return Ok(read);
     }
@@ -763,8 +827,9 @@ fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
                 continue;
             };
             note_toml_env_shape(&mut read, name, table);
-            read.rows
-                .push((name.to_string(), entry_from_toml_table(table)));
+            let mut entry = entry_from_toml_table(table);
+            entry.span = table.span().map(|span| span.start);
+            read.rows.push((name.to_string(), entry));
         }
         return Ok(read);
     }
@@ -776,14 +841,19 @@ fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
     };
     let mut read = Read::default();
     for (name, item) in table.iter() {
-        let Some(entry) = item.as_table_like() else {
+        let Some(table) = item.as_table_like() else {
             read.unrecognised
                 .push(format!("`{name}` is not a table of server settings"));
             continue;
         };
-        note_toml_env_shape(&mut read, name, entry);
-        read.rows
-            .push((name.to_string(), entry_from_toml_table(entry)));
+        note_toml_env_shape(&mut read, name, table);
+        let span = item
+            .as_table()
+            .and_then(|table| table.span())
+            .or_else(|| item.as_inline_table().and_then(|table| table.span()));
+        let mut entry = entry_from_toml_table(table);
+        entry.span = span.map(|span| span.start);
+        read.rows.push((name.to_string(), entry));
     }
     Ok(read)
 }
@@ -797,6 +867,10 @@ struct Entry {
     headers: BTreeMap<String, String>,
     enabled: bool,
     transport: Option<Transport>,
+    /// Where this entry starts in the source text, when the format reports it.
+    /// JSON and YAML are parsed into values that carry no position, so their
+    /// rows fall back to the text search in `normalise`.
+    span: Option<usize>,
 }
 
 impl Entry {
@@ -982,11 +1056,28 @@ fn normalise(
         Transport::Stdio
     });
 
+    // The reader's own span when it has one, so a name mentioned earlier in the
+    // file (a description, another table) cannot point the line at the wrong
+    // entry. Otherwise the quote-insensitive text search below it.
     // Quote-insensitive: JSON keys are quoted, TOML tables are not.
-    let offset = raw
-        .find(&format!("\"{name}\""))
+    let offset = entry
+        .span
+        .filter(|start| *start <= raw.len())
+        .or_else(|| raw.find(&format!("\"{name}\"")))
         .or_else(|| raw.find(&format!(".{name}\"]")))
         .or_else(|| raw.find(name));
+
+    // The display model is what the UI, `--json` and exports render, so a
+    // credential-shaped command, argument or URL is replaced here, once.
+    let command = entry.command.map(|command| {
+        if secrets::looks_secret(&command) {
+            secrets::redact()
+        } else {
+            command
+        }
+    });
+    let args = scrub_argv(&entry.args);
+    let url = entry.url.map(|url| scrub_url(&url));
 
     McpServer {
         name: name.to_string(),
@@ -998,10 +1089,10 @@ fn normalise(
             .to_string(),
         shared: owners.is_empty(),
         transport,
-        command: entry.command,
-        args: entry.args,
+        command,
+        args,
         env,
-        url: entry.url,
+        url,
         headers,
         enabled: entry.enabled,
         read_only: false,
@@ -1019,6 +1110,115 @@ fn normalise(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read_one_json(raw: &str) -> McpReadout {
+        let mut out = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut out,
+            read_json(raw, "mcpServers").unwrap().rows,
+            &["x"],
+            &[],
+            "~/.x.json",
+            raw,
+            Some((McpFormat::Json, "mcpServers")),
+        );
+        out
+    }
+
+    #[test]
+    fn a_url_with_userinfo_is_redacted_in_the_row() {
+        let raw = r#"{"mcpServers":{"db":{"url":"mongodb://user:s3cret-token@host/db"}}}"#;
+        let out = read_one_json(raw);
+        let url = out.servers[0].url.as_deref().unwrap();
+        assert!(!url.contains("s3cret-token"), "{url}");
+        assert!(!url.contains("user:"), "{url}");
+        assert!(url.contains(secrets::REDACTED), "{url}");
+        assert!(url.ends_with("@host/db"), "{url}");
+    }
+
+    #[test]
+    fn a_credential_flag_argument_is_redacted_and_the_rest_is_kept() {
+        let raw = r#"{"mcpServers":{"s":{"command":"run","args":["--token","abc123secret","--mode","fast"]}}}"#;
+        let out = read_one_json(raw);
+        assert_eq!(
+            out.servers[0].args.join(" "),
+            format!("--token {} --mode fast", secrets::REDACTED)
+        );
+
+        let inline = r#"{"mcpServers":{"s":{"command":"run","args":["--api-key=abc123secret"]}}}"#;
+        let out = read_one_json(inline);
+        assert_eq!(
+            out.servers[0].args.join(" "),
+            format!("--api-key={}", secrets::REDACTED)
+        );
+    }
+
+    #[test]
+    fn benign_urls_and_arguments_pass_through_unchanged() {
+        let raw = r#"{"mcpServers":{"s":{"url":"https://example.com/mcp","command":"npx","args":["-y","@upstash/context7-mcp"]}}}"#;
+        let out = read_one_json(raw);
+        assert_eq!(
+            out.servers[0].url.as_deref(),
+            Some("https://example.com/mcp")
+        );
+        assert_eq!(out.servers[0].args.join(" "), "-y @upstash/context7-mcp");
+    }
+
+    #[test]
+    fn a_divergent_finding_does_not_carry_a_credential() {
+        let first = read_one_json(
+            r#"{"mcpServers":{"s":{"command":"run","args":["--token","abc123secret","--mode","fast"]}}}"#,
+        );
+        let second = read_one_json(
+            r#"{"mcpServers":{"s":{"command":"run","args":["--token","othersecret99","--mode","slow"]}}}"#,
+        );
+        let mut servers = first.servers.clone();
+        let mut other = second.servers[0].clone();
+        other.agent = "y".into();
+        servers.push(other);
+
+        let mut findings = Vec::new();
+        detect_divergence(&mut findings, &servers);
+        assert_eq!(findings.len(), 1, "the rows still differ in --mode");
+        let detail = &findings[0].detail;
+        assert!(!detail.contains("abc123secret"), "{detail}");
+        assert!(!detail.contains("othersecret99"), "{detail}");
+        assert!(
+            detail.contains("fast") && detail.contains("slow"),
+            "{detail}"
+        );
+    }
+
+    /// A name mentioned earlier in the file must not move the reported line: the
+    /// TOML reader hands over the entry's own span.
+    #[test]
+    fn a_servers_line_is_its_own_not_an_earlier_mention() {
+        let raw = "[mcp_servers.other]\ndescription = \"context7\"\n\n[mcp_servers.context7]\nurl = \"https://mcp.context7.com/mcp\"\n";
+        let mut out = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut out,
+            read_toml(raw, "mcp_servers").unwrap().rows,
+            &["codex"],
+            &[],
+            "~/.codex/config.toml",
+            raw,
+            Some((McpFormat::Toml, "mcp_servers")),
+        );
+        let row = out
+            .servers
+            .iter()
+            .find(|server| server.name == "context7")
+            .expect("the context7 row");
+        assert_eq!(row.source.line, Some(4), "{:?}", row.source);
+    }
 
     #[test]
     fn toml_servers_are_read() {

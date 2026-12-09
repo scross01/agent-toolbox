@@ -30,7 +30,10 @@ fn roots_of(list: &[ScanPath], os: Os) -> Vec<RootInfo> {
             let path = paths::root(raw.raw);
             RootInfo {
                 path: paths::display(&path),
-                exists: path.exists(),
+                // `symlink_metadata`, like the scanners: a broken symlink at a
+                // config root is something the user can see, and reads as found
+                // but unreadable rather than absent.
+                exists: paths::exists(&path),
                 label: raw.raw.to_string(),
             }
         })
@@ -407,6 +410,24 @@ mod tests {
             app: None,
             roots: Vec::new(),
         }
+    }
+
+    /// A broken symlink at a config root is visible to the user, so it reads as
+    /// found: the same rule the scanners use.
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_symlink_root_is_found_not_absent() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = dir.join("root");
+        std::os::unix::fs::symlink(dir.join("missing-target"), &link).unwrap();
+        let raw: &'static str = Box::leak(link.to_str().unwrap().to_string().into_boxed_str());
+
+        let roots = roots_of(&[crate::platform::common(raw)], Os::current());
+        assert!(roots[0].exists, "a link that is there is not absent");
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
