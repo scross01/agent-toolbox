@@ -7,6 +7,8 @@ use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -184,13 +186,56 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
 }
 
 fn new_id() -> String {
-    format!("{}-{}", now_epoch_ms(), std::process::id())
+    // The counter separates two applies in one millisecond: an id names one
+    // plan, and undo restores exactly that plan.
+    format!(
+        "{}-{}-{}",
+        now_epoch_ms(),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// A folder that holds the copies undo restores. It carries the same credentials
+/// the config did, so on unix it is private to the user, not `755`.
+fn create_backup_dir(data_dir: &Path, id: &str) -> io::Result<PathBuf> {
+    let backups = data_dir.join("backups");
+    fs::create_dir_all(&backups)?;
+    restrict(&backups, 0o700)?;
+    let dir = backups.join(id);
+    fs::create_dir_all(&dir)?;
+    restrict(&dir, 0o700)?;
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) -> io::Result<()> {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
+
+/// The mode a replaced file must keep. A new file holds credentials as often as
+/// an old one, so it starts private.
+#[cfg(unix)]
+fn target_mode(target: &Path) -> Option<u32> {
+    match fs::symlink_metadata(target) {
+        Ok(meta) => Some(meta.permissions().mode() & 0o777),
+        Err(_) => Some(0o600),
+    }
+}
+
+#[cfg(not(unix))]
+fn target_mode(_target: &Path) -> Option<u32> {
+    None
 }
 
 fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Result<Applied> {
     let id = new_id();
-    let dir = data_dir.join("backups").join(&id);
-    fs::create_dir_all(&dir)?;
+    let dir = create_backup_dir(data_dir, &id)?;
 
     let file_name = plan
         .target
@@ -199,6 +244,7 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
         .unwrap_or_else(|| "config".into());
     let backup = dir.join(&file_name);
     fs::write(&backup, before)?;
+    restrict(&backup, 0o600)?;
 
     if let Err(error) = atomic_write(&plan.target, after) {
         // The write never landed, so the backup describes nothing; do not leave
@@ -239,8 +285,7 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
     }
 
     let id = new_id();
-    let dir = data_dir.join("backups").join(&id);
-    fs::create_dir_all(&dir)?;
+    let dir = create_backup_dir(data_dir, &id)?;
 
     let mut entries: Vec<JournalEntry> = Vec::new();
     for (index, path) in paths.iter().enumerate() {
@@ -304,23 +349,26 @@ pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
         .collect()
 }
 
-/// Restore the newest entry for a target, or every entry one plan wrote. A
-/// removal plan journals one line per path, so an id restores all of them.
+/// Restore one plan: the newest, or the one this id names. A removal plan wrote
+/// one line per path, so its id restores all of them. The consumed lines leave
+/// the journal, so a second undo goes one plan further back.
 pub fn undo(matches: Option<&str>) -> io::Result<usize> {
     undo_in(matches, &data_dir())
 }
 
 pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     let entries = journal_in(data_dir);
+    let Some(newest) = entries.last() else {
+        return Ok(0);
+    };
+    let id = matches.unwrap_or(&newest.id);
+    let plan: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id == id).collect();
+    if plan.is_empty() {
+        return Ok(0);
+    }
+
     let mut reverted = 0;
-    for entry in entries.iter().rev() {
-        let hit = match matches {
-            Some(id) => entry.id == id,
-            None => true,
-        };
-        if !hit {
-            continue;
-        }
+    for entry in &plan {
         let backup = Path::new(&entry.backup);
         match entry.kind {
             EntryKind::Text => {
@@ -342,7 +390,38 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
             }
         }
     }
+
+    // The plan is spent. Drop its lines so a second undo cannot replay it.
+    let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
+    rewrite_journal_in(data_dir, &keep)?;
     Ok(reverted)
+}
+
+/// Write the journal without the plans that undo consumed. The old file is
+/// replaced whole, so a reader never sees half a journal.
+fn rewrite_journal_in(data_dir: &Path, keep: &[&JournalEntry]) -> io::Result<()> {
+    let mut text = String::new();
+    for entry in keep {
+        let line = serde_json::to_string(entry)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        text.push_str(&line);
+        text.push('\n');
+    }
+    fs::create_dir_all(data_dir)?;
+    let path = data_dir.join("journal.jsonl");
+    let tmp = data_dir.join(format!(
+        ".journal.{}-{}.atb-tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&tmp, text)?;
+    match fs::rename(&tmp, &path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs::remove_file(&tmp);
+            Err(error)
+        }
+    }
 }
 
 /// Move a path to its backup, falling back to copy and delete when the two sit
@@ -420,12 +499,21 @@ fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".into());
+    // The temp file is created with the umask, and the rename would carry that
+    // mode onto the target: a private config would become readable by others.
+    let mode = target_mode(target);
     let tmp = parent.join(format!(
         ".{name}.{}-{}.atb-tmp",
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     fs::write(&tmp, content)?;
+    if let Some(mode) = mode {
+        if let Err(error) = restrict(&tmp, mode) {
+            let _ = fs::remove_file(&tmp);
+            return Err(error);
+        }
+    }
     match fs::rename(&tmp, target) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -650,6 +738,81 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].op, "mcp.enable");
         assert_eq!(entries[1].op, "mcp.disable");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A config that was private stays private, and so does its backup: both
+    /// hold whatever credential the row is about.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_keeps_the_files_mode_and_its_backup_private() {
+        let dir = scratch("mode");
+        let target = dir.join("config.json");
+        fs::write(&target, "{}\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let data = dir.join("data");
+        let applied = apply_in(
+            &Plan::new(&target, "{}\n", "{\"a\": 1}\n", "mcp.enable"),
+            &data,
+        )
+        .unwrap();
+
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&target), 0o600, "the target keeps its mode");
+        let backup = Path::new(&applied.backup);
+        assert_eq!(mode(backup), 0o600, "the backup is private");
+        assert_eq!(
+            mode(backup.parent().unwrap()),
+            0o700,
+            "the folder is private"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A bare undo restores one plan, not the whole history, and consumes the
+    /// lines it restored so the next undo goes one step further back.
+    #[test]
+    fn undo_restores_one_plan_at_a_time() {
+        let dir = scratch("undo-one");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        let first = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data).unwrap();
+        apply_in(&Plan::new(&target, "1\n", "2\n", "mcp.disable"), &data).unwrap();
+
+        assert_eq!(undo_in(None, &data).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "1\n");
+        assert_eq!(journal_in(&data).len(), 1, "only the older plan is left");
+        assert_eq!(journal_in(&data)[0].id, first.id);
+
+        assert_eq!(undo_in(None, &data).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
+        assert!(journal_in(&data).is_empty(), "both plans are spent");
+
+        assert_eq!(undo_in(None, &data).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An id restores that plan alone and consumes its lines, leaving the others.
+    #[test]
+    fn undo_by_id_restores_and_consumes_that_plan() {
+        let dir = scratch("undo-id");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        let first = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data).unwrap();
+        apply_in(&Plan::new(&target, "1\n", "2\n", "mcp.disable"), &data).unwrap();
+
+        assert_eq!(undo_in(Some(&first.id), &data).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
+        let left = journal_in(&data);
+        assert_eq!(left.len(), 1);
+        assert_ne!(left[0].id, first.id);
 
         let _ = fs::remove_dir_all(&dir);
     }

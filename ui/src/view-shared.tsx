@@ -1,5 +1,38 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { moveIndex } from "./navigation";
 import type { McpServer, Selection, Snapshot } from "./types";
+
+/// `j` and `k` move the selection one row, from anywhere on the page except a
+/// field or the inspector. The selected row already carries the reveal ref, so
+/// the table scrolls it into sight without a second call here.
+export function useRowKeys(
+  count: number,
+  selected: number,
+  onSelect: (index: number) => void,
+) {
+  // The listener is attached once; these keep it reading the current table.
+  const latest = useRef({ count, selected, onSelect });
+  latest.current = { count, selected, onSelect };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "j" && event.key !== "k") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest(
+        "input, textarea, select, [contenteditable='true'], .inspector",
+      )) {
+        return;
+      }
+      const current = latest.current;
+      const next = moveIndex(current.selected, event.key === "j" ? 1 : -1, current.count);
+      if (next < 0 || next === current.selected) return;
+      event.preventDefault();
+      current.onSelect(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
 
 export interface ViewProps {
   snapshot: Snapshot;

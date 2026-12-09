@@ -4,7 +4,7 @@ import { EmptyState } from "../empty-state";
 import { Stamp } from "../lamps";
 import { reveal } from "../reveal";
 import type { Agent, Selection, Surface } from "../types";
-import { FilterBar, FilterChips, ViewProps } from "../view-shared";
+import { FilterBar, FilterChips, ViewProps, useRowKeys } from "../view-shared";
 
 /// Which surfaces are installed, side by side: `CLI`, `Desktop`, `CLI Desktop`.
 /// A vendor that ships both is the case this column exists for.
@@ -50,6 +50,15 @@ export function AgentTable({
     });
     return copy;
   }, [agents, sort]);
+
+  // The visible rows, in the order the table draws them, are the ones `j` and
+  // `k` walk; a filter or a sort changes the list and the keys follow it.
+  const selectedIndex = rows.findIndex(
+    (agent) => selection?.kind === "agent" && selection.id === agent.id,
+  );
+  useRowKeys(rows.length, selectedIndex, (index) =>
+    onSelect({ kind: "agent", id: rows[index].id }),
+  );
 
   const header = (key: keyof Agent | "state", label: string, numeric = false) => (
     <th

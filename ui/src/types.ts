@@ -86,6 +86,12 @@ export interface McpServer {
    * bare or nested server map are false.
    */
   writable: boolean;
+  /**
+   * The declaration as the file shows it, read and redacted by the core. A
+   * database row carries the normalised form instead. The panel renders this
+   * text; it never rebuilds a declaration from the fields beside it.
+   */
+  snippet: string;
 }
 
 interface SkillCopyBase {
@@ -163,6 +169,11 @@ export interface InstallVerification {
   changed: { path: string; kinds: DifferenceKind[] }[];
   missing: string[];
   extra: string[];
+  /**
+   * Files whose bytes differ but whose line endings were not checked, because
+   * the request cap was reached. They are not counted as changes.
+   */
+  unchecked?: string[];
 }
 
 export interface ManifestField {

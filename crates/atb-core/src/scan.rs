@@ -26,6 +26,9 @@ pub fn scan_with_usage(usage: UsageState) -> Snapshot {
 
 fn scan_impl(usage: Option<UsageState>) -> Snapshot {
     let started = Instant::now();
+    // A user may have corrected the registry since the last scan; Rescan picks
+    // the file up without a restart.
+    crate::registry::reload();
 
     let mut agents = detect::detect_all(usage.as_ref());
 
@@ -289,6 +292,7 @@ mod tests {
             headers: BTreeMap::new(),
             enabled: true,
             source: Provenance::new("~/.agents/mcp.json", None),
+            snippet: "{\n  \"shared-server\": {}\n}".into(),
             redacted: Vec::new(),
             read_only: false,
             writable: false,

@@ -6,6 +6,7 @@ import {
   SURFACE_STATE_WORD,
   SURFACE_WORD,
   TRANSPORT_WORD,
+  revealLabel,
   shortPath,
 } from "./format";
 import { Lamp, SkillStateLamp, Stamp } from "./lamps";
@@ -24,6 +25,10 @@ import {
 } from "./skill-parts";
 import type { McpServer, Probe, Selection, Snapshot, View } from "./types";
 
+/// The file manager has a different name on each platform, and the shell opens
+/// the one this build runs on.
+const REVEAL_LABEL = revealLabel(navigator.platform || navigator.userAgent);
+
 /// The vendor whose own database holds a finding's evidence, if any: those rows
 /// cannot be edited from here, so the panel says where the change belongs. The
 /// snapshot already carries it as the read-only server rows read from that file.
@@ -33,30 +38,16 @@ function appDatabaseFor(snapshot: Snapshot, file: string): string | null {
   return snapshot.agents.find((agent) => agent.id === server.agent)?.name ?? server.agent;
 }
 
-function nativeForm(server: McpServer): string {
-  const args = server.args ?? [];
-  const env = server.env ?? {};
-  const headers = server.headers ?? {};
-  if (server.source.file.endsWith(".toml")) {
-    const lines = [`[mcp_servers.${server.name}]`];
-    if (server.command) lines.push(`command = "${server.command}"`);
-    if (args.length) lines.push(`args = [${args.map((a) => `"${a}"`).join(", ")}]`);
-    if (server.url) lines.push(`url = "${server.url}"`);
-    if (!server.enabled) lines.push("enabled = false");
-    if ((server.redacted ?? []).length) lines.push("# credential present and redacted");
-    return lines.join("\n");
-  }
-  const body: Record<string, unknown> = {};
-  if (server.transport === "stdio") {
-    body.command = server.command;
-    if (args.length) body.args = args;
-  } else {
-    body.url = server.url;
-  }
-  if (Object.keys(env).length) body.env = env;
-  if (Object.keys(headers).length) body.headers = headers;
-  if (!server.enabled) body.enabled = false;
-  return JSON.stringify({ [server.name]: body }, null, 2);
+/// The desktop shell's own commands, when this build runs inside Tauri. The
+/// browser build has no file manager to open, so the two buttons are absent.
+const desktopInvoke = window.__TAURI__?.core?.invoke;
+
+/// Open a path in the desktop's file manager (`reveal`) or its default app
+/// (`edit`). The shell refuses a path that is not absolute or does not exist.
+function openOnDisk(command: "reveal" | "edit", path: string) {
+  void desktopInvoke?.(command, { path }).catch((error) => {
+    console.error("Agent Toolbox could not open", path, error);
+  });
 }
 
 export function Inspector({
@@ -156,6 +147,8 @@ export function Inspector({
   const skillGroups = skill ? groupCopies(skill.copies ?? [], agentName) : [];
   // The first file group with content: a broken link has no SKILL.md to show.
   const viewGroup = skillGroups.find((group) => !group.broken);
+  // A group names its directory; the editor opens the file inside it.
+  const viewFile = viewGroup ? `${viewGroup.file}/SKILL.md` : null;
   // Own configuration first, then what the agent merely also reads.
   const agentMcp = agent
     ? snapshot.mcp.filter((server) => server.agent === agent.id && !server.shared)
@@ -455,11 +448,39 @@ export function Inspector({
                 ))}
               </div>
             ) : null}
+            {/* The core read this text from the file and redacted it; the panel
+                does not rebuild a declaration from the fields above. */}
             <div className="field">
-              <span className="micro">Native form · values redacted</span>
-              <MonoBlock text={nativeForm(server)} />
+              <span className="micro">
+                {server.source.line
+                  ? "Native snippet · values redacted"
+                  : "Normalised form · values redacted"}
+              </span>
+              <MonoBlock text={server.snippet} />
             </div>
             <div className="actions">
+              {desktopInvoke ? (
+                <>
+                  <button
+                    className="btn"
+                    title={`Show ${server.source.file} in the file manager`}
+                    onClick={() => openOnDisk("reveal", server.source.file)}
+                  >
+                    {REVEAL_LABEL}
+                  </button>
+                  {/* A database row has no file to edit: the row itself says
+                      to change it inside the app. */}
+                  {server.read_only ? null : (
+                    <button
+                      className="btn"
+                      title={`Open ${server.source.file}`}
+                      onClick={() => openOnDisk("edit", server.source.file)}
+                    >
+                      Edit in file
+                    </button>
+                  )}
+                </>
+              ) : null}
               {server.read_only ? (
                 <span className="value plain" style={{ color: "var(--ink-muted)" }}>
                   {serverOwner} keeps this server in its own database. Enable or disable it inside the
@@ -579,6 +600,30 @@ export function Inspector({
             {/* Under the description, where a reader decides what to do next:
                 the file itself is the first answer, not the last. */}
             <div className="actions">
+              {desktopInvoke ? (
+                <>
+                  <button
+                    className="btn"
+                    disabled={!viewGroup}
+                    title={
+                      viewGroup
+                        ? `Show ${viewGroup.file} in the file manager`
+                        : "No copy of this skill is on disk."
+                    }
+                    onClick={() => viewGroup && openOnDisk("reveal", viewGroup.file)}
+                  >
+                    {REVEAL_LABEL}
+                  </button>
+                  <button
+                    className="btn"
+                    disabled={!viewFile}
+                    title={viewFile ? `Open ${viewFile}` : "No copy of this skill is on disk."}
+                    onClick={() => viewFile && openOnDisk("edit", viewFile)}
+                  >
+                    Edit in file
+                  </button>
+                </>
+              ) : null}
               <button
                 className="btn"
                 disabled={!viewGroup}

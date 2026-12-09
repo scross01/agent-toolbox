@@ -30,7 +30,9 @@ pub fn read_all() -> McpReadout {
         probes: Vec::new(),
     };
 
-    for source in registry::MCP_SOURCES
+    let tables = registry::tables();
+    for source in tables
+        .mcp()
         .iter()
         .filter(|source| source.path.applies_here())
     {
@@ -355,6 +357,84 @@ mod tests {
             .find(|server| server.name == "context7")
             .expect("the context7 row");
         assert_eq!(row.source.line, Some(4), "{:?}", row.source);
+    }
+
+    /// The panel quotes the file, not a re-serialisation: a JSONC comment and
+    /// its keys survive, and a token inside the window is replaced. The file is
+    /// written to a scratch folder so the read follows the same path as a scan.
+    #[test]
+    fn a_snippet_keeps_the_files_text_and_hides_a_token() {
+        let raw = "{\n  // shared by both agents\n  \"mcpServers\": {\n    \"context7\": {\n      \"command\": \"npx\",\n      \"args\": [\"--token\", \"sk-live-abcdef123456\"]\n    }\n  }\n}\n";
+        let dir = std::env::temp_dir().join(format!("atb-snippet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch directory");
+        let file = dir.join("mcp.jsonc");
+        std::fs::write(&file, raw).expect("write the scratch file");
+        let text = std::fs::read_to_string(&file).expect("read the scratch file");
+
+        let mut out = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut out,
+            read_json(&text, "mcpServers").unwrap().rows,
+            &["x"],
+            &[],
+            "~/.x.jsonc",
+            &text,
+            Some((McpFormat::Jsonc, "mcpServers")),
+        );
+        let row = &out.servers[0];
+        assert!(
+            row.snippet.contains("// shared by both agents"),
+            "{}",
+            row.snippet
+        );
+        assert!(
+            !row.snippet.contains("sk-live-abcdef123456"),
+            "{}",
+            row.snippet
+        );
+        assert!(row.snippet.contains(secrets::REDACTED), "{}", row.snippet);
+        assert_eq!(row.source.line, Some(4));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A database row has no file text, so the core writes the normalised shape
+    /// itself; the UI does not build a second serialiser.
+    #[test]
+    fn a_database_row_gets_a_normalised_form() {
+        let entry = entry_from_db(
+            Some("run".into()),
+            Some("[\"mcp\"]".into()),
+            None,
+            None,
+            None,
+            Some("stdio".into()),
+            Some(1),
+        );
+        let mut out = McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+        publish(
+            &mut out,
+            vec![("db".into(), entry)],
+            &["cherry"],
+            &[],
+            "~/.cherry/x.db",
+            "",
+            None,
+        );
+        let row = &out.servers[0];
+        assert!(row.snippet.contains("\"db\""), "{}", row.snippet);
+        assert!(
+            row.snippet.contains("\"command\": \"run\""),
+            "{}",
+            row.snippet
+        );
     }
 
     #[test]

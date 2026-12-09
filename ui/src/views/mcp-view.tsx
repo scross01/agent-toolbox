@@ -34,17 +34,30 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     ? agents.filter((agent) => servers.some((server) => server.agent === agent.id))
     : agents;
 
-  const lookup = (name: string, agentId: string) =>
-    snapshot.mcp.find((server) => server.name === name && server.agent === agentId);
+  /// Every declaration one agent makes of one name. A few agents list the same
+  /// server in two files, and each declaration is its own target.
+  const declaredIn = (name: string, agentId: string) =>
+    snapshot.mcp.filter((server) => server.name === name && server.agent === agentId);
 
+  /// The row a port stands for. A selection that already names a file keeps it,
+  /// so the cell does not jump to the other declaration while the panel is open.
+  const lookup = (name: string, agentId: string) => {
+    const rows = declaredIn(name, agentId);
+    if (selection?.kind === "server" && selection.name === name && selection.agent === agentId) {
+      return rows.find((server) => server.source.file === selection.file) ?? rows[0];
+    }
+    return rows[0];
+  };
+
+  /// The matrix draws one port per agent and name. A file separates the panel's
+  /// target from its sibling declaration, so a port is marked only for its own.
   const isSelected = (server?: McpServer) =>
     Boolean(
       server &&
         selection?.kind === "server" &&
-        // The matrix draws one port per agent and name, so the file a panel
-        // holds does not separate cells here.
         selection.name === server.name &&
-        selection.agent === server.agent,
+        selection.agent === server.agent &&
+        selection.file === server.source.file,
     );
 
   const agentSelected = (agentId: string) =>
@@ -149,6 +162,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                   </td>
                   {visibleAgents.map((agent) => {
                     const server = lookup(name, agent.id);
+                    const declared = declaredIn(name, agent.id);
                     const state: PortState = portState(server, divergent.has(name));
                     const word =
                       state === "wired"
@@ -169,7 +183,13 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                           aria-label={`${name}, ${agent.name}, ${word}`}
                           title={
                             server
-                              ? `${agent.name} · ${server.source.file}${
+                              ? `${agent.name} · ${
+                                  declared.length > 1
+                                    ? `${declared.length} files: ${declared
+                                        .map((row) => row.source.file)
+                                        .join(", ")}`
+                                    : server.source.file
+                                }${
                                   server.read_only
                                     ? " · manage inside the app"
                                     : server.writable

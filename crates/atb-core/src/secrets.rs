@@ -37,10 +37,84 @@ const SECRET_PREFIXES: &[&str] = &[
     "Basic ",
 ];
 
-/// A key whose value is a credential by name alone.
+/// Words that make a key a credential when they end it: `GH_TOKEN` and
+/// `access_token` match, `MAX_TOKENS` and `TOKENIZERS_PARALLELISM` do not.
+const SECRET_WORDS: &[&str] = &[
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "credential",
+    "authorization",
+    "bearer",
+];
+
+/// The words that turn `key` into a credential: `api_key`, `access_key` and
+/// `private_key` match, `sort_key` and `public_key` do not.
+const KEY_QUALIFIERS: &[&str] = &["api", "access", "private", "secret", "auth", "client"];
+
+/// Compound names that read as one word after camelCase and separators are
+/// removed.
+const SECRET_COMPOUNDS: &[&str] = &[
+    "apikey",
+    "accesskey",
+    "privatekey",
+    "clientsecret",
+    "authtoken",
+    "bearertoken",
+    "password",
+];
+
+/// Split a key into lowercase words at `_`, `-`, `.`, spaces and case changes,
+/// so `apiKey`, `api_key` and `API-KEY` read alike.
+fn key_words(key: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut previous_lower = false;
+    let flush = |current: &mut String, words: &mut Vec<String>| {
+        if !current.is_empty() {
+            words.push(current.to_ascii_lowercase());
+            current.clear();
+        }
+    };
+    for ch in key.chars() {
+        if !ch.is_alphanumeric() {
+            flush(&mut current, &mut words);
+            previous_lower = false;
+            continue;
+        }
+        if ch.is_uppercase() && previous_lower {
+            flush(&mut current, &mut words);
+        }
+        previous_lower = ch.is_lowercase() || ch.is_numeric();
+        current.push(ch);
+    }
+    flush(&mut current, &mut words);
+    words
+}
+
+/// A key whose value is a credential by name alone. The test is on whole words:
+/// a substring match made `MAX_TOKENS` a plaintext-credential blocker.
 pub fn is_secret_key(key: &str) -> bool {
-    let k = key.to_ascii_lowercase();
-    SECRET_KEY_PARTS.iter().any(|part| k.contains(part))
+    let words = key_words(key);
+    let Some(last) = words.last() else {
+        return false;
+    };
+    if SECRET_WORDS.contains(&last.as_str()) {
+        return true;
+    }
+    if last == "key"
+        && words.len() >= 2
+        && KEY_QUALIFIERS.contains(&words[words.len() - 2].as_str())
+    {
+        return true;
+    }
+    let squashed: String = key
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect();
+    SECRET_COMPOUNDS.contains(&squashed.as_str())
 }
 
 /// A value that is a credential by shape, even under an innocuous key.
@@ -148,6 +222,36 @@ mod tests {
         assert!(is_secret_key("Authorization"));
         assert!(is_secret_key("api_key"));
         assert!(!is_secret_key("NODE_ENV"));
+    }
+
+    /// Whole words, not substrings: a token limit or a tokenizer setting is not
+    /// a credential, and neither is a token endpoint.
+    #[test]
+    fn a_key_is_matched_by_its_words() {
+        for key in [
+            "GH_TOKEN",
+            "access_token",
+            "Authorization",
+            "api_key",
+            "OPENAI_API_KEY",
+            "AWS_SECRET_ACCESS_KEY",
+            "x-api-key",
+            "apikey",
+            "clientSecret",
+            "secretAccessKey",
+        ] {
+            assert!(is_secret_key(key), "{key} names a credential");
+        }
+        for key in [
+            "MAX_TOKENS",
+            "TOKENIZERS_PARALLELISM",
+            "token_url",
+            "sort_key",
+            "public_key",
+            "NODE_ENV",
+        ] {
+            assert!(!is_secret_key(key), "{key} is not a credential");
+        }
     }
 
     /// "task-skill" contains the literal sequence `sk-`; it is not a credential.

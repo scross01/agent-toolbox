@@ -368,3 +368,162 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
     stream.write_all(&response.body)?;
     stream.flush()
 }
+
+#[cfg(test)]
+mod tests {
+    /// One capability and the name it has on each shell. Both shells call the
+    /// same core function, so a capability that exists on one side only is a
+    /// gap a user will meet. A new capability must be written down here on both
+    /// sides, or this test fails.
+    struct Capability {
+        name: &'static str,
+        commands: &'static [&'static str],
+        routes: &'static [&'static str],
+    }
+
+    const CAPABILITIES: &[Capability] = &[
+        Capability {
+            name: "snapshot",
+            commands: &["snapshot"],
+            routes: &["/api/snapshot"],
+        },
+        Capability {
+            name: "usage",
+            commands: &["usage"],
+            routes: &["/api/usage"],
+        },
+        Capability {
+            name: "config",
+            commands: &["config", "save_config"],
+            routes: &["/api/config"],
+        },
+        Capability {
+            name: "mcp plan",
+            commands: &["mcp_plan"],
+            routes: &["/api/mcp/plan"],
+        },
+        Capability {
+            name: "mcp delete",
+            commands: &["mcp_delete_plan"],
+            routes: &["/api/mcp/delete"],
+        },
+        Capability {
+            name: "mcp apply",
+            commands: &["mcp_apply"],
+            routes: &["/api/mcp/apply"],
+        },
+        Capability {
+            name: "skill delete",
+            commands: &["skill_delete_plan"],
+            routes: &["/api/skills/delete"],
+        },
+        Capability {
+            name: "skill unlink",
+            commands: &["skill_unlink_plan"],
+            routes: &["/api/skills/unlink"],
+        },
+        Capability {
+            name: "skill manifest",
+            commands: &["skill_manifest"],
+            routes: &["/api/skills/manifest"],
+        },
+        Capability {
+            name: "skill verify",
+            commands: &["skill_verify"],
+            routes: &["/api/skills/verify"],
+        },
+    ];
+
+    /// Tauri commands with no HTTP route: they open a path in the file manager
+    /// or its default app, which a page served to a browser cannot do.
+    const TAURI_ONLY: &[&str] = &["reveal", "edit"];
+
+    /// A route with no capability behind it: liveness, and the saved-snapshot
+    /// alias the static build reads.
+    const SERVE_ONLY: &[&str] = &["/api/health", "/snapshot.json"];
+
+    fn read(path: &str) -> String {
+        std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
+            .unwrap_or_else(|error| panic!("read {path}: {error}"))
+    }
+
+    /// The names inside `generate_handler![…]`, in source order.
+    fn commands(source: &str) -> Vec<String> {
+        let head = "generate_handler![";
+        let start = source.find(head).expect("generate_handler list") + head.len();
+        let body = &source[start..];
+        let end = body.find("])").expect("generate_handler end");
+        body[..end]
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Every `"/api/…"` and `"/snapshot.json"` literal before the test module.
+    /// The cut keeps this test's own table out of the parse.
+    fn routes(source: &str) -> Vec<String> {
+        let body = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let mut found = Vec::new();
+        for prefix in ["/api/", "/snapshot.json"] {
+            let needle = format!("\"{prefix}");
+            for (index, _) in body.match_indices(&needle) {
+                let rest = &body[index + 1..];
+                if let Some(end) = rest.find('"') {
+                    found.push(rest[..end].to_string());
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    #[test]
+    fn both_shells_expose_the_same_capabilities() {
+        let tauri = commands(&read("../../src-tauri/src/lib.rs"));
+        let http = routes(&read("src/serve.rs"));
+
+        for capability in CAPABILITIES {
+            for command in capability.commands {
+                assert!(
+                    tauri.iter().any(|name| name == command),
+                    "the Tauri shell does not expose `{command}` ({}); serve does",
+                    capability.name
+                );
+            }
+            for route in capability.routes {
+                assert!(
+                    http.iter().any(|path| path == route),
+                    "serve does not expose `{route}` ({}); the Tauri shell does",
+                    capability.name
+                );
+            }
+        }
+
+        let known_commands: Vec<&str> = CAPABILITIES
+            .iter()
+            .flat_map(|capability| capability.commands.iter().copied())
+            .chain(TAURI_ONLY.iter().copied())
+            .collect();
+        for command in &tauri {
+            assert!(
+                known_commands.contains(&command.as_str()),
+                "Tauri command `{command}` has no row in the capability table"
+            );
+        }
+
+        let known_routes: Vec<&str> = CAPABILITIES
+            .iter()
+            .flat_map(|capability| capability.routes.iter().copied())
+            .chain(SERVE_ONLY.iter().copied())
+            .collect();
+        for route in &http {
+            assert!(
+                known_routes.contains(&route.as_str()),
+                "serve route `{route}` has no row in the capability table"
+            );
+        }
+    }
+}

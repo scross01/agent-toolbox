@@ -24,7 +24,8 @@ use std::process::{Command, Stdio};
 
 const API: &str = "https://api.github.com";
 /// How many changed files get a second request to tell an edit from a line
-/// ending. Enough for a normal skill; a cap keeps the request count bounded.
+/// ending. Enough for a normal skill; a cap keeps the request count bounded. A
+/// file beyond the cap is named as unchecked and is never counted as drift.
 const BLOB_FETCH_LIMIT: usize = 5;
 
 #[derive(Debug, Serialize)]
@@ -45,11 +46,17 @@ pub struct InstallVerification {
     pub compared: usize,
     /// Files that differ in a way that counts, plus the files that are missing
     /// here or extra. A file that differs only in its line endings is named in
-    /// `changed` but not counted, as the installer's own hash ignores CRLF.
+    /// `changed` but not counted, as the installer's own hash ignores CRLF. A
+    /// file the fetch cap left unchecked is not counted either.
     pub differing: usize,
     pub changed: Vec<FileDifference>,
     pub missing: Vec<String>,
     pub extra: Vec<String>,
+    /// Files whose bytes differ but whose line endings were not compared: the
+    /// check stops after a few extra requests. Named, not counted: the record
+    /// cannot say whether the difference is real.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unchecked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -133,6 +140,7 @@ pub fn verify(path: &str) -> Result<InstallVerification, String> {
         changed: Vec::new(),
         missing: Vec::new(),
         extra: Vec::new(),
+        unchecked: Vec::new(),
     };
 
     let upstream = match upstream_tree(&source.source, &result.tree) {
@@ -157,14 +165,42 @@ pub fn verify(path: &str) -> Result<InstallVerification, String> {
         .count();
 
     // A file whose bytes differ may differ only in its line endings: the v2
-    // folder hash ignores that, and so should this. Fetch the upstream bytes
-    // for a few files to tell one from the other. A bit that also differs keeps
-    // its own entry: only the content word changes here.
+    // folder hash ignores that, and so should this. A file the cap leaves
+    // unexamined is named unchecked rather than counted as drift.
+    let unchecked = resolve_line_endings(&mut changed, BLOB_FETCH_LIMIT, &local, |path| {
+        upstream
+            .get(path)
+            .and_then(|file| upstream_blob(&source.source, &file.sha).ok())
+    });
+
+    let (state, differing) = settle(&changed, &unchecked, missing.len(), extra.len());
+    result.state = state;
+    result.differing = differing;
+    if state == VerifyState::Unknown && !unchecked.is_empty() {
+        result.reason = Some(format!(
+            "{} file(s) were not checked for line endings; the check stops after {BLOB_FETCH_LIMIT} extra requests",
+            unchecked.len()
+        ));
+    }
+    result.changed = changed;
+    result.missing = missing;
+    result.extra = extra;
+    result.unchecked = unchecked;
+    Ok(result)
+}
+
+/// Tell an edit from a line-ending change for at most `limit` files. A file the
+/// cap leaves unexamined loses its content verdict and is named unchecked: the
+/// check cannot say whether those bytes are drift.
+fn resolve_line_endings(
+    changed: &mut Vec<FileDifference>,
+    limit: usize,
+    local: &BTreeMap<String, LocalFile>,
+    mut fetch: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Vec<String> {
     let mut fetches = 0;
-    for difference in &mut changed {
-        if fetches == BLOB_FETCH_LIMIT {
-            break;
-        }
+    let mut unchecked = Vec::new();
+    for difference in changed.iter_mut() {
         let Some(index) = difference
             .kinds
             .iter()
@@ -172,39 +208,52 @@ pub fn verify(path: &str) -> Result<InstallVerification, String> {
         else {
             continue;
         };
-        let Some(upstream_file) = upstream.get(&difference.path) else {
+        if fetches == limit {
+            difference.kinds.remove(index);
+            unchecked.push(difference.path.clone());
+            continue;
+        }
+        let Some(local_file) = local.get(&difference.path) else {
             continue;
         };
         fetches += 1;
-        let Ok(bytes) = upstream_blob(&source.source, &upstream_file.sha) else {
+        let Some(bytes) = fetch(&difference.path) else {
             continue;
         };
-        if let Some(local_file) = local.get(&difference.path) {
-            if normalize(&bytes) == normalize(&local_file.bytes) {
-                difference.kinds[index] = DifferenceKind::LineEndings;
-            }
+        if normalize(&bytes) == normalize(&local_file.bytes) {
+            difference.kinds[index] = DifferenceKind::LineEndings;
         }
     }
+    // A file whose only difference was the unchecked content is now empty.
+    changed.retain(|difference| !difference.kinds.is_empty());
+    unchecked
+}
 
-    // A file that differs only in its line endings is not a changed file: the
-    // installer's own hash ignores CRLF, so a Windows checkout is not drift.
-    // It is still named, so the reader sees why the bytes were not equal.
+/// The verdict and the count. A file that differs only in its line endings, or
+/// one the cap left unchecked, is named but never counted. When the checked
+/// files agree but some were not checked, the verdict is unknown, never match.
+fn settle(
+    changed: &[FileDifference],
+    unchecked: &[String],
+    missing: usize,
+    extra: usize,
+) -> (VerifyState, usize) {
     let substantive = changed.iter().any(|difference| {
         difference
             .kinds
             .iter()
             .any(|kind| *kind != DifferenceKind::LineEndings)
     });
-    result.state = if substantive || !missing.is_empty() || !extra.is_empty() {
-        VerifyState::Changed
-    } else {
-        VerifyState::Match
-    };
-    result.differing = differing_files(&changed, missing.len(), extra.len());
-    result.changed = changed;
-    result.missing = missing;
-    result.extra = extra;
-    Ok(result)
+    if substantive || missing > 0 || extra > 0 {
+        return (
+            VerifyState::Changed,
+            differing_files(changed, missing, extra),
+        );
+    }
+    if !unchecked.is_empty() {
+        return (VerifyState::Unknown, 0);
+    }
+    (VerifyState::Match, 0)
 }
 
 /// Every install record, checked one by one. A record whose skill has no copy
@@ -267,6 +316,7 @@ fn unchecked(name: &str, source: &InstallSource, reason: String) -> InstallVerif
         changed: Vec::new(),
         missing: Vec::new(),
         extra: Vec::new(),
+        unchecked: Vec::new(),
     }
 }
 
@@ -750,6 +800,51 @@ mod tests {
                 0
             ),
             0
+        );
+    }
+
+    /// The cap is not a verdict: a sixth CRLF-only file is named unchecked, and
+    /// the run says unknown rather than match or changed.
+    #[test]
+    fn a_file_beyond_the_fetch_cap_is_unchecked_not_changed() {
+        let mut changed: Vec<FileDifference> = (0..6)
+            .map(|index| FileDifference {
+                path: format!("f{index}"),
+                kinds: vec![DifferenceKind::Content],
+            })
+            .collect();
+        let local: BTreeMap<String, LocalFile> = (0..6)
+            .map(|index| (format!("f{index}"), local(b"a\n", false)))
+            .collect();
+        let mut calls = 0;
+        let unchecked = resolve_line_endings(&mut changed, 5, &local, |_| {
+            calls += 1;
+            Some(b"a\r\n".to_vec())
+        });
+
+        assert_eq!(calls, 5, "one request per file inside the cap");
+        assert_eq!(unchecked, ["f5"]);
+        assert!(changed.iter().all(|difference| difference.path != "f5"));
+        assert!(changed
+            .iter()
+            .all(|difference| difference.kinds == [DifferenceKind::LineEndings]));
+        assert_eq!(
+            settle(&changed, &unchecked, 0, 0),
+            (VerifyState::Unknown, 0)
+        );
+    }
+
+    /// A checked difference beside an unchecked one keeps the verdict changed and
+    /// is counted; the unchecked file is still named but adds nothing.
+    #[test]
+    fn a_checked_difference_still_counts_beside_an_unchecked_one() {
+        let changed = vec![FileDifference {
+            path: "run.sh".into(),
+            kinds: vec![DifferenceKind::Mode],
+        }];
+        assert_eq!(
+            settle(&changed, &["f5".to_string()], 0, 0),
+            (VerifyState::Changed, 1)
         );
     }
 

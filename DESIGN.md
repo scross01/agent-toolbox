@@ -194,9 +194,12 @@ it renders as `—`, never `0`, whenever Agents View cannot answer (see *Usage
 unavailable*).
 
 **Inspector.** Not a metadata drawer — the evidence plane. For any selected row:
-source file path in mono, line number, the native snippet as it exists on disk,
-the normalised form beside it, and the actions available for that exact target
-(*Reveal in Finder*, *Edit in file*, *Copy vendor command*, *Delegate to CLI*).
+source file path in mono, line number, the native snippet as the core read it
+from the file, the normalised form beside it, and the actions available for that
+exact target: the file-manager action (*Reveal in Finder* on macOS, *Show in
+Explorer* on Windows, *Show in folder* on Linux) and *Edit in file*, plus a copy
+button beside each path. The interface renders the snippet the core read and
+redacted; it never rebuilds one from the normalised row.
 A name in the panel is a way through the app: a skill, a server or an agent name
 opens that row's own panel and the view that holds it, so a reader can follow a
 target without going back to the rail. The name keeps the row's type and gains
@@ -227,8 +230,10 @@ field, not a table with ticks.
     file's text or its format.
 - Hovering a port previews that agent's native snippet in a 6px-raised tooltip
   surface anchored to the port; clicking selects and drives the inspector.
-- Keyboard: arrow keys move port to port, `Enter` opens the inspector, `c` copies
-  the vendor command for the current agent.
+- Keyboard: arrow keys move port to port, `Enter` opens the inspector.
+- A server name one agent declares in two files stays one row and one port: the
+  port's title lists every file, and the inspector names the file its selection
+  holds, so two declarations are never read as one.
 - A legend sits under the matrix as four inline items in micro-label type — it is
   a key, not a card row.
 
@@ -334,11 +339,13 @@ a skill keeps whatever state its copies earn.
   so the two cannot be read as one: `unverified` is never drawn as `changed`.
 - A record with no hash, no shared-hub copy to compare, or files that cannot be
   read is `unverified`. It never reads as a match.
-- When the record is `unverified`, the panel and the SKILL.md sheet offer
-  `Check upstream`: it fetches that tree from GitHub, compares every file, and
-  shows `match`, `changed` with the paths, or the reason it could not check.
-  It runs only on that click — no scan calls the network — and it writes
-  nothing. It is the one control in the skills views that uses the network.
+- When the record is `unverified` or `changed`, the panel and the SKILL.md
+  sheet offer `Check upstream`: it fetches that tree from GitHub, compares every
+  file, and shows `match`, `changed` with the paths, or the reason it could not
+  check. A `changed` record is offered the check too, because its folder hash can
+  say the files differ but cannot name the files that moved. It runs only on that
+  click — no scan calls the network — and it writes nothing. It is the one
+  control in the skills views that uses the network.
 - Both records are read, the XDG file first and the home file after it: an
   entry in both takes the XDG one, the file the installer would have just
   written, and either file alone is enough to know where a skill came from.
@@ -369,6 +376,17 @@ and states the reason for the other three. `read` is not `app`: the first is a
 limit of this editor that may close, the second is a write another product owns. A row that
 is not writable here is still listed in full — with its port state, provenance and
 secret marks — because the inventory is the fact, not the affordance.
+
+### Writes and undo
+
+A write is previewed as a diff and applies only from *Apply diff*. The backup
+folder is `0700` and the backup file is `0600`. The edited file keeps its own
+mode: a `0600` config stays `0600`, so the edit never widens who can read a
+credential.
+
+A bare `atb undo` restores one plan, the newest, and consumes its journal lines;
+a second undo goes one plan further back. `atb undo --id` restores the plan it
+names. Nothing is lost and nothing is replayed twice.
 
 ## Components
 

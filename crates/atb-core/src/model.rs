@@ -221,6 +221,11 @@ pub struct McpServer {
     /// states need different copy in the UI.
     #[serde(default = "is_true")]
     pub writable: bool,
+    /// The declaration as the file shows it: the lines around its own line,
+    /// with credential-shaped text replaced. A database row has no file text,
+    /// so it holds the normalised form here instead. The panel renders this
+    /// verbatim; it never rebuilds a declaration from the normalised fields.
+    pub snippet: String,
 }
 
 fn is_false(value: &bool) -> bool {

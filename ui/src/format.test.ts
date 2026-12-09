@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionTotal } from "./api";
-import { relativeTime, shortName } from "./format";
+import { relativeTime, revealLabel, shortName } from "./format";
 import type { Agent, UsageState } from "./types";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z").getTime();
@@ -11,6 +11,23 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("revealLabel", () => {
+  it("names Finder on macOS", () => {
+    expect(revealLabel("MacIntel")).toBe("Reveal in Finder");
+    expect(revealLabel("darwin")).toBe("Reveal in Finder");
+  });
+
+  it("names Explorer on Windows", () => {
+    expect(revealLabel("Win32")).toBe("Show in Explorer");
+    expect(revealLabel("Windows NT 10.0")).toBe("Show in Explorer");
+  });
+
+  it("names the folder on Linux and anything else", () => {
+    expect(revealLabel("Linux x86_64")).toBe("Show in folder");
+    expect(revealLabel("")).toBe("Show in folder");
+  });
 });
 
 describe("relativeTime", () => {

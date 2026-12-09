@@ -62,6 +62,7 @@ function CheckResult({ check }: { check: InstallVerification }) {
     );
   }
   // Every difference, with its kind, so a reader knows what to look at.
+  const unchecked = check.unchecked ?? [];
   const differences = [
     ...check.changed.map(
       (difference) =>
@@ -69,6 +70,7 @@ function CheckResult({ check }: { check: InstallVerification }) {
     ),
     ...check.missing.map((path) => `${path} (missing here)`),
     ...check.extra.map((path) => `${path} (not in the source)`),
+    ...unchecked.map((path) => `${path} (line endings not checked)`),
   ];
   return (
     <span className="checkresult" style={{ color: "var(--lamp-attention)" }}>

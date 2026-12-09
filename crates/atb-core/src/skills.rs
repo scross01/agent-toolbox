@@ -88,7 +88,8 @@ pub fn read_all() -> SkillsReadout {
     // Each owning agent's declared roots, canonicalised like a copy's real path
     // so the two compare directly. The registry is the only source of this list.
     let mut agent_roots: BTreeMap<&'static str, Vec<PathBuf>> = BTreeMap::new();
-    for source in registry::SKILL_SOURCES {
+    let tables = registry::tables();
+    for source in tables.skills() {
         for &owner in source.owners {
             if agent_roots.contains_key(owner) {
                 continue;
@@ -197,7 +198,8 @@ pub fn read_all() -> SkillsReadout {
         }
     }
 
-    for source in registry::SKILL_SOURCES
+    for source in tables
+        .skills()
         .iter()
         .filter(|source| source.path.applies_here())
     {

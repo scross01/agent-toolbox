@@ -127,7 +127,9 @@ backup, and an undo log, because vendors without a CLI deserve an editor too.
 *Delegated:* run `npx skills add|update|remove|check` or a vendor `mcp add`
 with the exact command shown and output streamed, so the vendor's own
 validation applies. Secrets are never written by the app and never persisted
-outside the file being read.
+outside the file being read. The native path never widens permissions: the
+edited file keeps its mode, the backup is `0600`, and a bare `atb undo` restores
+the newest plan; a second undo restores the one before it.
 
 **Scope.** Global (home directory) configuration only in v1. Repository-level
 configs are explicitly out of scope, because they are usually committed and
@@ -137,12 +139,18 @@ shared, which changes the safety model.
 and the app edits it in place. A second source of truth would create drift
 instead of removing it.
 
-**Registry.** Shipped declaratively and user-overridable: a user can add a
-harness or correct a path without waiting for a release.
+**Registry.** Shipped declaratively and user-overridable:
+`~/.config/agent-toolbox/registry.toml` adds a harness (`[[agents]]` with its
+id, name, kind, binary names and roots) and appends MCP or skill sources
+(`[[mcp]]`, `[[skills]]`), so a user can add a harness or correct a path
+without waiting for a release. The file is read after the built-in tables, and a
+path that does not sit under `$HOME` is refused rather than guessed.
 
 **CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb skills`, `atb doctor`,
-`atb usage` — with `--json` and meaningful exit codes for automation. The CLI is
-the engine, not a subset of the app. Every `atb mcp` row is marked for
+`atb usage`, `atb config` — with `--json` and meaningful exit codes for
+automation. `atb config --agentsview-url` sets or clears the one key the Usage
+panel edits and prints the result; with no flag it prints the current view. The
+CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for
 editability: `file` (writable here), `shared` (read in from another agent's
 file) or `app` (held in an application's own database, so it changes inside that
 app). `atb doctor` repeats that `app database` note on any finding about such a

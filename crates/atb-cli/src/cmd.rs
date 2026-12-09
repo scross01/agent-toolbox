@@ -2,6 +2,7 @@
 //! `main` only dispatches.
 
 pub mod agents;
+pub mod config;
 pub mod doctor;
 pub mod mcp;
 pub mod misc;

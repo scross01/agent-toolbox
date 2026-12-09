@@ -12,10 +12,17 @@
 //! Paths starting with `~/` expand against `$HOME`. Sources may be shared by
 //! several agents (`~/.agents/...`), which is why ownership lives on the source
 //! rather than on the agent.
+//!
+//! The tables are built in. A user overlay, `~/.config/agent-toolbox/registry.toml`,
+//! adds a harness or extends an agent's bins and roots without a release; see
+//! `overlay` for the schema. `tables()` is the merged registry every consumer
+//! reads, and `reload()` rebuilds it only when the file changes.
 
 use crate::model::AgentKind;
 use crate::platform::{linux, macos, windows, ScanPath};
+use std::sync::{Arc, OnceLock, RwLock};
 
+#[derive(Clone)]
 pub struct AgentDef {
     pub id: &'static str,
     pub name: &'static str,
@@ -65,6 +72,7 @@ impl McpFormat {
     }
 }
 
+#[derive(Clone)]
 pub struct McpSource {
     pub path: ScanPath,
     pub format: McpFormat,
@@ -87,6 +95,7 @@ pub struct McpDbSource {
     pub label: &'static str,
 }
 
+#[derive(Clone)]
 pub struct SkillSource {
     pub path: ScanPath,
     pub owners: &'static [&'static str],
@@ -102,6 +111,7 @@ impl SkillSource {
 }
 mod agents;
 mod mcp_sources;
+mod overlay;
 mod skill_sources;
 
 use skill_sources::CATALOG_SKILL_SOURCES;
@@ -109,7 +119,8 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
 pub use agents::AGENTS;
-pub use mcp_sources::{MCP_DB_SOURCES, MCP_SOURCES};
+pub use mcp_sources::{MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
+pub use overlay::Merged;
 pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
 /// Configuration owned by a desktop app rather than its CLI. These are the
@@ -369,8 +380,81 @@ pub fn discontinued(id: &str) -> bool {
     DISCONTINUED.contains(&id)
 }
 
-pub fn agent(id: &str) -> Option<&'static AgentDef> {
-    AGENTS.iter().find(|a| a.id == id)
+/// The row, cloned: a reload can replace the table, so the caller keeps its own
+/// copy rather than a borrow.
+pub fn agent(id: &str) -> Option<AgentDef> {
+    tables().agents().iter().find(|a| a.id == id).cloned()
+}
+
+/// The built-in tables with the user overlay applied.
+struct Tables {
+    /// The file the tables were built from: its modification time and length, or
+    /// `None` when there was no file.
+    stamp: Option<(u128, u64)>,
+    /// The one merged table in use. A reload replaces it; the old table drops
+    /// when its last reader lets go.
+    merged: Arc<Merged>,
+}
+
+impl Tables {
+    fn new(dir: &std::path::Path) -> Self {
+        let stamp = stamp_of(&dir.join("registry.toml"));
+        Self {
+            stamp,
+            merged: Arc::new(overlay::merge_at(dir)),
+        }
+    }
+
+    /// Rebuild the table only when the file changed. Returns true when it did.
+    fn refresh(&mut self, dir: &std::path::Path) -> bool {
+        let stamp = stamp_of(&dir.join("registry.toml"));
+        if stamp == self.stamp {
+            return false;
+        }
+        self.merged = Arc::new(overlay::merge_at(dir));
+        self.stamp = stamp;
+        true
+    }
+}
+
+/// The overlay is read once per process, and again whenever its stamp changes.
+static CURRENT: OnceLock<RwLock<Tables>> = OnceLock::new();
+
+fn stamp_of(path: &std::path::Path) -> Option<(u128, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_nanos())
+        .unwrap_or(0);
+    Some((modified, meta.len()))
+}
+
+fn registry_cell() -> &'static RwLock<Tables> {
+    CURRENT.get_or_init(|| RwLock::new(Tables::new(&crate::config::dir())))
+}
+
+/// One snapshot of the merged registry. The `Arc` keeps this table alive while a
+/// caller reads it; a reload replaces the one copy, and the old table drops when
+/// its last reader is done.
+pub fn tables() -> Arc<Merged> {
+    registry_cell()
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .merged
+        .clone()
+}
+
+/// Re-read the overlay if the file changed since the last read. A scan calls
+/// this before it walks the tables, so an edit lands without a restart. The
+/// table is rebuilt at most once per change, never per scan.
+pub fn reload() {
+    let dir = crate::config::dir();
+    registry_cell()
+        .write()
+        .unwrap_or_else(|error| error.into_inner())
+        .refresh(&dir);
 }
 
 /// Agents View reports its own harness names, which do not always equal a
@@ -526,7 +610,7 @@ mod tests {
                     .iter()
                     .flat_map(|(_, roots)| roots.iter()),
             )
-            .chain(super::MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
             .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
             .collect();
@@ -581,7 +665,7 @@ mod tests {
                     .iter()
                     .flat_map(|(_, roots)| roots.iter()),
             )
-            .chain(super::MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
             .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
             .collect();
@@ -607,6 +691,55 @@ mod tests {
             }
         }
         assert!(mismatched.is_empty(), "{mismatched:#?}");
+    }
+
+    /// A reload rebuilds only when the overlay file changed, and it keeps one
+    /// table: the replaced one is dropped, not leaked, so repeated Rescans do
+    /// not grow the process.
+    #[test]
+    fn a_reload_rebuilds_only_when_the_file_changes() {
+        let dir = std::env::temp_dir().join(format!(
+            "atb-registry-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let file = dir.join("registry.toml");
+        std::fs::write(&file, "[[agents]]\nid = \"one\"\nname = \"One\"\n").expect("first overlay");
+
+        let mut tables = super::Tables::new(&dir);
+        let first = tables.merged.clone();
+        assert!(!tables.refresh(&dir), "an unchanged file rebuilds nothing");
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &tables.merged),
+            "an unchanged reload keeps the same table"
+        );
+
+        std::fs::write(
+            &file,
+            "[[agents]]\nid = \"one\"\nname = \"One\"\n\n[[agents]]\nid = \"two\"\nname = \"Two\"\n",
+        )
+        .expect("second overlay");
+        assert!(tables.refresh(&dir), "an edited file rebuilds once");
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &tables.merged),
+            "the edited file gets a new table"
+        );
+        assert!(tables.merged.agents().iter().any(|agent| agent.id == "two"));
+        assert_eq!(
+            std::sync::Arc::strong_count(&first),
+            1,
+            "the old table is dropped, not kept"
+        );
+        assert!(
+            !tables.refresh(&dir),
+            "the rebuilt table is not rebuilt again"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -638,7 +771,7 @@ mod tests {
             |root| root.raw == "Library/Application Support/zot" && root.applies_to(Os::Macos)
         ));
 
-        let mcp: Vec<&super::McpSource> = super::MCP_SOURCES
+        let mcp: Vec<&super::McpSource> = super::BUILTIN_MCP_SOURCES
             .iter()
             .filter(|source| source.owners == ["zot"])
             .collect();
@@ -660,7 +793,7 @@ mod tests {
     /// for them, so both are home-relative on every platform.
     #[test]
     fn grok_and_minimax_declare_their_config_and_skills() {
-        let grok_mcp = super::MCP_SOURCES
+        let grok_mcp = super::BUILTIN_MCP_SOURCES
             .iter()
             .find(|source| source.label == "Grok Build")
             .expect("Grok Build declares its server file");
@@ -669,7 +802,7 @@ mod tests {
         assert!(matches!(grok_mcp.format, super::McpFormat::Toml));
         assert_eq!(grok_mcp.owners, ["grok"]);
 
-        let minimax_mcp = super::MCP_SOURCES
+        let minimax_mcp = super::BUILTIN_MCP_SOURCES
             .iter()
             .find(|source| source.label == "MiniMax Code")
             .expect("MiniMax Code declares its server file");
@@ -798,7 +931,7 @@ mod tests {
     /// whose server map has no key to write under or, for TOML, sits on a path.
     #[test]
     fn only_the_sources_the_editor_can_write_are_writable() {
-        for source in super::MCP_SOURCES {
+        for source in super::BUILTIN_MCP_SOURCES {
             let yaml = matches!(
                 source.format,
                 super::McpFormat::Yaml | super::McpFormat::YamlList
@@ -819,7 +952,7 @@ mod tests {
             "~/.config/amp/settings.json",
             "~/.openclaw/openclaw.json",
         ] {
-            let source = super::MCP_SOURCES
+            let source = super::BUILTIN_MCP_SOURCES
                 .iter()
                 .find(|source| source.path.raw == path)
                 .unwrap_or_else(|| panic!("a source is declared for {path}"));
@@ -833,7 +966,7 @@ mod tests {
             "~/.aider-desk/mcp-servers.json",
             "~/.config/gptme/config.toml",
         ] {
-            let source = super::MCP_SOURCES
+            let source = super::BUILTIN_MCP_SOURCES
                 .iter()
                 .find(|source| source.path.raw == path)
                 .unwrap_or_else(|| panic!("a source is declared for {path}"));
@@ -905,7 +1038,7 @@ mod tests {
                 assert!(def.bins.contains(&bin), "{id} declares the {bin} binary");
             }
 
-            let source = super::MCP_SOURCES
+            let source = super::BUILTIN_MCP_SOURCES
                 .iter()
                 .find(|source| source.path.raw == mcp)
                 .unwrap_or_else(|| panic!("{id} declares {mcp}"));
@@ -940,7 +1073,7 @@ mod tests {
     /// Linux, so a home-level `~/.zed/settings.json` was the wrong file there.
     #[test]
     fn zed_settings_are_xdg_on_macos_and_linux() {
-        let zed: Vec<&str> = super::MCP_SOURCES
+        let zed: Vec<&str> = super::BUILTIN_MCP_SOURCES
             .iter()
             .filter(|source| source.label == "Zed")
             .map(|source| source.path.raw)
@@ -1018,7 +1151,7 @@ mod tests {
     fn every_declared_owner_and_reader_is_a_registry_id() {
         // An owner that names no registry row silently drops every server and
         // skill in its source, which is how `roo` never attributed to `roocode`.
-        let lists = super::MCP_SOURCES
+        let lists = super::BUILTIN_MCP_SOURCES
             .iter()
             .map(|source| source.owners)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.owners))
@@ -1130,7 +1263,7 @@ mod tests {
 
     #[test]
     fn every_shared_reader_path_is_a_declared_source() {
-        let declared: Vec<&str> = super::MCP_SOURCES
+        let declared: Vec<&str> = super::BUILTIN_MCP_SOURCES
             .iter()
             .map(|source| source.path.raw)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path.raw))

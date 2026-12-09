@@ -17,7 +17,7 @@ use std::sync::Mutex;
 /// names its format and key, and the bytes to edit.
 struct Target {
     file: String,
-    source: &'static registry::McpSource,
+    source: registry::McpSource,
     path: std::path::PathBuf,
     before: String,
 }
@@ -90,12 +90,14 @@ fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<
     let before = std::fs::read_to_string(&path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
 
-    let source = registry::MCP_SOURCES
+    let source = registry::tables()
+        .mcp()
         .iter()
         .find(|source| {
             crate::platform::resolve(&source.path).is_some_and(|source_path| source_path == path)
                 && source.owners.contains(&agent_id)
         })
+        .cloned()
         .ok_or_else(|| {
             format!(
                 "{} is not a writable source for {agent_id}",
@@ -551,6 +553,7 @@ mod tests {
             headers: std::collections::BTreeMap::new(),
             enabled: true,
             source: crate::model::Provenance::new(file, Some(1)),
+            snippet: format!("{{ \"{name}\": {{ \"command\": \"x\" }} }}"),
             redacted: Vec::new(),
             read_only: false,
             writable: true,

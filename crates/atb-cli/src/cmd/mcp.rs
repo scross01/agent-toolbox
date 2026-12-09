@@ -183,13 +183,18 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
     } = edit;
     if delegate {
         if let Some(vendor) = registry::vendor_mcp_cli(agent_id) {
-            let verb = match change {
-                Change::SetEnabled(true) => "add",
-                Change::SetEnabled(false) | Change::Delete => "remove",
-            };
-            return run_delegated(vendor, &["mcp", verb, name]);
+            if delegable(change) {
+                return run_delegated(vendor, &["mcp", "remove", name]);
+            }
+            // `mcp add` takes the server definition as its second argument, and
+            // a row's values are redacted here. Enabling must not write
+            // `⟨redacted⟩` into a config, so it stays a native edit.
+            eprintln!(
+                "atb: {vendor} cannot enable a server by name through its CLI; editing the config instead"
+            );
+        } else {
+            eprintln!("atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit");
         }
-        eprintln!("atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit");
     }
 
     let planned = match change {
@@ -274,6 +279,13 @@ pub(crate) fn show_and_apply(
     }
 }
 
+/// The one vendor verb this build can issue soundly is `mcp remove <name>`. A
+/// removal needs only the name; `mcp add` needs the definition, which is
+/// redacted in a scanned row.
+fn delegable(change: Change) -> bool {
+    matches!(change, Change::SetEnabled(false) | Change::Delete)
+}
+
 /// Run the vendor's own command with its arguments passed as one argument each,
 /// so a server name with a space stays one name. Only a vendor exit of 0 is a
 /// success: the rest is an operation that did not complete, never a finding
@@ -299,5 +311,19 @@ fn run_delegated(program: &str, args: &[&str]) -> i32 {
             eprintln!("atb: cannot run {program}: {e}");
             3
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{delegable, Change};
+
+    /// Only a removal is delegated: an enable would need the full definition,
+    /// and the row this command holds has its secrets redacted.
+    #[test]
+    fn only_a_removal_is_delegated() {
+        assert!(!delegable(Change::SetEnabled(true)));
+        assert!(delegable(Change::SetEnabled(false)));
+        assert!(delegable(Change::Delete));
     }
 }

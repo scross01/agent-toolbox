@@ -4,7 +4,7 @@ import { SkillStateLamp } from "../lamps";
 import { reveal } from "../reveal";
 import { InstallMark, NameMismatch, Reach } from "../skill-parts";
 import type { Skill } from "../types";
-import { FilterBar, FilterChips, ViewProps } from "../view-shared";
+import { FilterBar, FilterChips, ViewProps, useRowKeys } from "../view-shared";
 
 type SkillFilter = "all" | Skill["state"];
 
@@ -19,17 +19,6 @@ const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
 export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<SkillFilter>("all");
   const [query, setQuery] = useState("");
-  if (snapshot.skills.length === 0) {
-    return (
-      <div className="canvas-inner">
-        <h1 className="page-title">Skills</h1>
-        <EmptyState title="No skills are installed">
-          Checked {snapshot.probes.filter((probe) => probe.path.includes("skill")).length} skill
-          directories across the registry. None contained a <span className="mono">SKILL.md</span>.
-        </EmptyState>
-      </div>
-    );
-  }
 
   // The search covers what the row shows: the name, the install source, the
   // copies' paths and the agents in Reach. Description stays out — it is not
@@ -51,6 +40,25 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
       (snapshot.agents.find((agent) => agent.id === id)?.name ?? id).toLowerCase().includes(q),
     );
   });
+
+  const selectedIndex = skills.findIndex(
+    (skill) => selection?.kind === "skill" && selection.name === skill.name,
+  );
+  useRowKeys(skills.length, selectedIndex, (index) =>
+    onSelect({ kind: "skill", name: skills[index].name }),
+  );
+
+  if (snapshot.skills.length === 0) {
+    return (
+      <div className="canvas-inner">
+        <h1 className="page-title">Skills</h1>
+        <EmptyState title="No skills are installed">
+          Checked {snapshot.probes.filter((probe) => probe.path.includes("skill")).length} skill
+          directories across the registry. None contained a <span className="mono">SKILL.md</span>.
+        </EmptyState>
+      </div>
+    );
+  }
 
   const narrowed = filter !== "all" || q.length > 0;
 

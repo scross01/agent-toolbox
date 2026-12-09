@@ -222,7 +222,9 @@ pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
     // entry in it.
     let catalog = desktop::Catalog::load();
     let os = platform::Os::current();
-    let mut agents: Vec<Agent> = registry::AGENTS
+    let tables = registry::tables();
+    let mut agents: Vec<Agent> = tables
+        .agents()
         .iter()
         .map(|a| detect_in(a, usage, &catalog, Path::new("/Applications"), os))
         .filter(listed)
@@ -258,7 +260,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("cherry").expect("cherry is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
+        let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
 
         assert_eq!(agent.state, InstallState::Installed);
         let surface = agent
@@ -297,7 +299,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
         let def = registry::agent("opencode").expect("opencode is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
+        let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
 
         let surface = agent
             .surfaces
@@ -332,7 +334,7 @@ mod tests {
 
         let catalog = crate::desktop::Catalog::from_dirs([]);
         let def = registry::agent("opencode").expect("opencode is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps, Os::Macos);
+        let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
 
         let surface = agent
             .surfaces
@@ -370,7 +372,7 @@ mod tests {
 
         let catalog = crate::desktop::Catalog::from_dirs([]);
         let def = registry::agent("cherry").expect("cherry is a registry agent");
-        let agent = detect_in(def, None, &catalog, &apps, Os::Linux);
+        let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
         let surface = agent
             .surfaces
             .iter()

@@ -7,6 +7,8 @@
 
 use atb_core::edit::{PendingPlans, ShellError};
 use atb_core::scan;
+use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 /// Run one core call off the command thread. A panicking task becomes an io
@@ -105,6 +107,67 @@ async fn mcp_apply(
     })
 }
 
+/// Show a path in the desktop's file manager. The path comes from a scan row,
+/// so it is trusted, but a relative or missing one is refused rather than
+/// handed to a shell.
+#[tauri::command]
+async fn reveal(path: String) -> Result<(), ShellError> {
+    open_target(&path, true)
+}
+
+/// Open a path in its default app, for the *Edit in file* action.
+#[tauri::command]
+async fn edit(path: String) -> Result<(), ShellError> {
+    open_target(&path, false)
+}
+
+/// One opener for both actions. No shell expansion: the path is passed as one
+/// argument, and only the platform's own file manager or opener is run.
+fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
+    let target = Path::new(path);
+    if !target.is_absolute() {
+        return Err(ShellError::from_message(format!(
+            "{path} is not an absolute path"
+        )));
+    }
+    if !target.exists() {
+        return Err(ShellError::from_message(format!("{path} does not exist")));
+    }
+
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        if reveal {
+            command.arg("-R");
+        }
+        command.arg(target);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer");
+        if reveal {
+            command.arg(format!("/select,{path}"));
+        } else {
+            command.arg(target);
+        }
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        // Linux has no reveal-in-place call; the folder is the nearest answer.
+        command.arg(if reveal {
+            target.parent().unwrap_or(target)
+        } else {
+            target
+        });
+        command
+    };
+
+    command.spawn().map(|_| ()).map_err(ShellError::from_io)
+}
+
 #[tauri::command]
 async fn config() -> Result<atb_core::config::ConfigView, ShellError> {
     blocking(|| Ok(atb_core::config::view())).await
@@ -134,7 +197,9 @@ pub fn run() {
             skill_verify,
             mcp_apply,
             config,
-            save_config
+            save_config,
+            reveal,
+            edit
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Toolbox");

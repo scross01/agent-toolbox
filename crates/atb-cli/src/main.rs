@@ -64,7 +64,7 @@ enum Command {
         /// Write the diff: a timestamped backup is kept and `atb undo` reverts it
         #[arg(long)]
         apply: bool,
-        /// Hand the change to the vendor CLI instead of editing the file
+        /// Hand a disable or delete to the vendor CLI instead of editing the file
         #[arg(long)]
         delegate: bool,
     },
@@ -97,6 +97,15 @@ enum Command {
         /// Explicitly start the Agents View daemon. Never done implicitly.
         #[arg(long)]
         start_daemon: bool,
+    },
+    /// Show or change the user's own settings (the Agents View endpoint)
+    Config {
+        /// Set the endpoint; only an http:// loopback address is accepted
+        #[arg(long, value_name = "URL")]
+        agentsview_url: Option<String>,
+        /// Remove the endpoint override and use the daemon's own record
+        #[arg(long)]
+        clear: bool,
     },
     /// Write the snapshot JSON (used by the desktop app and for scripting)
     Snapshot {
@@ -180,6 +189,10 @@ fn main() {
         ),
         Command::Doctor => cmd::doctor::run(cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),
+        Command::Config {
+            agentsview_url,
+            clear,
+        } => cmd::config::run(agentsview_url, clear, cli.json, &paint),
         Command::Snapshot { out } => cmd::misc::snapshot(out),
         Command::Serve { port, dir } => serve::run(port, dir),
         Command::Undo { id } => cmd::misc::undo(id),

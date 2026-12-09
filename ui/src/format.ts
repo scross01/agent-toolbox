@@ -61,3 +61,12 @@ export function shortPath(path: string, kind: "file" | "dir") {
   const base = kind === "dir" && cut > 0 ? path.slice(0, cut) : path;
   return base.replace(/^~\/Library\/Application Support\//, "~/…/");
 }
+
+/// The button names the file manager the shell opens: Finder on macOS, Explorer
+/// on Windows, and the containing folder on Linux. `darwin` is matched first
+/// because it contains `win`.
+export function revealLabel(platform: string): string {
+  if (/mac|darwin/i.test(platform)) return "Reveal in Finder";
+  if (/win/i.test(platform)) return "Show in Explorer";
+  return "Show in folder";
+}

@@ -4,6 +4,7 @@
 use crate::jsonc;
 use crate::model::{McpServer, Provenance, Transport};
 use crate::secrets;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
 /// The userinfo part of a URL is a credential in plain sight
@@ -654,6 +655,7 @@ pub(super) fn normalise(
         .or_else(|| raw.find(&format!("\"{name}\"")))
         .or_else(|| raw.find(&format!(".{name}\"]")))
         .or_else(|| raw.find(name));
+    let line = offset.and_then(|offset| jsonc::line_of(raw, offset));
 
     // The display model is what the UI, `--json` and exports render, so a
     // credential-shaped command, argument or URL is replaced here, once.
@@ -666,6 +668,21 @@ pub(super) fn normalise(
     });
     let args = scrub_argv(&entry.args);
     let url = entry.url.map(|url| scrub_url(&url));
+
+    // The panel shows the declaration as the file writes it, comments and key
+    // order included. A database row has no text to quote, so the core writes
+    // the normalised shape instead, from the values it already redacted.
+    let snippet = snippet_at(raw, line).unwrap_or_else(|| {
+        normalised_text(
+            name,
+            command.as_deref(),
+            &args,
+            &env,
+            url.as_deref(),
+            &headers,
+            entry.enabled,
+        )
+    });
 
     McpServer {
         name: name.to_string(),
@@ -687,10 +704,62 @@ pub(super) fn normalise(
         // Stamped by `publish`, which knows the source format.
         writable: false,
         // An unknown line is reported as unknown rather than as a wrong one.
-        source: Provenance::new(
-            display.to_string(),
-            offset.and_then(|o| jsonc::line_of(raw, o)),
-        ),
+        source: Provenance::new(display.to_string(), line),
+        snippet,
         redacted,
     }
+}
+
+/// The lines around a row's own line, as the file holds them: three before and
+/// six after, so a JSONC comment and its neighbouring keys stay together. The
+/// text is redacted because a bare token can sit outside any field this reader
+/// knows. `None` when the format kept no position.
+fn snippet_at(raw: &str, line: Option<u32>) -> Option<String> {
+    let line = line? as usize;
+    if raw.is_empty() || line == 0 {
+        return None;
+    }
+    let lines: Vec<&str> = raw.lines().collect();
+    let index = line - 1;
+    if index >= lines.len() {
+        return None;
+    }
+    let start = index.saturating_sub(3);
+    let end = (index + 7).min(lines.len());
+    Some(secrets::redact_text(&lines[start..end].join("\n")))
+}
+
+/// The shape a JSON file would hold for this row. Used only where there is no
+/// file text to quote, so the panel still shows the same fields in one place.
+fn normalised_text(
+    name: &str,
+    command: Option<&str>,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+    url: Option<&str>,
+    headers: &BTreeMap<String, String>,
+    enabled: bool,
+) -> String {
+    let mut body = Map::new();
+    if let Some(command) = command {
+        body.insert("command".into(), Value::String(command.to_string()));
+    }
+    if !args.is_empty() {
+        body.insert("args".into(), serde_json::json!(args));
+    }
+    if !env.is_empty() {
+        body.insert("env".into(), serde_json::json!(env));
+    }
+    if let Some(url) = url {
+        body.insert("url".into(), Value::String(url.to_string()));
+    }
+    if !headers.is_empty() {
+        body.insert("headers".into(), serde_json::json!(headers));
+    }
+    if !enabled {
+        body.insert("enabled".into(), Value::Bool(false));
+    }
+    let mut root = Map::new();
+    root.insert(name.to_string(), Value::Object(body));
+    serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
 }

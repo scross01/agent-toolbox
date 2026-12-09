@@ -14,6 +14,7 @@ import {
 import type { McpServer, Plan, Selection, View } from "./types";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
+import { escapeAction, followView, jumpTo } from "./navigation";
 import { Inspector } from "./inspector";
 import { CommandPalette } from "./palette";
 import { AgentsView } from "./views/agents-view";
@@ -72,22 +73,24 @@ class Boundary extends Component<
 /// the search box names the key the platform actually has.
 const SEARCH_SHORTCUT = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
 
-const SOURCE_NOTE: Record<Loaded["source"], string | null> = {
-  tauri: null,
-  server: null,
-  static: "Loaded a saved snapshot; Rescan needs the local server or the desktop app.",
-  demo: "Sample data: no snapshot source answered. Run `atb serve` or open the desktop app for real files.",
-  empty: "No snapshot source answered. Run `atb serve` or open the desktop app for real files.",
-};
-
 /// What the strip and the note call each source. `tauri` and `server` need no
 /// note; the rest must say where their rows came from, or that there are none.
-const SOURCE_WORD: Record<Loaded["source"], string | null> = {
-  tauri: null,
-  server: null,
-  static: "Saved snapshot",
-  demo: "Sample data",
-  empty: "No data",
+/// One map, so the word and its note cannot drift apart.
+const SOURCE: Record<Loaded["source"], { word: string | null; note: string | null }> = {
+  tauri: { word: null, note: null },
+  server: { word: null, note: null },
+  static: {
+    word: "Saved snapshot",
+    note: "Loaded a saved snapshot; Rescan needs the local server or the desktop app.",
+  },
+  demo: {
+    word: "Sample data",
+    note: "Sample data: no snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+  },
+  empty: {
+    word: "No data",
+    note: "No snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+  },
 };
 
 export default function App() {
@@ -151,20 +154,20 @@ export default function App() {
         setInspectorOpen((open) => !open);
       }
       if (event.key === "Escape") {
-        if (palette) {
+        const action = escapeAction(palette, plan !== null, returnView);
+        if (!action) return;
+        if (action.kind === "palette") {
           setPalette(false);
           return;
         }
-        if (plan) {
+        if (action.kind === "plan") {
           setPlan(null);
           return;
         }
-        // A name in the panel changed the view: Escape takes the reader back
-        // to the one it left, the way a browser's back button would.
-        if (returnView) {
-          setView(returnView);
-          setReturnView(null);
-        }
+        // One level back, to the view a name click left. A rail or palette
+        // jump clears the return point, so this never rewinds past one.
+        setView(action.view);
+        setReturnView(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -262,18 +265,20 @@ export default function App() {
   }
 
   const { snapshot } = loaded;
-  const note = SOURCE_NOTE[loaded.source];
-  const word = SOURCE_WORD[loaded.source];
+  const { word, note } = SOURCE[loaded.source];
 
   // A rail or palette jump is a fresh destination, not a place to come back
-  // to; a name click in the panel is, and records the view it leaves.
+  // to; a name click in the panel is, and records the view it leaves. The
+  // decision lives here alone, so the inspector only asks for a view.
   const goTo = (next: View) => {
-    setView(next);
-    setReturnView(null);
+    const step = jumpTo(next);
+    setView(step.view);
+    setReturnView(step.returnView);
   };
   const followFromPanel = (next: View) => {
-    if (next !== view) setReturnView(view);
-    setView(next);
+    const step = followView(view, next, returnView);
+    setView(step.view);
+    setReturnView(step.returnView);
   };
 
   const shared = {
