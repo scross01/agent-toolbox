@@ -112,6 +112,8 @@ cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 
 `atb scan`, `atb agents`, `atb skills`, `atb mcp`, `atb doctor`, `atb usage` read state; `atb doctor` exits 2 on a blocker and 1 on an attention finding, so it works as a CI gate. `--json` before the subcommand emits JSON instead of a table.
 
+`atb skills --verify <path>` checks one installed skill against the upstream GitHub folder tree its lock entry names, file by file: content bytes and the executable bit. `--verify-all` runs the same check for every skill with an install record and ends with a one-line count. Both are read-only, use the network, and exit 1 when the files differ, 3 when nothing could be checked (no tree, GitHub unreachable).
+
 `atb serve` serves the built UI and a live snapshot on loopback, defaulting to `ui/dist` from the current directory — build the UI first (see above), then:
 
 ```sh
@@ -119,3 +121,10 @@ cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 ```
 
 Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`.
+
+One agent can declare the same server twice: Kilo lists `brave-search` in `~/.config/kilo/kilo.json` and again in its editor's settings. The server name alone then names two rows, so add `--file <PATH>` — the path its `file` column shows — and the plan edits that file. Without `--file`, a name with two rows is refused and both paths are printed; the tool never picks one for you.
+
+```sh
+atb mcp --agent kilo --disable brave-search \
+  --file '~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json'
+```

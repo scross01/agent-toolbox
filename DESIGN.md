@@ -64,9 +64,9 @@ Strategy: **Restrained** — tinted neutrals, three signal lamps and one inert
 steel lamp for a declared-but-switched-off server. Colour is
 functional. It is never used to identify an agent or a vendor; identity is carried by name,
 glyph and position, so fifteen vendors cannot turn the panel into a colour wheel.
-Two surfaces tint for provenance rather than status — the skills reach strip and
-the `FILE` / `SYMLINK` copy stamp — and both state how a copy is sourced, never
-who the agent is.
+Two surfaces state provenance rather than status — the skills reach strip, which
+tints each agent mark by how that agent reaches the skill, and the copy mark,
+which says file or link in one quiet ink — and neither says who the agent is.
 
 ### Tokens (dark — default)
 
@@ -248,23 +248,18 @@ and every agent in the group, so the count still has an answer. An agent an app
 switched off in its own settings is drawn as an individual muted mark rather
 than folded into the capsule, because the capsule means "loads this skill".
 
-### Copy stamps
+### Copy marks
 
-A skill copy carries a stamp naming what sits at its path — `FILE` for a real
-directory, `SYMLINK` for a link — tinted by where the content resolves. The core
-classifies that place from the registry's declared roots, so the CLI, the desktop
-app and the browser read one answer; the interface only picks the word and tint.
-The word carries the kind, the tint carries the place, and the inspector repeats
-the place in words; the colour is never the only signal.
-
-| Stamp | Tint | Resolves to |
-|---|---|---|
-| `FILE` | `--lamp-ok` | the shared `~/.agents` hub |
-| `SYMLINK` | `--lamp-ok` | the shared `~/.agents` hub, through a link |
-| `FILE` | `--ink-muted` (base stamp) | the agent's own configuration directory |
-| `SYMLINK` | `--ink-muted` | inside the agent's own configuration, e.g. its data directory |
-| `SYMLINK` | `--lamp-attention` | outside the agent's configuration — another app's data or a checkout |
-| `SYMLINK` | `--lamp-broken` | nowhere: the link's target does not exist |
+A skill copy carries one mark naming what sits at its path — a page for a real
+directory (`File`), a link for a symlink (`Symlink`). The mark leads the row,
+before the skill's name, in the same quiet `--ink-faint` the skills panel gives
+its icons: the shape says the kind, and one ink keeps a list of twelve rows calm.
+The core classifies where the content sits from the registry's declared roots, so
+the CLI, the desktop app and the browser read one answer; the interface only
+picks the mark. The tooltip and the screen-reader label keep the word and the
+place — the shared `~/.agents` hub, the agent's own configuration, or outside
+both, with a link that does not resolve named as such — and the inspector repeats
+the place in words, so colour is never the only signal.
 
 - "The agent's own configuration" means any root the registry declares for that
   agent, not only its skills directory: a link into the harness's own data
@@ -278,8 +273,15 @@ the place in words; the colour is never the only signal.
   drift or duplicate comparison, and the broken-symlink finding remains a
   blocker.
 - A `⚠ Drift` or `◐ Duplicate` stamp can sit on the same row; that stamp keeps an
-  ink word and an amber glyph (see *Severity and state*), so an amber `SYMLINK`
-  is never read as a state.
+  ink word and an amber glyph (see *Severity and state*), so it is never read as
+  the copy's own kind.
+- The mark is a copy's only claim on its row. A row an agent owns ends in that
+  row's own action icons: unlink a symlink, delete a real directory and every
+  link that points at it. The plans are the ones the skills panel runs, so the
+  diff sheet, the backup and the undo are the same.
+- An MCP server the agent owns takes two action icons on its row: a power switch
+  that plans an enable or a disable, and a bin. The core says whether the file
+  can be edited at all (`writable`), so a row it cannot write carries neither.
 
 A skill an app has switched off in its own settings is shown in the Reach
 column, not on the state: that agent's mark turns muted grey, and its title
@@ -301,6 +303,48 @@ Grey is never the only signal: the mark's title and accessible name say the
 fact, the inspector's copy line names the app (`switched off in Gemini CLI`),
 and `atb skills` appends `· off in Augure Desktop` to the state word. Off is not a sixth lamp and
 not a severity: a switched-off skill keeps whatever state its copies earn.
+
+### Install record marks
+
+`npx skills add` writes an install record with one entry per installed name. The
+installer puts it in `$XDG_STATE_HOME/skills/.skill-lock.json` when that variable
+is set, and in `~/.agents/.skill-lock.json` otherwise. The record names the
+source and, when it can, a hash of the folder it wrote. Two marks say what that
+record proves about the files on disk. Neither is a lamp and neither is a state:
+a skill keeps whatever state its copies earn.
+
+| Mark | Tint | Means |
+|---|---|---|
+| `CHANGED` | `--lamp-attention` | The folder no longer hashes to the record's `computedHash`: something changed the files after install. |
+| `UNVERIFIED` | `--ink-muted` marker | The record holds no hash this build can reproduce: a v3 lock stores the source folder's git tree hash, which names a tree upstream, not these files. |
+
+- `CHANGED` repeats the `skill_changed` attention finding, so it takes the
+  attention tint. It carries no glyph: the word is the signal, and it stays
+  readable in greyscale. It is not a sixth lamp and never replaces the state
+  lamp beside it.
+- `UNVERIFIED` is a marker in the `NAME ≠ DIR` family, not a warning. It states a
+  limit of the record, not a change to the files, and it raises no finding:
+  nothing is known to be wrong, so there is nothing to fix. The words are chosen
+  so the two cannot be read as one: `unverified` is never drawn as `changed`.
+- A record with no hash, no shared-hub copy to compare, or files that cannot be
+  read is `unverified`. It never reads as a match.
+- When the record is `unverified`, the panel and the SKILL.md sheet offer
+  `Check upstream`: it fetches that tree from GitHub, compares every file, and
+  shows `match`, `changed` with the paths, or the reason it could not check.
+  It runs only on that click — no scan calls the network — and it writes
+  nothing. It is the one control in the skills views that uses the network.
+- Both records are read, the XDG file first and the home file after it: an
+  entry in both takes the XDG one, the file the installer would have just
+  written, and either file alone is enough to know where a skill came from.
+- Both sit beside the skill name in the Skills table, after `NAME ≠ DIR`; the
+  inspector shows the mark next to the source in *Installed from*, and the
+  SKILL.md sheet shows it after the source with one sentence in the same words.
+- Neither is drawn when there is no install record: a hand copy or a plugin
+  install has nothing to check, and is not called unverified.
+- The CLI appends the same words to the state cell — `shared · changed`,
+  `shared · unverified` — so a terminal teaches the same vocabulary. `--json`
+  carries the fact as `install_check` (`match`, `changed`, `unverified`), absent
+  when there is no record.
 
 ### Edit states on an MCP row
 
@@ -349,9 +393,9 @@ A deliberately small vocabulary; nothing is styled ad hoc.
 - **Lamp** — glyph + word; the only status primitive.
 - **Stamp** — a compact engraved block in two roles: the three install states
   (`INSTALLED`, `CONFIG ONLY`, `NOT FOUND`) in the agent table and agent detail
-  header, and the `FILE` / `SYMLINK` copy stamp beside a skill path in the agent
-  panel's skill rows and skill inspector. The copy stamp's tints are the palette
-  above; neither appears anywhere else.
+  header, and the install-record marks (`CHANGED`, `UNVERIFIED`); see *Install
+  record marks*. The copy kind is not a stamp: it is the page or link mark in
+  *Copy marks*.
 - **MonoBlock** — `--panel-inset`, 1px `--rule`, copy button top-right, line
   numbers only for file excerpts (never for commands).
 - **RedactionChip** — `⟨redacted⟩` in mono on `--panel-inset`; a `Reveal` control
@@ -386,10 +430,10 @@ colour-only status.
 - The glyph is chosen by the finding kind (`⚠` for drift, `◐` for an inactive
   server); the colour family is chosen by severity. A row therefore cannot be
   simultaneously amber `⚠ Drift` and a `note`.
-- On a skill row a state stamp (`⚠ Drift`, `◐ Duplicate`) sits beside a
-  provenance stamp, so its word is ink and only the glyph carries amber. An
-  amber `SYMLINK` therefore never reads as a state, and a state never as a
-  link's provenance.
+- On a skill row a state stamp (`⚠ Drift`, `◐ Duplicate`) sits beside the copy
+  mark, so its word is ink and only the glyph carries amber, while the mark stays
+  one quiet ink. A state therefore never reads as a copy's kind, and a mark never
+  as a state.
 - A key that is there in a shape the reader does not understand is its own kind,
   `shape`, and a blocker with `✕`: the contents are unknown, not empty. The
   evidence is the file and the detail names the key (`mcp_servers` is present but
@@ -418,6 +462,8 @@ colour-only status.
 | No agents found | Treated as a real finding, not an empty state: list the registry paths that were probed and offer *Add a harness*. |
 | Unreadable / malformed file | Row stays visible with a `✕ Broken` lamp; inspector shows the parse error and byte offset. The rest of the matrix still renders. |
 | Skill name ≠ directory | The row keeps its real state (`● Single` / `● Shared`) with a muted `NAME ≠ DIR` marker beside the name, and the finding stays attention. The spec forbids the name, but clients load the skill and warn, so it is not broken. |
+| Skill files changed after install | The row keeps its state and adds an amber `CHANGED` mark beside the name. The `skill_changed` finding stays attention, with the folder as evidence and a reinstall command as remediation. The inspector and the SKILL.md sheet name the same fact. |
+| Install record cannot verify the files | The row keeps its state and adds a muted `UNVERIFIED` marker: the record holds only the source folder's git tree hash, so the build cannot compare it with the files on disk. No finding is raised and the exit code does not move; the marker says what is unknown, not that the files changed. |
 | Secret detected | RedactionChip in the value, blocker finding at the top with the file path, and the row's lamp flips to broken. |
 | Drift | `⚠ Drift` lamp plus the two file paths and a byte-level diff affordance. |
 | Skill switched off in an app | The row keeps its state lamp; that agent's mark in Reach turns muted grey and its title says `switched off in the app` (a hub agent keeps its own mark instead of joining the capsule). The app's agent panel stamps the skill's row `OFF`, and the inspector's copy line names the app. The copy stays in the inventory, in the counts and in the size totals — only that app skips it. |
@@ -513,6 +559,24 @@ The CLI is an equal peer, so its output is designed, not printed.
   `· off in Augure Desktop`; `--json` carries `disabled` on the copy and
   `disabled_in` on the skill, so a script sees the same fact without parsing the
   suffix.
+- `atb skills --verify <path>` is the one skills path that uses the network, and
+  it never writes: it fetches the upstream folder tree the install record names,
+  compares each file's git blob id and executable bit with the shared-hub copy,
+  and prints `match`, `changed` (with the paths) or `not checked` (with the
+  reason). A lost or added executable bit reads `executable bit differs`; a
+  platform with no such bit (Windows) does not compare it. A file that differs
+  in more than one way names each way in the same run, for example `content
+  differs, executable bit differs`.
+  Exit codes: `0` match, `1` changed, `3` not checked. A file that differs only
+  in its line endings is named but not counted as a change, because the
+  installer's own hash ignores CRLF. `--json` emits the same answer, with
+  `state`, `changed`, `missing`, `extra` and the `reason` when there is one.
+  `--verify-all` runs the same check for every install record, prints one line
+  per skill and then `N records · N match · N changed · N not checked`; a record
+  with no installed copy reads `not checked` instead of vanishing. It exits `1`
+  if any skill changed, else `3` if any could not be checked, else `0`; changed
+  outranks not-checked because a difference is a fact and an unreachable GitHub
+  is a limit. Like `--verify`, it never writes.
 - `atb usage` reports an unreachable daemon; it starts one only with
   `--start-daemon`, mirroring the panel's explicit control. Nothing else in the
   CLI has a flag that launches a background service.
