@@ -46,22 +46,22 @@ pub enum McpFormat {
 }
 
 impl McpFormat {
-    /// Whether `edit` can plan a toggle for a file in this format. The YAML
-    /// readers are read-only: rewriting YAML without a comment- and order-
-    /// preserving editor would break the write contract.
-    pub fn writable(self) -> bool {
+    /// Whether `edit` can plan a toggle for a file of this format whose server
+    /// map sits under `key`. The YAML readers are read-only: rewriting YAML
+    /// without a comment- and order-preserving editor would break the write
+    /// contract. A bare map (AiderDesk) has no key to upsert under, so it stays
+    /// read-only too: the UI must not offer an edit the editor would refuse.
+    /// The JSON/JSONC writer follows a dotted key to the nested map; the TOML
+    /// writer does not, so a TOML path stays read-only.
+    pub fn writable_under(self, key: &str) -> bool {
+        if key.is_empty() {
+            return false;
+        }
         match self {
-            McpFormat::Json | McpFormat::Jsonc | McpFormat::Toml => true,
+            McpFormat::Json | McpFormat::Jsonc => true,
+            McpFormat::Toml => !key.contains('.'),
             McpFormat::Yaml | McpFormat::YamlList => false,
         }
-    }
-
-    /// Whether a toggle can be planned for a file of this format whose server
-    /// map sits under `key`. A bare map (AiderDesk) has no key to upsert under,
-    /// and the writers do not follow a dotted key, so both are read-only: the
-    /// UI must not offer an edit the editor would refuse.
-    pub fn writable_under(self, key: &str) -> bool {
-        self.writable() && !key.is_empty() && !key.contains('.')
     }
 }
 
@@ -795,7 +795,7 @@ mod tests {
 
     /// The capability the UI offers must come from the declared format and key:
     /// a YAML row is readable but its toggle would be refused, and so is a file
-    /// whose server map has no key to write under or sits on a dotted path.
+    /// whose server map has no key to write under or, for TOML, sits on a path.
     #[test]
     fn only_the_sources_the_editor_can_write_are_writable() {
         for source in super::MCP_SOURCES {
@@ -803,7 +803,8 @@ mod tests {
                 source.format,
                 super::McpFormat::Yaml | super::McpFormat::YamlList
             );
-            let writable = !yaml && !source.key.is_empty() && !source.key.contains('.');
+            let toml_path = source.format == super::McpFormat::Toml && source.key.contains('.');
+            let writable = !yaml && !toml_path && !source.key.is_empty();
             assert_eq!(
                 source.format.writable_under(source.key),
                 writable,
@@ -814,8 +815,22 @@ mod tests {
         }
 
         for path in [
-            "~/.aider-desk/mcp-servers.json",
+            "~/.zcode/cli/config.json",
+            "~/.config/amp/settings.json",
             "~/.openclaw/openclaw.json",
+        ] {
+            let source = super::MCP_SOURCES
+                .iter()
+                .find(|source| source.path.raw == path)
+                .unwrap_or_else(|| panic!("a source is declared for {path}"));
+            assert!(
+                source.format.writable_under(source.key),
+                "{path} holds a JSON dotted key the writer follows"
+            );
+        }
+
+        for path in [
+            "~/.aider-desk/mcp-servers.json",
             "~/.config/gptme/config.toml",
         ] {
             let source = super::MCP_SOURCES

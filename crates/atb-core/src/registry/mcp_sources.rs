@@ -475,8 +475,8 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["openinterpreter"],
         label: "Open Interpreter",
     },
-    // gptme nests its `[[mcp.servers]]` tables under `[mcp]`, so the key is a
-    // path and its rows are read-only.
+    // gptme nests its `[[mcp.servers]]` tables under `[mcp]`. The TOML writer
+    // does not follow a path, so its rows are read-only.
     McpSource {
         path: unix("~/.config/gptme/config.toml"),
         format: McpFormat::Toml,
