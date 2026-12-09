@@ -10,6 +10,30 @@ declare global {
 
 const tauri = () => window.__TAURI__?.core?.invoke;
 
+/** A shell refusal or io failure crosses as `{ kind, message | detail }`. */
+function shellMessage(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const candidate = error as { message?: unknown; detail?: unknown };
+    if (typeof candidate.message === "string") return candidate.message;
+    if (typeof candidate.detail === "string") return candidate.detail;
+  }
+  return String(error);
+}
+
+/// Invoke one desktop command, turning a refusal into an Error the UI already
+/// knows how to show. The commands return `{ kind, message }` on failure, not a
+/// bare string, so the message is read here once.
+async function invokeShell<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke = tauri();
+  if (!invoke) throw new Error("the desktop shell is not available");
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (error) {
+    throw new Error(shellMessage(error));
+  }
+}
+
 async function getJson<T>(url: string): Promise<T | null> {
   try {
     const response = await fetch(url, { headers: { Accept: "application/json" } });
@@ -28,10 +52,9 @@ export interface Loaded {
 
 export async function loadSnapshot(): Promise<Loaded> {
   const startedAt = performance.now();
-  const invoke = tauri();
-  if (invoke) {
+  if (tauri()) {
     try {
-      const snapshot = await invoke<Snapshot>("snapshot");
+      const snapshot = await invokeShell<Snapshot>("snapshot");
       return { snapshot, source: "tauri", startedAt };
     } catch {
       /* fall through to HTTP */
@@ -52,10 +75,9 @@ export async function loadSnapshot(): Promise<Loaded> {
 /// unavailable state, never to null: null left the destination stuck on
 /// "reading Agents View…" with no cause and no retry.
 export async function loadUsage(): Promise<UsageState> {
-  const invoke = tauri();
-  if (invoke) {
+  if (tauri()) {
     try {
-      return await invoke<UsageState>("usage");
+      return await invokeShell<UsageState>("usage");
     } catch (error) {
       return unreachableUsage(`the desktop shell could not read Agents View: ${String(error)}`);
     }
@@ -117,9 +139,8 @@ export async function planMcpToggle(
   name: string,
   enabled: boolean,
 ): Promise<Plan> {
-  const invoke = tauri();
-  if (invoke) {
-    return invoke<Plan>("mcp_plan", { agent, name, enabled });
+  if (tauri()) {
+    return invokeShell<Plan>("mcp_plan", { agent, name, enabled });
   }
   return postJson<Plan>("/api/mcp/plan", { agent, name, enabled });
 }
@@ -132,9 +153,8 @@ export interface Applied {
 }
 
 export async function applyPlan(planId: string): Promise<Applied> {
-  const invoke = tauri();
-  if (invoke) {
-    return invoke<Applied>("mcp_apply", { id: planId });
+  if (tauri()) {
+    return invokeShell<Applied>("mcp_apply", { id: planId });
   }
   return postJson<Applied>("/api/mcp/apply", { id: planId });
 }
@@ -148,10 +168,9 @@ export interface AppConfig {
 
 /** Null when no local server or desktop shell can read/write the config. */
 export async function loadConfig(): Promise<AppConfig | null> {
-  const invoke = tauri();
-  if (invoke) {
+  if (tauri()) {
     try {
-      return await invoke<AppConfig>("config");
+      return await invokeShell<AppConfig>("config");
     } catch {
       return null;
     }
@@ -160,9 +179,8 @@ export async function loadConfig(): Promise<AppConfig | null> {
 }
 
 export async function saveConfig(agentsviewUrl: string | null): Promise<AppConfig> {
-  const invoke = tauri();
-  if (invoke) {
-    return invoke<AppConfig>("save_config", { url: agentsviewUrl });
+  if (tauri()) {
+    return invokeShell<AppConfig>("save_config", { url: agentsviewUrl });
   }
   return postJson<AppConfig>("/api/config", { agentsview_url: agentsviewUrl });
 }

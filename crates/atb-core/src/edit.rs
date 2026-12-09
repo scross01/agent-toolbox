@@ -7,8 +7,10 @@
 use crate::model::McpServer;
 use crate::paths;
 use crate::registry::{self, McpFormat};
-use crate::write::Plan;
+use crate::write::{self, Plan};
 use crate::{jsonc, secrets};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Locate a server by agent and name, then plan its enable/disable edit in the
 /// format the source file actually uses (JSON, JSONC or TOML).
@@ -21,14 +23,7 @@ pub fn plan_mcp_toggle(agent_id: &str, name: &str, enabled: bool) -> Result<Plan
         .ok_or_else(|| format!("no MCP server `{name}` for agent `{agent_id}`"))?;
 
     if server.read_only {
-        let label = registry::MCP_DB_SOURCES
-            .iter()
-            .find(|source| {
-                crate::platform::resolve(&source.path)
-                    .is_some_and(|path| path == paths::expand(&server.source.file))
-            })
-            .map(|source| source.label)
-            .unwrap_or("its application");
+        let label = app_database_label(&server.source.file).unwrap_or("its application");
         return Err(format!(
             "`{name}` is stored in {label}'s database; enable or disable it inside the app."
         ));
@@ -169,6 +164,82 @@ fn toggle_toml_sequence(
     Ok(Some(doc.to_string()))
 }
 
+/// The vendor whose database holds this file, when the evidence is an app's own
+/// store rather than a config file. Registry knowledge lives in the core so both
+/// shells print the same label instead of walking `MCP_DB_SOURCES` themselves.
+pub fn app_database_label(file: &str) -> Option<&'static str> {
+    registry::MCP_DB_SOURCES
+        .iter()
+        .find(|source| {
+            crate::platform::resolve(&source.path).is_some_and(|path| path == paths::expand(file))
+        })
+        .map(|source| source.label)
+}
+
+/// What crosses a shell boundary when an operation fails. A refusal names what
+/// the user can act on (a path, a read-only server); an unexpected io failure is
+/// redacted, because its text can carry whatever the config carried.
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShellError {
+    Message { message: String },
+    Io { detail: String },
+}
+
+impl ShellError {
+    pub fn from_message(message: impl Into<String>) -> Self {
+        Self::Message {
+            message: message.into(),
+        }
+    }
+
+    pub fn from_io(error: std::io::Error) -> Self {
+        Self::Io {
+            detail: secrets::redact_text(&error.to_string()),
+        }
+    }
+}
+
+/// The plans a shell holds between the diff and the apply, once for both shells.
+/// File contents never leave this process; only a redacted diff and an id do.
+pub struct PendingPlans {
+    inner: Mutex<HashMap<String, Plan>>,
+}
+
+impl Default for PendingPlans {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PendingPlans {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Build the diff, keep the plan, and hand out only its id.
+    pub fn plan(&self, agent: &str, name: &str, enabled: bool) -> Result<PlanView, ShellError> {
+        let plan = plan_mcp_toggle(agent, name, enabled).map_err(ShellError::from_message)?;
+        let id = plan_id();
+        let view = PlanView::new(id.clone(), &plan);
+        self.inner.lock().unwrap().insert(id, plan);
+        Ok(view)
+    }
+
+    /// Write a plan this process produced. An id is spent by its apply.
+    pub fn apply(&self, id: &str) -> Result<write::Applied, ShellError> {
+        let plan = self
+            .inner
+            .lock()
+            .unwrap()
+            .remove(id)
+            .ok_or_else(|| ShellError::from_message("no such pending plan"))?;
+        write::apply(&plan).map_err(ShellError::from_io)
+    }
+}
+
 /// A plan as it may be shown to a client: identity, target, redacted diff.
 /// `before`/`after` never cross the boundary; apply happens where the plan was
 /// built, keyed by this id.
@@ -287,6 +358,37 @@ mod tests {
             toggle_toml_sequence(codex, "mcp_servers", "context7", false).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn an_id_that_is_not_pending_is_a_refusal() {
+        let plans = PendingPlans::new();
+        match plans.apply("spent-id") {
+            Ok(_) => panic!("an id that was never planned cannot be applied"),
+            Err(ShellError::Message { message }) => assert_eq!(message, "no such pending plan"),
+            Err(other) => panic!("expected a message, got {other:?}"),
+        }
+    }
+
+    /// The two variants are what a shell sends: a refusal keeps its wording, an
+    /// io failure keeps its kind and loses any credential in its text.
+    #[test]
+    fn a_shell_error_serializes_with_its_kind() {
+        let message = serde_json::to_value(ShellError::from_message("no such pending plan"))
+            .expect("serializes");
+        assert_eq!(
+            message,
+            serde_json::json!({ "kind": "message", "message": "no such pending plan" })
+        );
+
+        let io = serde_json::to_value(ShellError::from_io(std::io::Error::other(
+            "Authorization: Bearer deadbeef-token-value",
+        )))
+        .expect("serializes");
+        assert_eq!(io["kind"], "io");
+        let detail = io["detail"].as_str().unwrap();
+        assert!(!detail.contains("deadbeef-token-value"), "{detail}");
+        assert!(detail.contains(secrets::REDACTED), "{detail}");
     }
 
     /// The Vibe write path end to end: preview, then backup, journal and undo.

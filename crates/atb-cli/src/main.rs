@@ -833,7 +833,7 @@ fn cmd_doctor(json: bool, p: &Paint) -> i32 {
                     f.evidence.line.map(|l| format!(":{l}")).unwrap_or_default()
                 ))
             );
-            if let Some(label) = app_database_label(&f.evidence.file) {
+            if let Some(label) = edit::app_database_label(&f.evidence.file) {
                 println!(
                     "   {} {}",
                     p.amber("app database"),
@@ -847,18 +847,6 @@ fn cmd_doctor(json: bool, p: &Paint) -> i32 {
         }
     }
     snap.exit_code()
-}
-
-/// The vendor whose database holds this file, when the evidence is an app's own
-/// store rather than a config file. Such a server cannot be edited from here.
-fn app_database_label(file: &str) -> Option<&'static str> {
-    registry::MCP_DB_SOURCES
-        .iter()
-        .find(|source| {
-            atb_core::platform::resolve(&source.path)
-                .is_some_and(|path| path == atb_core::paths::expand(file))
-        })
-        .map(|source| source.label)
 }
 
 /// Poll for a daemon this run just started: a fixed delay is either longer than

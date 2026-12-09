@@ -6,15 +6,17 @@
 //! one setting in the user's own config file. Plans are held in memory and never
 //! travel as file contents.
 
-use atb_core::edit::{plan_id, PlanView};
-use atb_core::{edit, scan, write};
-use std::collections::HashMap;
+use atb_core::edit::{PendingPlans, ShellError};
+use atb_core::scan;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
-type Pending = Arc<Mutex<HashMap<String, write::Plan>>>;
+/// The policy the Tauri window runs under, served to the browser build so the
+/// two surfaces cannot drift apart.
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost";
 
 struct Request {
     method: String,
@@ -38,7 +40,7 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
     );
     println!("atb: POST /api/mcp/plan and /api/mcp/apply are open while this process runs");
 
-    let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+    let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
 
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -51,7 +53,16 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
     0
 }
 
-fn handle(mut stream: TcpStream, dir: &Path, pending: &Pending, port: u16) -> std::io::Result<()> {
+fn handle(
+    mut stream: TcpStream,
+    dir: &Path,
+    pending: &Arc<PendingPlans>,
+    port: u16,
+) -> std::io::Result<()> {
+    // A client that connects and says nothing must not park this thread for the
+    // life of the process.
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let reader_stream = stream.try_clone()?;
     let mut reader = BufReader::new(reader_stream);
 
@@ -103,7 +114,7 @@ fn handle(mut stream: TcpStream, dir: &Path, pending: &Pending, port: u16) -> st
     respond(&mut stream, status, &payload)
 }
 
-fn route(request: &Request, dir: &Path, pending: &Pending, port: u16) -> (u16, Response) {
+fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) -> (u16, Response) {
     let method = request.method.as_str();
     let path = request.path.split('?').next().unwrap_or("/");
     let body = request.body.as_slice();
@@ -171,35 +182,28 @@ fn route(request: &Request, dir: &Path, pending: &Pending, port: u16) -> (u16, R
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            match edit::plan_mcp_toggle(agent, name, enabled) {
-                Ok(plan) => {
-                    let id = plan_id();
-                    let view = PlanView::new(id.clone(), &plan);
-                    pending.lock().unwrap().insert(id, plan);
-                    (200, Response::json(&view))
-                }
-                Err(error) => (409, Response::error(&error)),
+            match pending.plan(agent, name, enabled) {
+                Ok(view) => (200, Response::json(&view)),
+                Err(error) => (409, Response::shell_error(&error)),
             }
         }
         "/api/mcp/apply" => {
             let Some(id) = json.get("id").and_then(|v| v.as_str()) else {
                 return (400, Response::error("missing plan id"));
             };
-            let plan = pending.lock().unwrap().remove(id);
-            match plan {
-                None => (404, Response::error("no such pending plan")),
-                Some(plan) => match write::apply(&plan) {
-                    Ok(applied) => (
-                        200,
-                        Response::json(&serde_json::json!({
-                            "applied": true,
-                            "id": applied.id,
-                            "target": applied.target,
-                            "backup": applied.backup,
-                        })),
-                    ),
-                    Err(error) => (500, Response::error(&error.to_string())),
-                },
+            match pending.apply(id) {
+                Ok(applied) => (
+                    200,
+                    Response::json(&serde_json::json!({
+                        "applied": true,
+                        "id": applied.id,
+                        "target": applied.target,
+                        "backup": applied.backup,
+                    })),
+                ),
+                // A spent id is the client's mistake; a write that failed is ours.
+                Err(error @ ShellError::Message { .. }) => (404, Response::shell_error(&error)),
+                Err(error @ ShellError::Io { .. }) => (500, Response::shell_error(&error)),
             }
         }
         _ => (404, Response::error("not found")),
@@ -265,6 +269,17 @@ impl Response {
     fn error(message: &str) -> Self {
         Self::json(&serde_json::json!({ "error": message }))
     }
+
+    /// One error shape for both shells: a refusal is `{"error": …}`, and an
+    /// unexpected io failure adds `"kind": "io"` so a client can tell them apart.
+    fn shell_error(error: &ShellError) -> Self {
+        match error {
+            ShellError::Message { message } => Self::error(message),
+            ShellError::Io { detail } => {
+                Self::json(&serde_json::json!({ "error": detail, "kind": "io" }))
+            }
+        }
+    }
 }
 
 fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io::Result<()> {
@@ -279,7 +294,7 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
         _ => "Internal Server Error",
     };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         response.content_type,
         response.body.len()
     );
