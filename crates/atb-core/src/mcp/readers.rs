@@ -1,0 +1,704 @@
+//! The file-format and database readers, plus `normalise`, which turns one read
+//! entry into the row the rest of the crate sees.
+
+use crate::jsonc;
+use crate::model::{McpServer, Provenance, Transport};
+use crate::secrets;
+use std::collections::BTreeMap;
+
+/// The userinfo part of a URL is a credential in plain sight
+/// (`mongodb://user:token@host`). Replaced rather than parsed: a URL with no
+/// userinfo is returned unchanged, and only the authority is examined, so an
+/// `@` in a path is left alone.
+pub(super) fn scrub_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let Some(at) = rest[..authority_end].rfind('@') else {
+        return url.to_string();
+    };
+    if at == 0 {
+        return url.to_string();
+    }
+    format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..])
+}
+
+/// A flag whose value is a credential by name: `--token`, `--api-key`. The
+/// names come from the same list `secrets` uses, so a new flag there arrives
+/// here too.
+pub(super) fn is_credential_flag(arg: &str) -> bool {
+    let name = arg.trim_start_matches('-');
+    let name = name.split('=').next().unwrap_or("");
+    secrets::is_secret_key(name)
+}
+
+/// One argument: a credential flag's inline value (`--api-key=…`), a value with
+/// a secret's shape, or a URL with userinfo. Anything else is returned as it is.
+pub(super) fn scrub_arg(arg: &str) -> String {
+    if let Some((flag, _)) = arg.split_once('=') {
+        if is_credential_flag(flag) {
+            return format!("{flag}={}", secrets::REDACTED);
+        }
+    }
+    if secrets::looks_secret(arg) {
+        return secrets::redact();
+    }
+    scrub_url(arg)
+}
+
+/// Every argument, with one rule: a credential flag takes the next argument as
+/// its value, so that one is replaced whatever it looks like.
+pub(super) fn scrub_argv(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut value_follows = false;
+    for arg in args {
+        if value_follows {
+            out.push(secrets::redact());
+            value_follows = false;
+            continue;
+        }
+        out.push(scrub_arg(arg));
+        value_follows = is_credential_flag(arg) && !arg.contains('=');
+    }
+    out
+}
+
+/// Read servers out of an application's SQLite database. Opened read-only so a
+/// scan can never checkpoint, vacuum or otherwise touch the app's own data.
+pub(super) fn read_db(path: &std::path::Path, table: &str) -> Result<Vec<(String, Entry)>, String> {
+    use rusqlite::{Connection, OpenFlags};
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let sql =
+        format!("select name, command, args, env, headers, base_url, type, is_active from {table}");
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<i64>>(7)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let (name, command, args, env, headers, url, kind, active) =
+            row.map_err(|e| e.to_string())?;
+        out.push((
+            name,
+            entry_from_db(command, args, env, headers, url, kind, active),
+        ));
+    }
+    Ok(out)
+}
+
+/// The database columns are JSON text; anything that does not parse is treated
+/// as empty rather than failing the whole table.
+pub(super) fn entry_from_db(
+    command: Option<String>,
+    args: Option<String>,
+    env: Option<String>,
+    headers: Option<String>,
+    url: Option<String>,
+    kind: Option<String>,
+    active: Option<i64>,
+) -> Entry {
+    let mut e = Entry::new();
+    e.command = command.filter(|c| !c.trim().is_empty());
+    e.url = url.filter(|u| !u.trim().is_empty());
+    if let Some(args) = args.as_deref().and_then(json_array) {
+        e.args = args;
+    }
+    if let Some(env) = env.as_deref().and_then(json_object) {
+        e.env = env;
+    }
+    if let Some(headers) = headers.as_deref().and_then(json_object) {
+        e.headers = headers;
+    }
+    e.enabled = active.unwrap_or(1) != 0;
+    e.transport = match kind.as_deref() {
+        Some("stdio") => Some(Transport::Stdio),
+        Some("sse") => Some(Transport::Sse),
+        Some("streamableHttp") | Some("http") => Some(Transport::Http),
+        Some("inMemory") => Some(Transport::InProcess),
+        _ => None,
+    };
+    e
+}
+
+pub(super) fn json_array(text: &str) -> Option<Vec<String>> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let items = value.as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
+pub(super) fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let items = value.as_object()?;
+    Some(
+        items
+            .iter()
+            .map(|(k, v)| (k.clone(), json_scalar(v)))
+            .collect(),
+    )
+}
+
+/// A dotted key whose first segment exists but is not a mapping cannot be
+/// followed: the servers are hidden behind a shape this reader does not accept,
+/// which is unknown rather than absent.
+pub(super) fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
+    match key.split_once('.') {
+        Some((head, _)) => value.get(head).is_some(),
+        None => false,
+    }
+}
+
+/// Look a key up flat first, then as a dotted path, so sources that nest their
+/// servers (`"mcp": {"servers": …}`) read the same as flat ones.
+pub(super) fn json_key<'a>(
+    value: &'a serde_json::Value,
+    key: &str,
+) -> Option<&'a serde_json::Value> {
+    if let Some(found) = value.get(key) {
+        return Some(found);
+    }
+    // A miss and a hop through a non-object both read as absent here;
+    // `key_parent_present` reports the wrong shape separately.
+    jsonc::dotted_get(value, key).ok().flatten()
+}
+
+/// One declared file's read: the rows it yields and the parts whose shape this
+/// reader does not accept. An absent key is a legitimate empty file; a key that
+/// is present but shaped differently is not, and must not look like one.
+#[derive(Default)]
+pub(super) struct Read {
+    pub(super) rows: Vec<(String, Entry)>,
+    pub(super) unrecognised: Vec<String>,
+}
+
+impl Read {
+    fn absent() -> Self {
+        Self::default()
+    }
+
+    fn wrong(what: String) -> Self {
+        Self {
+            rows: Vec::new(),
+            unrecognised: vec![what],
+        }
+    }
+}
+
+/// `env`, `environment` and Goose's `envs` all hold the same map. A key that is
+/// present with another shape (`envs: [A=1]`) means the variables are unknown,
+/// not absent. Only the first spelling the entry uses is checked.
+pub(super) fn note_env_shape(
+    read: &mut Read,
+    name: &str,
+    value: &serde_json::Value,
+    keys: &[&str],
+) {
+    let Some(obj) = value.as_object() else {
+        return;
+    };
+    for key in keys {
+        if let Some(found) = obj.get(*key) {
+            if !found.is_object() {
+                read.unrecognised
+                    .push(format!("`{name}`: `{key}` is present but not a mapping"));
+            }
+            return;
+        }
+    }
+}
+
+/// A key that is there but empty in a vendor's own way — `mcpServers:` in YAML,
+/// `"mcpServers": null`, Vibe's `mcp_servers = []` — means no servers. The same
+/// key holding data in another shape is unknown.
+pub(super) fn empty_shape(value: &serde_json::Value) -> bool {
+    value.is_null()
+        || value.as_array().is_some_and(|a| a.is_empty())
+        || value.as_object().is_some_and(|o| o.is_empty())
+}
+
+pub(super) fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::TableLike) {
+    if let Some(env) = table.get("env") {
+        if env.as_table_like().is_none() {
+            read.unrecognised
+                .push(format!("`{name}`: `env` is present but not a table"));
+        }
+    }
+}
+
+pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    // An empty key means the file is the server map itself (AiderDesk), so the
+    // root object is read instead of a member of it.
+    let found = if key.is_empty() {
+        Some(&value)
+    } else {
+        json_key(&value, key)
+    };
+    let Some(found) = found else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        let where_ = if key.is_empty() {
+            "the file".to_string()
+        } else {
+            format!("`{key}`")
+        };
+        return Ok(Read::wrong(format!(
+            "{where_} is present but not a mapping of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, entry) in map {
+        if !entry.is_object() {
+            read.unrecognised
+                .push(format!("`{name}` is not a mapping of server settings"));
+            continue;
+        }
+        read.rows.push((name.clone(), entry_from_json(entry)));
+        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+/// YAML is parsed into `serde_json::Value` so every reader shares one entry
+/// normaliser. Goose keeps built-in and platform extensions in the same
+/// `extensions` map as MCP servers; those types are not MCP and carry neither a
+/// command nor an endpoint, so they are skipped rather than shown as empty
+/// servers.
+pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
+    let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
+    let Some(found) = json_key(&value, key) else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a mapping of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, entry) in map {
+        let kind = entry.get("type").and_then(|v| v.as_str());
+        if matches!(
+            kind,
+            Some("builtin" | "platform" | "frontend" | "inline_python")
+        ) {
+            continue;
+        }
+        if !entry.is_object() {
+            read.unrecognised
+                .push(format!("`{name}` is not a mapping of server settings"));
+            continue;
+        }
+        read.rows.push((name.clone(), entry_from_json(entry)));
+        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+/// Some vendors declare servers as a sequence whose entries name themselves
+/// (Continue's `config.yaml`); the name is the entry's `name` field.
+pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
+    let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
+    let Some(found) = json_key(&value, key) else {
+        if key_parent_present(&value, key) {
+            return Ok(Read::wrong(format!(
+                "`{key}` is present but its parent is not a mapping"
+            )));
+        }
+        return Ok(Read::absent());
+    };
+    let Some(items) = found.as_array() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a list of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for item in items {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
+            read.unrecognised
+                .push(format!("an entry in `{key}` has no `name`"));
+            continue;
+        };
+        read.rows.push((name.to_string(), entry_from_json(item)));
+        note_env_shape(&mut read, name, item, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+/// Look a key up flat first, then as a dotted path, so gptme's
+/// `[[mcp.servers]]` tables read the same as a top-level table.
+pub(super) fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::Item> {
+    if let Some(found) = doc.get(key) {
+        return Some(found);
+    }
+    let mut parts = key.split('.');
+    let mut item = doc.get(parts.next()?)?;
+    for part in parts {
+        item = item.as_table_like()?.get(part)?;
+    }
+    Some(item)
+}
+
+pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
+    // `ImDocument` keeps each table's span, which is what gives a row its own
+    // line. A `DocumentMut` would be despanned and fall back to a text search.
+    let doc: toml_edit::ImDocument<&str> =
+        toml_edit::ImDocument::parse(raw).map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let Some(item) = toml_item(&doc, key) else {
+        return Ok(Read::absent());
+    };
+
+    // Mistral Vibe writes `[[mcp_servers]]`: one table per server, each naming
+    // itself with `name`. Codex-style `[mcp_servers.<name>]` tables stay a map.
+    if let Some(tables) = item.as_array_of_tables() {
+        let mut read = Read::default();
+        for table in tables.iter() {
+            let Some(name) = table.get("name").and_then(|i| i.as_str()) else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` has no `name`"));
+                continue;
+            };
+            note_toml_env_shape(&mut read, name, table);
+            let mut entry = entry_from_toml_table(table);
+            entry.span = table.span().map(|span| span.start);
+            read.rows.push((name.to_string(), entry));
+        }
+        return Ok(read);
+    }
+
+    // Vibe's empty state is `mcp_servers = []`. An inline array can also carry
+    // whole entries, which are the same server written on one line.
+    if let Some(array) = item.as_array() {
+        let mut read = Read::default();
+        for value in array.iter() {
+            let Some(table) = value.as_inline_table() else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` is not a table"));
+                continue;
+            };
+            let Some(name) = table.get("name").and_then(|v| v.as_str()) else {
+                read.unrecognised
+                    .push(format!("an entry in `{key}` has no `name`"));
+                continue;
+            };
+            note_toml_env_shape(&mut read, name, table);
+            let mut entry = entry_from_toml_table(table);
+            entry.span = table.span().map(|span| span.start);
+            read.rows.push((name.to_string(), entry));
+        }
+        return Ok(read);
+    }
+
+    let Some(table) = item.as_table_like() else {
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a table of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, item) in table.iter() {
+        let Some(table) = item.as_table_like() else {
+            read.unrecognised
+                .push(format!("`{name}` is not a table of server settings"));
+            continue;
+        };
+        note_toml_env_shape(&mut read, name, table);
+        let span = item
+            .as_table()
+            .and_then(|table| table.span())
+            .or_else(|| item.as_inline_table().and_then(|table| table.span()));
+        let mut entry = entry_from_toml_table(table);
+        entry.span = span.map(|span| span.start);
+        read.rows.push((name.to_string(), entry));
+    }
+    Ok(read)
+}
+
+#[derive(Default)]
+pub(super) struct Entry {
+    pub(super) command: Option<String>,
+    pub(super) args: Vec<String>,
+    pub(super) env: BTreeMap<String, String>,
+    pub(super) url: Option<String>,
+    pub(super) headers: BTreeMap<String, String>,
+    pub(super) enabled: bool,
+    pub(super) transport: Option<Transport>,
+    /// Where this entry starts in the source text, when the format reports it.
+    /// JSON and YAML are parsed into values that carry no position, so their
+    /// rows fall back to the text search in `normalise`.
+    pub(super) span: Option<usize>,
+}
+
+impl Entry {
+    pub(super) fn new() -> Self {
+        Self {
+            enabled: true,
+            ..Default::default()
+        }
+    }
+}
+
+pub(super) fn entry_from_json(value: &serde_json::Value) -> Entry {
+    let mut e = Entry::new();
+    if let Some(obj) = value.as_object() {
+        // Gemini CLI spells the endpoint `httpUrl`; Goose uses `uri`. Goose
+        // also spells the command `cmd` and the environment `envs`, the only
+        // vendor that does.
+        e.url = ["url", "httpUrl", "serverUrl", "uri"]
+            .iter()
+            .find_map(|key| obj.get(*key).and_then(|v| v.as_str()))
+            .map(str::to_string);
+        e.command = match obj.get("command").or_else(|| obj.get("cmd")) {
+            Some(serde_json::Value::String(s)) => Some(s.clone()),
+            Some(serde_json::Value::Array(items)) => {
+                let mut it = items.iter();
+                let cmd = it.next().and_then(|v| v.as_str()).map(str::to_string);
+                e.args = it.filter_map(|v| v.as_str().map(str::to_string)).collect();
+                cmd
+            }
+            _ => None,
+        };
+        // A command array may carry leading arguments; `args` adds to them, it
+        // does not replace them, or the reported launch command is not the one
+        // the vendor runs.
+        if let Some(args) = obj.get("args").and_then(|v| v.as_array()) {
+            e.args
+                .extend(args.iter().filter_map(|v| v.as_str().map(str::to_string)));
+        }
+        // `env` is the common spelling; OpenCode and the configs derived from it
+        // (Kilo, MiMoCode) call the same map `environment`. Reading only `env`
+        // showed those servers without the variables that hold their credentials.
+        if let Some(env) = ["env", "environment", "envs"]
+            .iter()
+            .find_map(|key| obj.get(*key).and_then(|v| v.as_object()))
+        {
+            for (k, v) in env {
+                e.env.insert(k.clone(), json_scalar(v));
+            }
+        }
+        if let Some(headers) = obj.get("headers").and_then(|v| v.as_object()) {
+            for (k, v) in headers {
+                e.headers.insert(k.clone(), json_scalar(v));
+            }
+        }
+        e.enabled = match obj.get("enabled").and_then(|v| v.as_bool()) {
+            Some(b) => b,
+            None => !obj
+                .get("disabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        };
+        if let Some(kind) = obj.get("type").and_then(|v| v.as_str()) {
+            e.transport = match kind {
+                "sse" => Some(Transport::Sse),
+                // Goose spells the streaming HTTP type with an underscore.
+                "remote" | "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
+                "local" | "stdio" => Some(Transport::Stdio),
+                _ => None,
+            };
+        }
+        if e.url.is_some() && e.transport.is_none() {
+            e.transport = Some(Transport::Http);
+        }
+    }
+    e
+}
+
+pub(super) fn json_scalar(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+pub(super) fn entry_from_toml_table(t: &dyn toml_edit::TableLike) -> Entry {
+    let mut e = Entry::new();
+    e.url = t.get("url").and_then(|i| i.as_str()).map(str::to_string);
+    // Vibe also accepts a one-element array here, like the JSON sources.
+    e.command = match t.get("command") {
+        Some(item) => match item.as_str() {
+            Some(command) => Some(command.to_string()),
+            None => item.as_array().and_then(|arr| {
+                let mut it = arr.iter();
+                let command = it.next().and_then(|v| v.as_str()).map(str::to_string);
+                e.args = it.filter_map(|v| v.as_str().map(str::to_string)).collect();
+                command
+            }),
+        },
+        None => None,
+    };
+    // As in the JSON reader: an `args` key adds to a command array's tail.
+    if let Some(arr) = t.get("args").and_then(|i| i.as_array()) {
+        e.args
+            .extend(arr.iter().filter_map(|v| v.as_str().map(str::to_string)));
+    }
+    if let Some(env) = t.get("env").and_then(|i| i.as_table_like()) {
+        for (k, v) in env.iter() {
+            e.env
+                .insert(k.to_string(), v.as_str().unwrap_or_default().to_string());
+        }
+    }
+    // Codex spells them `http_headers`; Vibe accepts `headers` at the top level
+    // as legacy static auth, or nested under `[mcp_servers.auth]`.
+    for headers in [
+        t.get("http_headers"),
+        t.get("headers"),
+        t.get("auth")
+            .and_then(|i| i.as_table_like())
+            .and_then(|auth| auth.get("headers")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(headers) = headers.as_table_like() {
+            for (k, v) in headers.iter() {
+                e.headers
+                    .insert(k.to_string(), v.as_str().unwrap_or_default().to_string());
+            }
+        }
+    }
+    if let Some(b) = t.get("enabled").and_then(|i| i.as_bool()) {
+        e.enabled = b;
+    }
+    // Vibe switches a server off with `disabled`; the default is on.
+    if t.get("disabled").and_then(|i| i.as_bool()).unwrap_or(false) {
+        e.enabled = false;
+    }
+    if let Some(kind) = t.get("transport").and_then(|i| i.as_str()) {
+        e.transport = match kind {
+            "sse" => Some(Transport::Sse),
+            "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
+            "stdio" | "local" => Some(Transport::Stdio),
+            _ => None,
+        };
+    }
+    if e.transport.is_none() && e.url.is_some() {
+        e.transport = Some(Transport::Http);
+    }
+    e
+}
+
+pub(super) fn normalise(
+    name: &str,
+    entry: Entry,
+    owners: &[&str],
+    readers: &[&str],
+    display: &str,
+    raw: &str,
+) -> McpServer {
+    let mut redacted = Vec::new();
+    let mut env = BTreeMap::new();
+    for (k, v) in entry.env {
+        if secrets::is_secret(&k, &v) {
+            redacted.push(format!("env.{k}"));
+            env.insert(k, secrets::redact());
+        } else {
+            env.insert(k, v);
+        }
+    }
+    let mut headers = BTreeMap::new();
+    for (k, v) in entry.headers {
+        if secrets::is_secret(&k, &v) {
+            redacted.push(format!("headers.{k}"));
+            headers.insert(k, secrets::redact());
+        } else {
+            headers.insert(k, v);
+        }
+    }
+
+    let transport = entry.transport.unwrap_or(if entry.url.is_some() {
+        Transport::Http
+    } else {
+        Transport::Stdio
+    });
+
+    // The reader's own span when it has one, so a name mentioned earlier in the
+    // file (a description, another table) cannot point the line at the wrong
+    // entry. Otherwise the quote-insensitive text search below it.
+    // Quote-insensitive: JSON keys are quoted, TOML tables are not.
+    let offset = entry
+        .span
+        .filter(|start| *start <= raw.len())
+        .or_else(|| raw.find(&format!("\"{name}\"")))
+        .or_else(|| raw.find(&format!(".{name}\"]")))
+        .or_else(|| raw.find(name));
+
+    // The display model is what the UI, `--json` and exports render, so a
+    // credential-shaped command, argument or URL is replaced here, once.
+    let command = entry.command.map(|command| {
+        if secrets::looks_secret(&command) {
+            secrets::redact()
+        } else {
+            command
+        }
+    });
+    let args = scrub_argv(&entry.args);
+    let url = entry.url.map(|url| scrub_url(&url));
+
+    McpServer {
+        name: name.to_string(),
+        agent: owners
+            .first()
+            .or_else(|| readers.first())
+            .copied()
+            .unwrap_or("unknown")
+            .to_string(),
+        shared: owners.is_empty(),
+        transport,
+        command,
+        args,
+        env,
+        url,
+        headers,
+        enabled: entry.enabled,
+        read_only: false,
+        // Stamped by `publish`, which knows the source format.
+        writable: false,
+        // An unknown line is reported as unknown rather than as a wrong one.
+        source: Provenance::new(
+            display.to_string(),
+            offset.and_then(|o| jsonc::line_of(raw, o)),
+        ),
+        redacted,
+    }
+}
