@@ -124,7 +124,7 @@ fn skip_ws_comments(b: &[u8], mut i: usize) -> usize {
 }
 
 /// Span of the value that follows `key` inside the document's root object.
-pub fn value_span(src: &str, key: &str) -> Option<(usize, usize)> {
+fn value_span(src: &str, key: &str) -> Option<(usize, usize)> {
     let b = src.as_bytes();
     let mut i = skip_ws_comments(b, 0);
     if i >= b.len() || b[i] != b'{' {
@@ -230,7 +230,7 @@ pub fn upsert_nested_member(
     let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
     let (_, value_start, value_end) = member_span(src, start, end, name)
         .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
-    if !src[value_start..].starts_with('{') || value_end <= value_start + 1 {
+    if !src[value_start..].starts_with('{') {
         return Err(EditError::Malformed(format!(
             "{key}.{name} is not an object"
         )));
@@ -239,7 +239,11 @@ pub fn upsert_nested_member(
     let body = &src[value_start + 1..value_end - 1];
     // Follow the spacing the object already uses, so a compact entry stays
     // compact and a spaced one keeps its space after the colon.
-    let colon = if body.contains("\": ") { ": " } else { ":" };
+    let colon = if body.trim().is_empty() || body.contains("\": ") {
+        ": "
+    } else {
+        ":"
+    };
     let text = format!(
         "{}{colon}{value_json}",
         serde_json::to_string(member).unwrap()
@@ -254,108 +258,108 @@ pub fn upsert_nested_member(
         return Ok(out);
     }
 
-    // Keep the trailing whitespace before `}` so the closing brace stays on
-    // its own line, at the indentation it already had.
-    let trimmed_end = value_start + 1 + body.trim_end().len();
+    // Add the member beside the last one, after any comma that is already
+    // there. A comment after that member then keeps its own line instead of
+    // swallowing the new comma.
+    let last = last_value_end(src, value_start, value_end);
+    let (splice, needs_comma) = match last {
+        Some(ve) => {
+            let b = src.as_bytes();
+            let after = skip_ws_comments(b, ve);
+            if after < value_end - 1 && b[after] == b',' {
+                (after + 1, false)
+            } else {
+                (ve, true)
+            }
+        }
+        None => (value_start + 1, false),
+    };
+
     let mut insertion = String::with_capacity(text.len() + 16);
     if body.contains('\n') {
-        let indent: String = body
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .map(|line| {
-                line.chars()
-                    .take_while(|c| *c == ' ' || *c == '\t')
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !src[..trimmed_end].ends_with(',') {
+        let line = src[..splice].rfind('\n').map_or(0, |p| p + 1);
+        let indent = if last.is_some() {
+            leading_ws(src, line)
+        } else {
+            format!("{}  ", leading_ws(src, line))
+        };
+        if needs_comma {
             insertion.push(',');
         }
-        insertion.push('\n');
+        insertion.push_str(if src.contains("\r\n") { "\r\n" } else { "\n" });
         insertion.push_str(&indent);
         insertion.push_str(&text);
     } else {
-        insertion.push_str(if body.contains(", ") { ", " } else { "," });
+        if needs_comma {
+            insertion.push_str(if body.contains(", ") { ", " } else { "," });
+        } else if last.is_some() {
+            insertion.push(' ');
+        }
         insertion.push_str(&text);
     }
 
     let mut out = String::with_capacity(src.len() + insertion.len());
-    out.push_str(&src[..trimmed_end]);
+    out.push_str(&src[..splice]);
     out.push_str(&insertion);
-    out.push_str(&src[trimmed_end..]);
+    out.push_str(&src[splice..]);
     reparse(&strip_comments(&strip_trailing_commas(&out)))?;
     Ok(out)
 }
 
-/// Remove `name` from the object stored under `key`.
-pub fn remove_member(src: &str, key: &str, name: &str) -> Result<String, EditError> {
-    let (start, end) = value_span(src, key).ok_or_else(|| EditError::NotFound(key.into()))?;
-    let (ms, _, me) = member_span(src, start, end, name)
-        .ok_or_else(|| EditError::NotFound(format!("{key}.{name}")))?;
-    // Swallow the separating comma that precedes or follows the removed member.
+/// One member of the object `[start, end)` at or after `i`: key start, key
+/// end, value start, value end, and the index the next member starts at (past
+/// the comma, when one follows). `None` once the members run out.
+fn member_at(src: &str, i: usize, end: usize) -> Option<(usize, usize, usize, usize, usize)> {
     let b = src.as_bytes();
-    let mut del_start = ms;
-    let mut j = ms;
-    while j > start && (b[j - 1] as char).is_whitespace() {
-        j -= 1;
+    let key_start = skip_ws_comments(b, i);
+    if key_start >= end.saturating_sub(1) || b[key_start] != b'"' {
+        return None;
     }
-    if j > start && b[j - 1] == b',' {
-        del_start = j - 1;
-        while del_start > start && matches!(b[del_start - 1], b' ' | b'\t') {
-            del_start -= 1;
-        }
+    let key_end = string_end(b, key_start)?;
+    let mut colon = skip_ws_comments(b, key_end + 1);
+    if colon >= end || b[colon] != b':' {
+        return None;
+    }
+    colon = skip_ws_comments(b, colon + 1);
+    let (value_start, value_end) = value_bounds(b, colon)?;
+    let next = skip_ws_comments(b, value_end);
+    let next = if next < end && b[next] == b',' {
+        next + 1
     } else {
-        let mut k = me;
-        while k < end && (b[k] as char).is_whitespace() {
-            k += 1;
-        }
-        if k < end && b[k] == b',' {
-            let mut out = String::new();
-            out.push_str(&src[..ms]);
-            out.push_str(&src[k + 1..]);
-            reparse(&strip_comments(&strip_trailing_commas(&out)))?;
-            return Ok(out);
-        }
-    }
-    let mut out = String::new();
-    out.push_str(&src[..del_start]);
-    out.push_str(&src[me..]);
-    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
-    Ok(out)
+        value_end
+    };
+    Some((key_start, key_end, value_start, value_end, next))
 }
 
 /// Spans of `name`'s member inside the object `[start, end)`: key start, value
 /// start and value end.
 fn member_span(src: &str, start: usize, end: usize, name: &str) -> Option<(usize, usize, usize)> {
-    let b = src.as_bytes();
-    let mut i = skip_ws_comments(b, start + 1);
-    while i < end {
-        i = skip_ws_comments(b, i);
-        if i >= end - 1 {
-            return None;
+    let mut i = start + 1;
+    while let Some((key_start, key_end, value_start, value_end, next)) = member_at(src, i, end) {
+        if &src[key_start + 1..key_end] == name {
+            return Some((key_start, value_start, value_end));
         }
-        if b[i] != b'"' {
-            return None;
-        }
-        let k_end = string_end(b, i)?;
-        let key_name = &src[i + 1..k_end];
-        let mut j = skip_ws_comments(b, k_end + 1);
-        if j >= end || b[j] != b':' {
-            return None;
-        }
-        j = skip_ws_comments(b, j + 1);
-        let (v_start, v_end) = value_bounds(b, j)?;
-        if key_name == name {
-            return Some((i, v_start, v_end));
-        }
-        i = skip_ws_comments(b, v_end);
-        if i < end && b[i] == b',' {
-            i += 1;
-        } else {
-            return None;
-        }
+        i = next;
     }
     None
+}
+
+/// End of the last value in the object `[start, end)`, or `None` when empty.
+fn last_value_end(src: &str, start: usize, end: usize) -> Option<usize> {
+    let mut i = start + 1;
+    let mut last = None;
+    while let Some((_, _, _, value_end, next)) = member_at(src, i, end) {
+        last = Some(value_end);
+        i = next;
+    }
+    last
+}
+
+fn leading_ws(src: &str, line_start: usize) -> String {
+    src[line_start..]
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect()
 }
 
 fn reparse(text: &str) -> Result<(), EditError> {
@@ -510,10 +514,31 @@ mod tests {
     }
 
     #[test]
-    fn remove_drops_member() {
-        let out = remove_member(DOC, "mcp", "context7").unwrap();
-        let parsed = parse_jsonc(&out).unwrap();
-        assert!(parsed["mcp"].get("context7").is_none());
-        assert!(out.contains("keep this comment"));
+    fn a_comment_after_the_last_member_keeps_its_own_text() {
+        let doc = "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"x\" // keep me\n    }\n  }\n}";
+        let out = upsert_nested_member(doc, "mcpServers", "a", "enabled", "false").unwrap();
+        assert!(
+            out.contains("\"command\": \"x\",\n      \"enabled\": false // keep me\n"),
+            "{out}"
+        );
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn an_empty_object_takes_the_member_alone() {
+        let doc = "{\n  \"mcpServers\": {\n    \"a\": {}\n  }\n}";
+        let out = upsert_nested_member(doc, "mcpServers", "a", "enabled", "false").unwrap();
+        assert_eq!(out, doc.replace("\"a\": {}", "\"a\": {\"enabled\": false}"));
+    }
+
+    #[test]
+    fn crlf_files_keep_their_line_endings() {
+        let doc = "{\r\n  \"mcpServers\": {\r\n    \"a\": {\r\n      \"command\": \"x\"\r\n    }\r\n  }\r\n}";
+        let out = upsert_nested_member(doc, "mcpServers", "a", "enabled", "false").unwrap();
+        assert!(
+            out.contains("\"command\": \"x\",\r\n      \"enabled\": false\r\n"),
+            "{out}"
+        );
+        assert!(parse_jsonc(&out).is_ok());
     }
 }
