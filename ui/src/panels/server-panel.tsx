@@ -21,6 +21,7 @@ export function ServerPanel({
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const open = (command: "reveal" | "edit") => {
+    setOpenError(null);
     const path = server.source.path ?? server.source.file;
     openOnDisk(command, path).catch((error) => {
       setOpenError(error instanceof Error ? error.message : String(error));
