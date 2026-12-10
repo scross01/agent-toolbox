@@ -136,15 +136,6 @@ function unreachableUsage(detail: string): UsageState {
   return { available: false, cause: "daemon_not_running", detail, by_agent: {} };
 }
 
-/// The fleet session total, or null when any agent the daemon reports has no
-/// count: an unknown added as zero is a wrong number, not a small one.
-export function sessionTotal(usage: UsageState, agents: Agent[]): number | null {
-  const reported = agents.filter((agent) => usage.by_agent[agent.id] !== undefined);
-  if (reported.length === 0) return null;
-  if (!reported.every((agent) => agent.sessions !== undefined)) return null;
-  return reported.reduce((sum, agent) => sum + (agent.sessions ?? 0), 0);
-}
-
 /// Fold a usage response back into the snapshot so every destination reads one
 /// shape. The snapshot itself never carried this data.
 export function mergeUsage(snapshot: Snapshot, usage: UsageState): Snapshot {
@@ -187,7 +178,7 @@ export async function planMcpToggle(
   enabled: boolean,
 ): Promise<Plan> {
   if (tauri()) {
-    return invokeShell<Plan>("mcp_plan", { agent, name, file, enabled });
+    return invokeShell<Plan>("mcp_plan", { request: { agent, name, file, enabled } });
   }
   return postJson<Plan>("/api/mcp/plan", { agent, name, file, enabled });
 }
@@ -200,7 +191,7 @@ export async function planMcpDelete(
   file: string | undefined,
 ): Promise<Plan> {
   if (tauri()) {
-    return invokeShell<Plan>("mcp_delete_plan", { agent, name, file });
+    return invokeShell<Plan>("mcp_delete_plan", { request: { agent, name, file } });
   }
   return postJson<Plan>("/api/mcp/delete", { agent, name, file });
 }
@@ -209,7 +200,7 @@ export async function planMcpDelete(
 /// preview lists each path, so the sheet shows the whole change.
 export async function planSkillDelete(path: string): Promise<Plan> {
   if (tauri()) {
-    return invokeShell<Plan>("skill_delete_plan", { path });
+    return invokeShell<Plan>("skill_delete_plan", { request: { path } });
   }
   return postJson<Plan>("/api/skills/delete", { path });
 }
@@ -217,7 +208,7 @@ export async function planSkillDelete(path: string): Promise<Plan> {
 /// Plan the removal of one symlink; the file it points at stays.
 export async function planSkillUnlink(path: string): Promise<Plan> {
   if (tauri()) {
-    return invokeShell<Plan>("skill_unlink_plan", { path });
+    return invokeShell<Plan>("skill_unlink_plan", { request: { path } });
   }
   return postJson<Plan>("/api/skills/unlink", { path });
 }
@@ -226,7 +217,7 @@ export async function planSkillUnlink(path: string): Promise<Plan> {
 /// never opens a file itself.
 export async function loadSkillManifest(path: string): Promise<SkillManifest> {
   if (tauri()) {
-    return invokeShell<SkillManifest>("skill_manifest", { path });
+    return invokeShell<SkillManifest>("skill_manifest", { request: { path } });
   }
   return postJson<SkillManifest>("/api/skills/manifest", { path });
 }
@@ -235,7 +226,7 @@ export async function loadSkillManifest(path: string): Promise<SkillManifest> {
 /// the network read; the UI only shows the answer. Never called by a scan.
 export async function verifySkill(path: string): Promise<InstallVerification> {
   if (tauri()) {
-    return invokeShell<InstallVerification>("skill_verify", { path });
+    return invokeShell<InstallVerification>("skill_verify", { request: { path } });
   }
   return postJson<InstallVerification>("/api/skills/verify", { path });
 }
@@ -249,7 +240,7 @@ export interface Applied {
 
 export async function applyPlan(planId: string): Promise<Applied> {
   if (tauri()) {
-    return invokeShell<Applied>("mcp_apply", { id: planId });
+    return invokeShell<Applied>("mcp_apply", { request: { id: planId } });
   }
   return postJson<Applied>("/api/mcp/apply", { id: planId });
 }
@@ -275,7 +266,9 @@ export async function loadConfig(): Promise<AppConfig | null> {
 
 export async function saveConfig(agentsviewUrl: string | null): Promise<AppConfig> {
   if (tauri()) {
-    return invokeShell<AppConfig>("save_config", { url: agentsviewUrl });
+    return invokeShell<AppConfig>("save_config", {
+      request: { agentsview_url: agentsviewUrl },
+    });
   }
   return postJson<AppConfig>("/api/config", { agentsview_url: agentsviewUrl });
 }

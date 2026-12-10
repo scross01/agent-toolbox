@@ -11,8 +11,15 @@ use atb_core::scan;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// How many handlers may run at once. Loopback review does not need more, and
+/// the cap keeps a runaway client from spawning threads without bound.
+const MAX_CONNECTIONS: usize = 64;
+/// A request line or one header line over this length is refused before parse.
+const MAX_LINE: u64 = 8 * 1024;
 
 /// The policy the Tauri window runs under, served to the browser build so the
 /// two surfaces cannot drift apart.
@@ -41,16 +48,42 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
     println!("atb: POST /api/* is open while this process runs");
 
     let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
+    let active = Arc::new(AtomicUsize::new(0));
 
     for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
+        let Ok(mut stream) = stream else { continue };
+        if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            active.fetch_sub(1, Ordering::SeqCst);
+            // A client that does not read its refusal must not park the accept
+            // loop; this is the only write made outside a handler thread.
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+            let _ = respond(
+                &mut stream,
+                503,
+                &Response::error("too many connections; retry shortly"),
+            );
+            continue;
+        }
         let dir = dir.clone();
         let pending = Arc::clone(&pending);
+        let active = Arc::clone(&active);
         std::thread::spawn(move || {
+            // The guard releases the slot even if a handler panics, so one bad
+            // request cannot shrink the cap for the life of the process.
+            let _slot = Slot(active);
             let _ = handle(stream, &dir, &pending, port);
         });
     }
     0
+}
+
+/// One occupied connection slot, returned on drop.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn handle(
@@ -67,7 +100,20 @@ fn handle(
     let mut reader = BufReader::new(reader_stream);
 
     let mut request_line = String::new();
-    if reader.read_line(&mut request_line)? == 0 {
+    let read = reader
+        .by_ref()
+        .take(MAX_LINE)
+        .read_line(&mut request_line)?;
+    if read == 0 {
+        return Ok(());
+    }
+    // `take` stopped before a newline: the line is longer than this server reads.
+    if !request_line.ends_with('\n') {
+        respond(
+            &mut stream,
+            400,
+            &Response::error("request line is too long"),
+        )?;
         return Ok(());
     }
     let mut parts = request_line.split_whitespace();
@@ -79,8 +125,17 @@ fn handle(
     let mut content_length = 0usize;
     loop {
         let mut header = String::new();
-        if reader.read_line(&mut header)? == 0 {
+        let read = reader.by_ref().take(MAX_LINE).read_line(&mut header)?;
+        if read == 0 {
             break;
+        }
+        if !header.ends_with('\n') {
+            respond(
+                &mut stream,
+                400,
+                &Response::error("header line is too long"),
+            )?;
+            return Ok(());
         }
         let trimmed = header.trim_end();
         if trimmed.is_empty() {
@@ -131,6 +186,9 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
             // The setting the Usage panel edits, so a browser build can change
             // it without a terminal. Only this key, never the file wholesale.
             "/api/config" => (200, Response::json(&atb_core::config::view())),
+            // An unknown API path is not a page: the browser gets a JSON 404,
+            // not the app's index.html with a 200.
+            _ if path.starts_with("/api/") => (404, Response::error("not found")),
             _ => serve_static(path, dir),
         };
     }
@@ -154,38 +212,26 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
         return (415, Response::error("expected application/json"));
     }
 
-    let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return (400, Response::error("body is not JSON"));
-    };
-
     match path {
         "/api/config" => {
-            let url = json
-                .get("agentsview_url")
-                .and_then(|value| value.as_str())
-                .map(str::to_string);
-            match atb_core::config::save_agentsview_url(url.as_deref()) {
+            let Ok(request) = decode::<atb_core::config::SaveConfigRequest>(body) else {
+                return (400, Response::error("body is not a config request"));
+            };
+            match atb_core::config::save_agentsview_url(request.agentsview_url.as_deref()) {
                 Ok(()) => (200, Response::json(&atb_core::config::view())),
                 Err(error) => (400, Response::error(&error)),
             }
         }
         "/api/mcp/plan" => {
-            let agent = json
-                .get("agent")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            let name = json
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            // The file the row shows: a server declared twice needs it, or the
-            // plan could edit a different file than the one pressed.
-            let file = json.get("file").and_then(|v| v.as_str());
-            let enabled = json
-                .get("enabled")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            match pending.plan(agent, name, file, enabled) {
+            let Ok(request) = decode::<atb_core::edit::ToggleMcpRequest>(body) else {
+                return (400, Response::error("body is not a toggle request"));
+            };
+            match pending.plan(
+                &request.agent,
+                &request.name,
+                request.file.as_deref(),
+                request.enabled,
+            ) {
                 Ok(view) => (200, Response::json(&view)),
                 Err(error) => (409, Response::shell_error(&error)),
             }
@@ -193,38 +239,30 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
         // The removal of one agent's entry for a server, previewed the same
         // way as a toggle.
         "/api/mcp/delete" => {
-            let agent = json
-                .get("agent")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            let name = json
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            let file = json.get("file").and_then(|v| v.as_str());
-            match pending.plan_delete(agent, name, file) {
+            let Ok(request) = decode::<atb_core::edit::DeleteMcpRequest>(body) else {
+                return (400, Response::error("body is not a delete request"));
+            };
+            match pending.plan_delete(&request.agent, &request.name, request.file.as_deref()) {
                 Ok(view) => (200, Response::json(&view)),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
         // A skill file with every link that points at it.
         "/api/skills/delete" => {
-            let path = json
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            match pending.plan_skill_delete(path) {
+            let Ok(request) = decode::<atb_core::edit::SkillPathRequest>(body) else {
+                return (400, Response::error("body is not a skill request"));
+            };
+            match pending.plan_skill_delete(&request.path) {
                 Ok(view) => (200, Response::json(&view)),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
         // One skill's SKILL.md, rendered by the panel's viewer.
         "/api/skills/manifest" => {
-            let path = json
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            match atb_core::skills::read_manifest(path) {
+            let Ok(request) = decode::<atb_core::edit::SkillPathRequest>(body) else {
+                return (400, Response::error("body is not a skill request"));
+            };
+            match atb_core::skills::read_manifest(&request.path) {
                 Ok(manifest) => (200, Response::json(&manifest)),
                 Err(error) => (409, Response::error(&error)),
             }
@@ -233,31 +271,29 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
         // only route that uses the network, and it writes nothing: the browser
         // asks for it with a click, never on load.
         "/api/skills/verify" => {
-            let path = json
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            match atb_core::skills::verify(path) {
+            let Ok(request) = decode::<atb_core::edit::SkillPathRequest>(body) else {
+                return (400, Response::error("body is not a skill request"));
+            };
+            match atb_core::skills::verify(&request.path) {
                 Ok(check) => (200, Response::json(&check)),
                 Err(error) => (409, Response::error(&error)),
             }
         }
         // One symlink to a skill; the file it points at stays.
         "/api/skills/unlink" => {
-            let path = json
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            match pending.plan_skill_unlink(path) {
+            let Ok(request) = decode::<atb_core::edit::SkillPathRequest>(body) else {
+                return (400, Response::error("body is not a skill request"));
+            };
+            match pending.plan_skill_unlink(&request.path) {
                 Ok(view) => (200, Response::json(&view)),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
         "/api/mcp/apply" => {
-            let Some(id) = json.get("id").and_then(|v| v.as_str()) else {
-                return (400, Response::error("missing plan id"));
+            let Ok(request) = decode::<atb_core::edit::ApplyRequest>(body) else {
+                return (400, Response::error("body is not an apply request"));
             };
-            match pending.apply(id) {
+            match pending.apply(&request.id) {
                 Ok(applied) => (
                     200,
                     Response::json(&serde_json::json!({
@@ -274,6 +310,12 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
         }
         _ => (404, Response::error("not found")),
     }
+}
+
+/// Decode one request from the core's own struct. A malformed body and a missing
+/// field are both the client's mistake; the caller names the shape it expected.
+fn decode<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ()> {
+    serde_json::from_slice(body).map_err(|_| ())
 }
 
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
@@ -357,6 +399,7 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
         405 => "Method Not Allowed",
         409 => "Conflict",
         415 => "Unsupported Media Type",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     };
     let header = format!(
@@ -471,7 +514,12 @@ mod tests {
             for (index, _) in body.match_indices(&needle) {
                 let rest = &body[index + 1..];
                 if let Some(end) = rest.find('"') {
-                    found.push(rest[..end].to_string());
+                    let route = &rest[..end];
+                    // A bare prefix (`"/api/"`) is a guard, not a route; only a
+                    // path after it names one.
+                    if route != "/api/" {
+                        found.push(route.to_string());
+                    }
                 }
             }
         }

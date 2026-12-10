@@ -830,6 +830,10 @@ pub(super) fn normalise(
         read_only: false,
         // Stamped by `publish`, which knows the source format.
         writable: false,
+        // Stamped by `read_all`, which sees every declaration of the name.
+        divergent: Vec::new(),
+        // Set for a row read from an application's own database.
+        app: None,
         // An unknown line is reported as unknown rather than as a wrong one.
         source: Provenance::new(display.to_string(), line),
         snippet,

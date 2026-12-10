@@ -77,6 +77,10 @@ export interface McpServer {
   url?: string;
   headers: Record<string, string>;
   enabled: boolean;
+  /** Config fields where another agent declares this server differently. */
+  divergent?: string[];
+  /** The app whose own database holds this row, when that is its source. */
+  app?: string;
   source: Provenance;
   redacted: string[];
   /** Stored in the owning app's database: enable/disable happens inside that app. */
@@ -261,6 +265,8 @@ export interface UsageState {
   cause?: UsageCause;
   /** Fleet output tokens; summing rows understates it when agents are unpriced. */
   total_tokens?: number;
+  /** Fleet sessions, only when every reported agent has a count. */
+  total_sessions?: number;
   endpoint?: string;
   path?: string;
   detail?: string;

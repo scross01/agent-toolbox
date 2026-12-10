@@ -29,12 +29,47 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
     // A user may have corrected the registry since the last scan; Rescan picks
     // the file up without a restart.
     crate::registry::reload();
+    // One table for the whole scan: a reload on another thread must not leave
+    // the agent list from one version and the MCP rows from another.
+    let tables = crate::registry::tables();
 
-    let mut agents = detect::detect_all(usage.as_ref());
+    scan_with(tables, usage, started)
+}
 
-    let mut mcp_readout = mcp::read_all();
-    let mut skills_readout = skills::read_all();
+/// One scan against a chosen home and its own registry overlay. The test uses a
+/// scratch directory and a table built from it; neither the process table nor
+/// the real home is touched.
+#[cfg(test)]
+fn scan_in(home: &std::path::Path) -> Snapshot {
+    let started = Instant::now();
+    crate::paths::with_home(home, || {
+        let tables = crate::registry::tables_in(&crate::config::dir());
+        scan_with(tables, None, started)
+    })
+}
 
+fn scan_with(
+    tables: std::sync::Arc<crate::registry::Merged>,
+    usage: Option<UsageState>,
+    started: Instant,
+) -> Snapshot {
+    let agents = detect::detect_all(&tables, usage.as_ref());
+    let mcp_readout = mcp::read_all(&tables);
+    let skills_readout = skills::read_all(&tables);
+
+    assemble(agents, mcp_readout, skills_readout, usage, started)
+}
+
+/// Fold the readers' output into one snapshot. Separate from the readers so the
+/// counting, the absent-agent rule and the finding merge can be tested without
+/// touching the disk.
+fn assemble(
+    mut agents: Vec<Agent>,
+    mut mcp_readout: McpReadout,
+    mut skills_readout: SkillsReadout,
+    usage: Option<UsageState>,
+    started: Instant,
+) -> Snapshot {
     forget_readers_that_are_absent(&agents, &mut mcp_readout, &mut skills_readout);
 
     for agent in agents.iter_mut() {
@@ -287,6 +322,8 @@ mod tests {
             url: None,
             headers: BTreeMap::new(),
             enabled: true,
+            divergent: Vec::new(),
+            app: None,
             source: Provenance::new("~/.agents/mcp.json", None),
             snippet: "{\n  \"shared-server\": {}\n}".into(),
             redacted: Vec::new(),
@@ -324,6 +361,117 @@ mod tests {
             bytes: 1,
             lines: 1,
         }
+    }
+
+    #[test]
+    fn a_whole_scan_reads_only_the_fixture_home() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-home-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let skill_dir = root.join(".claude/skills/fixture-skill");
+        std::fs::create_dir_all(&skill_dir).expect("fixture directories");
+        std::fs::write(
+            root.join(".claude.json"),
+            r#"{"mcpServers":{"fixture-mcp":{"command":"fixture-bin","args":["--flag"]}}}"#,
+        )
+        .expect("the fixture server config");
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: fixture-skill\ndescription: The scan test reads this one.\n---\n\n# Fixture\n",
+        )
+        .expect("the fixture skill");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        // Every row must come from the fixture home. A row from the developer's
+        // own machine would mean the seam leaked.
+        assert!(
+            snap.mcp.iter().all(|row| row.source.file.starts_with("~/")),
+            "a row came from outside the fixture: {:?}",
+            snap.mcp
+                .iter()
+                .map(|row| &row.source.file)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !snap.mcp.is_empty() && snap.mcp.iter().all(|row| row.name == "fixture-mcp"),
+            "unexpected servers: {:?}",
+            snap.mcp.iter().map(|row| &row.name).collect::<Vec<_>>()
+        );
+
+        let row = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "claude")
+            .expect("claude reads its own file");
+        assert_eq!(row.source.file, "~/.claude.json");
+        assert_eq!(row.command.as_deref(), Some("fixture-bin"));
+        assert_eq!(row.args, vec!["--flag".to_string()]);
+
+        let claude = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "claude")
+            .expect("the agent row");
+        assert_eq!(claude.mcp_servers, Some(1));
+        assert_eq!(claude.skills, 1);
+
+        let found = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "fixture-skill")
+            .expect("the fixture skill");
+        assert!(found.owners.contains(&"claude".to_string()));
+        assert_eq!(snap.counters.skills, 1);
+        assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
+    }
+
+    #[test]
+    fn assembling_a_scan_sets_counts_and_drops_absent_reads() {
+        let agents = vec![
+            agent("a", InstallState::Installed),
+            agent("gone", InstallState::NotFound),
+        ];
+        let mcp = McpReadout {
+            servers: vec![server("a", false), server("gone", true)],
+            findings: vec![Finding::new(
+                FindingKind::SecretInPlaintext,
+                "a: secret",
+                "d",
+                Provenance::new("~/.a", None),
+                None,
+            )
+            .about(["a"])],
+            probes: Vec::new(),
+            unknown: Vec::new(),
+        };
+        let skills = SkillsReadout {
+            skills: vec![skill(&["a", "gone"])],
+            findings: Vec::new(),
+            probes: Vec::new(),
+        };
+
+        let snap = assemble(agents, mcp, skills, None, Instant::now());
+
+        assert_eq!(snap.agents[0].mcp_servers, Some(1));
+        assert_eq!(snap.agents[0].mcp_shared, 0);
+        assert_eq!(snap.agents[0].skills, 0, "the skill has no owner");
+        assert_eq!(snap.agents[0].skills_shared, 1);
+        assert_eq!(snap.mcp.len(), 1, "the absent agent's shared row is gone");
+        assert_eq!(snap.skills[0].agents, ["a"]);
+        assert_eq!(snap.counters.agents, 2);
+        assert_eq!(snap.counters.mcp_declarations, 1);
+        assert_eq!(snap.counters.skills, 1);
+        assert_eq!(snap.counters.findings, 1);
+        assert_eq!(snap.counters.blockers, 1);
+        assert_eq!(snap.generated_at.len(), 20);
     }
 
     #[test]

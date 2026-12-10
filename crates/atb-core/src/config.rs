@@ -65,6 +65,14 @@ pub fn view() -> ConfigView {
     }
 }
 
+/// What a save request carries, in the shell's own words. Both shells decode
+/// this one shape, so the field name cannot drift between them.
+#[derive(Debug, serde::Deserialize)]
+pub struct SaveConfigRequest {
+    #[serde(default)]
+    pub agentsview_url: Option<String>,
+}
+
 /// Set or clear the endpoint. `None` (or an empty string) removes the key so the
 /// probe falls back to the daemon's own record.
 pub fn save_agentsview_url(raw: Option<&str>) -> Result<(), String> {

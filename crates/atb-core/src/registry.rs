@@ -15,8 +15,10 @@
 //!
 //! The tables are built in. A user overlay, `~/.config/agent-toolbox/registry.toml`,
 //! adds a harness or extends an agent's bins and roots without a release; see
-//! `overlay` for the schema. `tables()` is the merged registry every consumer
-//! reads, and `reload()` rebuilds it only when the file changes.
+//! `overlay` for the schema. `tables()` is the process's merged registry, and
+//! `reload()` rebuilds it only when the file changes. A scan takes one table and
+//! passes it to every reader, so two versions cannot mix mid-scan; `tables_in()`
+//! builds a table from one directory for the test seam.
 
 use crate::model::AgentKind;
 use crate::platform::{linux, macos, windows, ScanPath};
@@ -206,7 +208,16 @@ pub fn declared_roots(id: &str) -> Vec<&'static str> {
 }
 
 pub fn declared_roots_on(id: &str, os: crate::platform::Os) -> Vec<&'static str> {
-    let mut roots: Vec<&'static str> = agent(id)
+    declared_roots_of(&tables(), id, os)
+}
+
+/// The same list, read from one table. A scan passes the table it already
+/// holds, so every reader in that scan sees one registry version.
+pub fn declared_roots_of(tables: &Merged, id: &str, os: crate::platform::Os) -> Vec<&'static str> {
+    let mut roots: Vec<&'static str> = tables
+        .agents()
+        .iter()
+        .find(|def| def.id == id)
         .map(|def| {
             def.roots
                 .iter()
@@ -456,6 +467,14 @@ pub fn tables() -> Arc<Merged> {
         .unwrap_or_else(|error| error.into_inner())
         .merged
         .clone()
+}
+
+/// The table set for one directory, without touching the process cache. A test
+/// scan passes its scratch home's config directory, so it reads that home's
+/// overlay and leaves the running process's table alone.
+#[cfg(test)]
+pub(crate) fn tables_in(dir: &std::path::Path) -> Arc<Merged> {
+    Arc::new(overlay::merge_at(dir))
 }
 
 /// Re-read the overlay if the file changed since the last read. A scan calls

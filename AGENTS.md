@@ -80,11 +80,19 @@ The invariants skill has the full list and the reasoning. The short version:
 
 ## Tests
 
-- Tests are `#[cfg(test)]` modules beside the code they cover; there is no
-  separate `tests/` directory or fixture corpus yet.
+- Tests are `#[cfg(test)]` modules beside the code they cover. The one
+  integration test is `crates/atb-core/tests/snapshot_contract.rs`: it pins the
+  snapshot JSON that `ui/src/snapshot.fixture.json` hands to the interface, so a
+  field renamed in the Rust model or in `ui/src/types.ts` fails a test. Regenerate
+  it with `UPDATE_FIXTURE=1 cargo test -p atb-core --test snapshot_contract` after
+  an intended model change.
 - Keep them hermetic: no test scans `$HOME`, reads the developer's real agent
-  configs, or writes outside a scratch directory. Never install skills globally
-  while working here — it changes the inventory the product reports.
+  configs, or writes outside a scratch directory. A test that needs a whole scan
+  calls `scan::scan_in(&home)` (test builds only): every path helper resolves
+  against that directory through `paths::home`, and the registry table is built
+  from the same home, so the developer's files are unreachable. Never install
+  skills globally while working here — it changes the inventory the product
+  reports.
 - New finding kind ⇒ severity, evidence, remediation text and a test. New write
   path ⇒ dry-run, backup and undo assertions. New UI state ⇒ empty, scanning,
   unreadable, redacted, failure-with-retry.

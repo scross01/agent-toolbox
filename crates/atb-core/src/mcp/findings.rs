@@ -35,17 +35,25 @@ pub(super) fn unrecognised_shape(
     (probe, detail, finding)
 }
 
-pub(super) fn detect_divergence(findings: &mut Vec<Finding>, servers: &[McpServer]) {
+/// Compare declarations, and report both surfaces from one pass: the finding per
+/// name, and the fields that differ for the row marker. One grouping and one
+/// comparison, so the two can never disagree.
+pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<String, Vec<String>>) {
     let mut by_name: BTreeMap<&str, Vec<&McpServer>> = BTreeMap::new();
-    for s in servers {
-        by_name.entry(s.name.as_str()).or_default().push(s);
+    for server in servers {
+        by_name
+            .entry(server.name.as_str())
+            .or_default()
+            .push(server);
     }
+    let mut findings = Vec::new();
+    let mut labels = BTreeMap::new();
     for (name, group) in by_name {
         if group.len() < 2 {
             continue;
         }
-        let deltas = value_deltas(&group);
-        if deltas.is_empty() {
+        let differences = differences(&group);
+        if differences.is_empty() {
             continue;
         }
         // One agent can declare the same server twice (two client files); name
@@ -56,6 +64,10 @@ pub(super) fn detect_divergence(findings: &mut Vec<Finding>, servers: &[McpServe
                 agents.push(server.agent.as_str());
             }
         }
+        let fields = differences
+            .iter()
+            .map(|(label, _)| secrets::redact_text(label))
+            .collect();
         findings.push(
             Finding::new(
                 FindingKind::McpDivergent,
@@ -63,40 +75,53 @@ pub(super) fn detect_divergence(findings: &mut Vec<Finding>, servers: &[McpServe
                 format!(
                     "Defined by {}; differs in {}.",
                     agents.join(", "),
-                    deltas.join("; ")
+                    render_deltas(&differences).join("; ")
                 ),
                 group[0].source.clone(),
                 None,
             )
             .about(agents.iter().copied()),
         );
+        labels.insert(name.to_string(), fields);
     }
+    (findings, labels)
 }
 
 /// Compare declarations of one server by their normalised config values. Every
 /// agent writes a different format on disk, so the file (or its text) is never
 /// part of this: only transport, command, args, URL, env and headers count.
-pub(super) fn value_deltas(group: &[&McpServer]) -> Vec<String> {
+/// One entry per differing field: its label, and the distinct values behind it.
+fn differences(group: &[&McpServer]) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
+    let mut scalar = |label: &str, values: Vec<String>| {
+        let distinct: BTreeSet<String> = values.into_iter().collect();
+        if distinct.len() > 1 {
+            out.push((label.to_string(), distinct.into_iter().collect()));
+        }
+    };
     // Rows are scrubbed when they are built; this is defence in depth for any
     // field a future reader adds without that treatment.
-    push_scalar(
-        &mut out,
+    scalar(
         "transport",
         group
             .iter()
-            .map(|s| transport_word(s.transport).to_string()),
+            .map(|s| transport_word(s.transport).to_string())
+            .collect(),
     );
-    push_scalar(
-        &mut out,
+    scalar(
         "command",
-        group.iter().map(|s| s.command.clone().unwrap_or_default()),
+        group
+            .iter()
+            .map(|s| s.command.clone().unwrap_or_default())
+            .collect(),
     );
-    push_scalar(&mut out, "args", group.iter().map(|s| s.args.join(" ")));
-    push_scalar(
-        &mut out,
+    scalar("args", group.iter().map(|s| s.args.join(" ")).collect());
+    scalar(
         "url",
-        group.iter().map(|s| s.url.clone().unwrap_or_default()),
+        group
+            .iter()
+            .map(|s| s.url.clone().unwrap_or_default())
+            .collect(),
     );
     for (label, pick) in [
         ("env", env_of as fn(&McpServer) -> BTreeMap<String, String>),
@@ -118,10 +143,24 @@ pub(super) fn value_deltas(group: &[&McpServer]) -> Vec<String> {
             })
             .collect();
         if !differing.is_empty() {
-            out.push(format!("{label} ({})", differing.join(", ")));
+            out.push((format!("{label} ({})", differing.join(", ")), Vec::new()));
         }
     }
-    out.into_iter()
+    out
+}
+
+/// The same comparison, rendered for one finding line.
+fn render_deltas(differences: &[(String, Vec<String>)]) -> Vec<String> {
+    differences
+        .iter()
+        .map(|(label, values)| {
+            if values.is_empty() {
+                label.clone()
+            } else {
+                let shown: Vec<String> = values.iter().take(2).map(|v| brief(v)).collect();
+                format!("{label} ({})", shown.join(" vs "))
+            }
+        })
         .map(|delta| secrets::redact_text(&delta))
         .collect()
 }
@@ -132,14 +171,6 @@ fn env_of(server: &McpServer) -> BTreeMap<String, String> {
 
 fn headers_of(server: &McpServer) -> BTreeMap<String, String> {
     server.headers.clone()
-}
-
-fn push_scalar(out: &mut Vec<String>, label: &str, values: impl IntoIterator<Item = String>) {
-    let distinct: BTreeSet<String> = values.into_iter().collect();
-    if distinct.len() > 1 {
-        let shown: Vec<String> = distinct.iter().take(2).map(|v| brief(v)).collect();
-        out.push(format!("{label} ({})", shown.join(" vs ")));
-    }
 }
 
 /// Keep a value readable inside one finding line.

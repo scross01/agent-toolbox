@@ -1,13 +1,48 @@
 //! Path helpers. `~` expansion is done here and nowhere else.
 
 use crate::platform::Os;
+#[cfg(test)]
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+thread_local! {
+    /// A home chosen for one test scan. The seam exists for the test build only:
+    /// a shipped binary always reads the environment. Thread-local, so two tests
+    /// that scan their own fixture cannot see each other's choice.
+    static HOME_OVERRIDE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with `home` in place of the real one until it returns or panics.
+/// This is the one seam a whole-scan test needs: every path helper reads it, so
+/// no reader can reach the developer's own files.
+#[cfg(test)]
+pub(crate) fn with_home<T>(home: &Path, f: impl FnOnce() -> T) -> T {
+    let previous = HOME_OVERRIDE.with(|cell| cell.replace(Some(home.to_path_buf())));
+    let _restore = Restore(previous);
+    f()
+}
+
+/// Puts the previous home back, even when the scan panics.
+#[cfg(test)]
+struct Restore(Option<PathBuf>);
+
+#[cfg(test)]
+impl Drop for Restore {
+    fn drop(&mut self) {
+        HOME_OVERRIDE.with(|cell| *cell.borrow_mut() = self.0.take());
+    }
+}
 
 /// The user's home directory: `HOME` on Unix, `USERPROFILE` on Windows. Each
 /// falls back to the other — Git Bash exports `HOME`, but as a POSIX path that a
 /// native Windows build cannot resolve, so the native variable wins there.
 pub fn home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = HOME_OVERRIDE.with(|cell| cell.borrow().clone()) {
+        return home;
+    }
     let vars: &[&str] = if Os::current() == Os::Windows {
         &["USERPROFILE", "HOME"]
     } else {
@@ -202,6 +237,21 @@ pub fn parse_bundle_executable(plist: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_home_is_used_and_put_back() {
+        let real = home();
+        let scratch = scratch("override");
+
+        with_home(&scratch, || {
+            assert_eq!(home(), scratch);
+            assert_eq!(expand("~/.x.json"), scratch.join(".x.json"));
+            assert_eq!(display(&scratch.join("a")), "~/a");
+        });
+
+        assert_eq!(home(), real, "the real home is back after the scan");
+        std::fs::remove_dir_all(&scratch).ok();
+    }
 
     #[test]
     fn bundle_executable_is_read_from_the_plist() {

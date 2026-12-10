@@ -17,6 +17,13 @@ Windows support is best effort. The registry carries documented Windows location
 and resolves `.exe`, `.cmd` and `.bat` binaries there, but no Windows host is part
 of the test suite, and the packaged desktop app is still built for macOS and Linux.
 
+## Requirements
+
+`atb` needs nothing beyond the binary. The one exception is `atb skills --verify`
+(and the panel's upstream check): it reads GitHub over HTTPS through the system
+`curl`, so `curl` must be on `PATH`. The core carries no TLS stack. Every other
+command, including a scan and every write, works without it.
+
 ## Desktop app
 
 The shell does not ship a frontend of its own; it gets one in one of two ways. Pick one — they are not interchangeable.

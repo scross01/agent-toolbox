@@ -414,6 +414,41 @@ impl ShellError {
     }
 }
 
+/// What a toggle request carries, in the shell's own words. Both shells decode
+/// this one shape, so a field renamed here cannot be read on one side and
+/// forgotten on the other.
+#[derive(Debug, serde::Deserialize)]
+pub struct ToggleMcpRequest {
+    pub agent: String,
+    pub name: String,
+    /// The file the row shows: a server declared twice needs it, or the plan
+    /// could edit a different file than the one pressed.
+    #[serde(default)]
+    pub file: Option<String>,
+    pub enabled: bool,
+}
+
+/// The same shape for a removal; there is no desired state to carry.
+#[derive(Debug, serde::Deserialize)]
+pub struct DeleteMcpRequest {
+    pub agent: String,
+    pub name: String,
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+/// One skill path, for the plans and the two read-only requests.
+#[derive(Debug, serde::Deserialize)]
+pub struct SkillPathRequest {
+    pub path: String,
+}
+
+/// One pending plan, for the apply step. The id came from the previewed plan.
+#[derive(Debug, serde::Deserialize)]
+pub struct ApplyRequest {
+    pub id: String,
+}
+
 /// The plans a shell holds between the diff and the apply, once for both shells.
 /// File contents never leave this process; only a redacted diff and an id do.
 pub struct PendingPlans {
@@ -468,7 +503,10 @@ impl PendingPlans {
         let plan = plan.map_err(ShellError::from_message)?;
         let id = plan_id();
         let view = PlanView::new(id.clone(), &plan);
-        self.inner.lock().unwrap().insert(id, plan);
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(id, plan);
         Ok(view)
     }
 
@@ -477,7 +515,7 @@ impl PendingPlans {
         let plan = self
             .inner
             .lock()
-            .unwrap()
+            .unwrap_or_else(|error| error.into_inner())
             .remove(id)
             .ok_or_else(|| ShellError::from_message("no such pending plan"))?;
         write::apply(&plan).map_err(ShellError::from_io)
@@ -552,6 +590,8 @@ mod tests {
             url: None,
             headers: std::collections::BTreeMap::new(),
             enabled: true,
+            divergent: Vec::new(),
+            app: None,
             source: crate::model::Provenance::new(file, Some(1)),
             snippet: format!("{{ \"{name}\": {{ \"command\": \"x\" }} }}"),
             redacted: Vec::new(),

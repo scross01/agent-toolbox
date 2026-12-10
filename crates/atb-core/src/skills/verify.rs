@@ -260,7 +260,7 @@ fn settle(
 /// on disk is reported as not checked rather than dropped: the record still
 /// says an install happened, and its absence is worth seeing.
 pub fn verify_all() -> Vec<InstallVerification> {
-    let scan = super::read_all();
+    let scan = super::read_all(&crate::registry::tables());
     let lock = manifest::install_lock();
     let mut out = Vec::new();
     for (name, source) in &lock {
@@ -401,9 +401,9 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("cannot run curl: {error}"))?;
+    let mut child = command.spawn().map_err(|error| {
+        format!("the GitHub check needs `curl` on PATH, and it could not run: {error}")
+    })?;
     {
         let stdin = child.stdin.as_mut().expect("stdin is piped");
         if let Some(token) = github_token() {

@@ -222,6 +222,16 @@ pub struct McpServer {
     /// states need different copy in the UI.
     #[serde(default = "is_true")]
     pub writable: bool,
+    /// Config fields on which another agent declares this server differently.
+    /// The core does the comparison; a client prints these names, so two
+    /// implementations of the same rule cannot disagree. Empty when the name is
+    /// declared once or declared the same way everywhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub divergent: Vec<String>,
+    /// The application whose own database holds this row, when that is its
+    /// source. The change belongs inside that app, so the panel names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     /// The declaration as the file shows it: the lines around its own line,
     /// with credential-shaped text replaced. A database row has no file text,
     /// so it holds the normalised form here instead. The panel renders this
@@ -238,9 +248,6 @@ fn is_false(value: &bool) -> bool {
 fn is_true() -> bool {
     true
 }
-
-// Cross-agent comparison lives in `mcp::value_deltas`, which names the config
-// values that differ instead of hashing them into an opaque fingerprint.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -443,6 +450,10 @@ pub struct UsageState {
     /// would understate the total whenever some agents carry no token data.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_tokens: Option<u64>,
+    /// Fleet sessions, summed only when every reported agent has a count. An
+    /// unknown added as zero would be a wrong number, not a small one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_sessions: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

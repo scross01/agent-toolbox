@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { loadConfig, saveConfig, sessionTotal } from "../api";
+import { loadConfig, saveConfig } from "../api";
 import type { AppConfig } from "../api";
 import { copyText } from "../mono";
 import type { UsageCause } from "../types";
@@ -221,10 +221,10 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   const withUsage = snapshot.agents.filter((agent) => usage.by_agent[agent.id] !== undefined);
   const withTokens = snapshot.agents.filter((agent) => agent.tokens !== undefined);
   // An unknown written as a zero is a lie: an agent without recorded usage is a
-  // dash, not zero sessions. The fleet token total is the daemon's own figure
-  // when it sends one, because summing rows misses agents with no token data;
-  // the session total is only summed when every row has a count to add.
-  const totalSessions = sessionTotal(usage, snapshot.agents);
+  // dash, not zero sessions. The core's session total is there only when every
+  // reported agent had a count; output tokens use the daemon's total and fall
+  // back to summing rows only when it sends none.
+  const totalSessions = usage.total_sessions ?? null;
   const summedTokens: number | null = withTokens.length
     ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;

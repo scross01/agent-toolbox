@@ -385,7 +385,10 @@ Nod is the one source that comes and goes: its database listens only while Nod
 runs, so the scan queries it then and starts nothing. With Nod closed no rows are
 listed and the agent's MCP count is `—`, not `0`. A table this build does not
 understand is the same: unknown, and never a finding, because Nod owns its schema
-and promises no compatibility.
+and promises no compatibility. Cherry Studio's database follows one rule with
+Nod: an unknown table or column leaves the count unknown and raises no finding. A
+database file that cannot be opened still raises one, because the user can act
+on it.
 
 ### Writes and undo
 

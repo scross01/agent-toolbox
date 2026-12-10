@@ -110,40 +110,15 @@ export function portState(server: McpServer | undefined, divergent: boolean): Po
   return divergent ? "divergent" : "wired";
 }
 
-/// Which config values actually differ between the agents declaring a server.
-/// Mirrors the Rust detector: normalised transport, command, args, URL, env and
-/// headers only — never the file, since every agent writes a different format.
-function differingMapKeys(
-  rows: McpServer[],
-  pick: (server: McpServer) => Record<string, string> | undefined,
-): string[] {
-  const keys = new Set(rows.flatMap((row) => Object.keys(pick(row) ?? {})));
-  return Array.from(keys).filter(
-    (key) => new Set(rows.map((row) => (pick(row) ?? {})[key] ?? "")).size > 1,
-  );
-}
-
+/// The fields on which the core found the declarations differ. The comparison
+/// is a fact, so the core makes it and this only reads it; two implementations
+/// of the same rule could disagree.
 export function divergenceFields(servers: McpServer[]): Map<string, string[]> {
-  const groups = new Map<string, McpServer[]>();
-  for (const server of servers) {
-    const rows = groups.get(server.name) ?? [];
-    rows.push(server);
-    groups.set(server.name, rows);
-  }
   const out = new Map<string, string[]>();
-  for (const [name, rows] of groups) {
-    if (rows.length < 2) continue;
-    const differs = (values: string[]) => new Set(values).size > 1;
-    const fields: string[] = [];
-    if (differs(rows.map((row) => row.transport))) fields.push("transport");
-    if (differs(rows.map((row) => row.command ?? ""))) fields.push("command");
-    if (differs(rows.map((row) => (row.args ?? []).join(" ")))) fields.push("args");
-    if (differs(rows.map((row) => row.url ?? ""))) fields.push("url");
-    const env = differingMapKeys(rows, (row) => row.env);
-    if (env.length) fields.push(`env (${env.join(", ")})`);
-    const headers = differingMapKeys(rows, (row) => row.headers);
-    if (headers.length) fields.push(`headers (${headers.join(", ")})`);
-    if (fields.length) out.set(name, fields);
+  for (const server of servers) {
+    if (server.divergent?.length && !out.has(server.name)) {
+      out.set(server.name, server.divergent);
+    }
   }
   return out;
 }

@@ -10,7 +10,7 @@
 mod findings;
 mod readers;
 
-use findings::{detect_divergence, secret_finding, unrecognised_shape};
+use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
     normalise, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list, Entry, NodRead,
 };
@@ -44,7 +44,9 @@ impl McpReadout {
     }
 }
 
-pub fn read_all() -> McpReadout {
+/// Read every source from one registry table. A scan passes the table it holds,
+/// so a reload on another thread cannot swap a row's truth mid-scan.
+pub fn read_all(tables: &registry::Merged) -> McpReadout {
     let mut out = McpReadout {
         servers: Vec::new(),
         findings: Vec::new(),
@@ -52,7 +54,6 @@ pub fn read_all() -> McpReadout {
         unknown: Vec::new(),
     };
 
-    let tables = registry::tables();
     for source in tables
         .mcp()
         .iter()
@@ -179,13 +180,28 @@ pub fn read_all() -> McpReadout {
         match source.kind {
             McpDbKind::Sqlite => match read_db(&path, source.table) {
                 Ok(servers) => found(&mut out, source, &display, servers),
-                Err(detail) => unreadable(&mut out, source, &display, detail, true),
+                // A table or column this build does not know is the vendor's
+                // schema moving on, which is not the user's problem. A file
+                // that cannot be opened still is.
+                Err(detail) => {
+                    let raise_finding = !schema_mismatch(&detail);
+                    unreadable(&mut out, source, &display, detail, raise_finding)
+                }
             },
             McpDbKind::Postgres => publish_nod(&mut out, source, &display, read_nod(&path)),
         }
     }
 
-    detect_divergence(&mut out.findings, &out.servers);
+    // The comparison is a fact about the rows, so it is made once here, and
+    // both the finding and the row marker come from that one pass. The panel
+    // prints the names; it never compares two declarations itself.
+    let (diverged, labels) = divergence(&out.servers);
+    out.findings.extend(diverged);
+    for server in &mut out.servers {
+        if let Some(fields) = labels.get(&server.name) {
+            server.divergent = fields.clone();
+        }
+    }
     out.servers
         .sort_by(|a, b| a.name.cmp(&b.name).then(a.agent.cmp(&b.agent)));
     out
@@ -204,7 +220,13 @@ fn found(
         result: ProbeResult::Found,
         detail: Some(format!("`{}` table in the app database", source.table)),
     });
+    let before = out.servers.len();
     publish(out, servers, source.owners, &[], display, "", None);
+    // The rows name the app that owns them, so the panel can say where the
+    // change belongs without looking the source up again.
+    for row in out.servers.iter_mut().skip(before) {
+        row.app = Some(source.label.to_string());
+    }
 }
 
 /// A source that could not be read: its owners' counts become unknown. A file
@@ -253,6 +275,13 @@ fn publish_nod(out: &mut McpReadout, source: &registry::McpDbSource, display: &s
         }
         NodRead::Unreadable(detail) => unreadable(out, source, display, detail, false),
     }
+}
+
+/// An application database whose shape this build does not know. Both app
+/// databases follow one rule: the count is unknown and no finding is raised,
+/// because the vendor owns the schema and promises no compatibility.
+fn schema_mismatch(detail: &str) -> bool {
+    detail.contains("no such table") || detail.contains("no such column")
 }
 
 /// Record that an agent's server list could not be known. The count is then
@@ -368,6 +397,29 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_app_schema_is_unknown_without_a_finding() {
+        assert!(schema_mismatch("no such table: discovered_connections"));
+        assert!(schema_mismatch("no such column: display_name"));
+        assert!(!schema_mismatch("unable to open database file"));
+
+        let source = crate::registry::MCP_DB_SOURCES
+            .iter()
+            .find(|source| source.kind == McpDbKind::Sqlite)
+            .expect("a SQLite source");
+        let mut out = empty_readout();
+        unreadable(
+            &mut out,
+            source,
+            "~/cherry.db",
+            "no such column: display_name".into(),
+            !schema_mismatch("no such column: display_name"),
+        );
+        assert!(out.findings.is_empty(), "the vendor owns its schema");
+        assert_eq!(out.own_count("cherry"), None);
+        assert!(matches!(out.probes[0].result, ProbeResult::Unreadable));
+    }
+
+    #[test]
     fn a_nod_schema_failure_is_unknown_and_raises_no_finding() {
         let mut out = empty_readout();
         publish_nod(
@@ -466,8 +518,7 @@ mod tests {
         other.agent = "y".into();
         servers.push(other);
 
-        let mut findings = Vec::new();
-        detect_divergence(&mut findings, &servers);
+        let (findings, _) = divergence(&servers);
         assert_eq!(findings.len(), 1, "the rows still differ in --mode");
         let detail = &findings[0].detail;
         assert!(!detail.contains("abc123secret"), "{detail}");

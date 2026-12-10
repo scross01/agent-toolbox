@@ -217,12 +217,12 @@ fn listed(agent: &Agent) -> bool {
     !agent.discontinued || agent.roots.iter().any(|root| root.exists)
 }
 
-pub fn detect_all(usage: Option<&UsageState>) -> Vec<Agent> {
+/// Detect every agent from one registry table (see `mcp::read_all`).
+pub fn detect_all(tables: &registry::Merged, usage: Option<&UsageState>) -> Vec<Agent> {
     // One walk of the applications directories, however many agents look up an
     // entry in it.
     let catalog = desktop::Catalog::load();
     let os = platform::Os::current();
-    let tables = registry::tables();
     let mut agents: Vec<Agent> = tables
         .agents()
         .iter()

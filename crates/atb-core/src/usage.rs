@@ -27,6 +27,22 @@ pub fn configured_endpoint() -> Option<String> {
 }
 
 pub fn fetch() -> UsageState {
+    let mut state = collect();
+    state.total_sessions = total_sessions(&state.by_agent);
+    state
+}
+
+/// Fleet sessions, summed only when every reported agent has a count. An
+/// unknown added as zero would be a wrong number, not a small one; the UI shows
+/// the core's total instead of adding rows itself.
+fn total_sessions(by_agent: &BTreeMap<String, AgentUsage>) -> Option<u64> {
+    if by_agent.is_empty() {
+        return None;
+    }
+    by_agent.values().map(|entry| entry.sessions).sum()
+}
+
+fn collect() -> UsageState {
     let dir = paths::home().join(".agentsview");
     let daemon = discover(&dir);
     let configured = configured_endpoint();
@@ -49,6 +65,7 @@ pub fn fetch() -> UsageState {
             available: false,
             cause: Some(cause),
             total_tokens: None,
+            total_sessions: None,
             endpoint: None,
             path: Some(paths::display(&dir)),
             detail: Some(if cause == UsageCause::NotInstalled {
@@ -217,6 +234,7 @@ pub fn fetch() -> UsageState {
         available: true,
         cause: None,
         total_tokens,
+        total_sessions: None,
         endpoint: Some(endpoint),
         path: Some(paths::display(&dir)),
         detail: None,
@@ -232,6 +250,7 @@ fn unavailable(cause: UsageCause, endpoint: &str, detail: Option<String>) -> Usa
         available: false,
         cause: Some(cause),
         total_tokens: None,
+        total_sessions: None,
         endpoint: Some(endpoint.to_string()),
         path: Some(paths::display(&paths::home().join(".agentsview"))),
         detail,
@@ -691,6 +710,23 @@ fn dechunk(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fleet_total_needs_a_count_from_every_reported_agent() {
+        let mut by: BTreeMap<String, AgentUsage> = BTreeMap::new();
+        assert_eq!(total_sessions(&by), None);
+        by.insert(
+            "a".into(),
+            AgentUsage {
+                sessions: Some(2),
+                ..Default::default()
+            },
+        );
+        by.insert("b".into(), AgentUsage::default());
+        assert_eq!(total_sessions(&by), None, "b has no count to add");
+        by.get_mut("b").expect("b is there").sessions = Some(3);
+        assert_eq!(total_sessions(&by), Some(5));
+    }
 
     fn summary() -> Value {
         serde_json::json!({

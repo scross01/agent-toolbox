@@ -70,7 +70,8 @@ fn removable_copy(
     matches!(place, Some(CopyPlace::Hub | CopyPlace::Config)) && inside(resolved)
 }
 
-pub fn read_all() -> SkillsReadout {
+/// Read every skills source from one registry table (see `mcp::read_all`).
+pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
     let mut out = SkillsReadout {
         skills: Vec::new(),
         findings: Vec::new(),
@@ -88,13 +89,12 @@ pub fn read_all() -> SkillsReadout {
     // Each owning agent's declared roots, canonicalised like a copy's real path
     // so the two compare directly. The registry is the only source of this list.
     let mut agent_roots: BTreeMap<&'static str, Vec<PathBuf>> = BTreeMap::new();
-    let tables = registry::tables();
     for source in tables.skills() {
         for &owner in source.owners {
             if agent_roots.contains_key(owner) {
                 continue;
             }
-            let roots = registry::declared_roots(owner)
+            let roots = registry::declared_roots_of(tables, owner, crate::platform::Os::current())
                 .into_iter()
                 .map(|raw| {
                     let path = paths::root(raw);
@@ -610,7 +610,7 @@ fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -
 /// while the scan reports the one the user writes (`/tmp` and `/private/tmp`).
 pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
     let wanted = paths::expand(path);
-    let readout = read_all();
+    let readout = read_all(&registry::tables());
 
     for skill in &readout.skills {
         if let Some(index) = skill

@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-10T00:00:00Z",
+  "host": "contract-host",
+  "duration_ms": 12,
+  "counters": {
+    "agents": 1,
+    "agents_installed": 1,
+    "agents_cli": 1,
+    "agents_desktop": 0,
+    "mcp_servers": 1,
+    "mcp_declarations": 1,
+    "skills": 1,
+    "findings": 1,
+    "blockers": 1,
+    "attention": 0,
+    "notes": 0
+  },
+  "agents": [
+    {
+      "id": "contract-agent",
+      "name": "Contract Agent",
+      "kind": "cli",
+      "discontinued": false,
+      "state": "installed",
+      "binary": "~/.local/bin/contract",
+      "roots": [
+        {
+          "path": "~/.contract",
+          "exists": true,
+          "label": "contract config"
+        }
+      ],
+      "surfaces": [
+        {
+          "surface": "cli",
+          "state": "installed",
+          "binary": "~/.local/bin/contract",
+          "app": "/Applications/Contract.app",
+          "roots": [
+            {
+              "path": "~/.contract",
+              "exists": true,
+              "label": "contract config"
+            }
+          ]
+        }
+      ],
+      "mcp_servers": 1,
+      "skills": 1,
+      "mcp_shared": 0,
+      "skills_shared": 0,
+      "last_used": "2026-12-09T10:00:00Z",
+      "sessions": 4,
+      "tokens": 1200,
+      "cost_usd": 0.25
+    }
+  ],
+  "mcp": [
+    {
+      "name": "contract-server",
+      "agent": "contract-agent",
+      "shared": false,
+      "transport": "http",
+      "command": "contract-runner",
+      "args": [
+        "--flag"
+      ],
+      "env": {
+        "CONTRACT_KEY": "not-a-secret"
+      },
+      "url": "https://example.invalid/mcp",
+      "headers": {
+        "X-Contract": "yes"
+      },
+      "enabled": true,
+      "source": {
+        "file": "~/.contract/mcp.json",
+        "line": 3
+      },
+      "redacted": [
+        "CONTRACT_KEY"
+      ],
+      "read_only": true,
+      "writable": false,
+      "divergent": [
+        "command",
+        "env (CONTRACT_KEY)"
+      ],
+      "app": "Contract App",
+      "snippet": "{\n  \"contract-server\": {}\n}"
+    }
+  ],
+  "skills": [
+    {
+      "name": "contract-skill",
+      "description": "A skill that pins the shape.",
+      "state": "shared",
+      "copies": [
+        {
+          "dir": "~/.agents/skills/contract-skill",
+          "real_path": "~/.agents/skills/contract-skill",
+          "hash": "0000",
+          "agents": [
+            "contract-agent"
+          ],
+          "owners": [
+            "contract-agent"
+          ],
+          "is_symlink": true,
+          "place": "hub",
+          "valid": true,
+          "problem": "A problem line.",
+          "mismatch": false,
+          "disabled": true,
+          "broken": false,
+          "removable": true
+        }
+      ],
+      "agents": [
+        "contract-agent"
+      ],
+      "owners": [
+        "contract-agent"
+      ],
+      "disabled_in": [
+        "other-agent"
+      ],
+      "installed_from": {
+        "source": "contract/example",
+        "commit": "0123456789abcdef",
+        "skill_path": "skills/contract-skill"
+      },
+      "install_check": "match",
+      "bytes": 2048,
+      "lines": 40
+    }
+  ],
+  "findings": [
+    {
+      "severity": "blocker",
+      "kind": "config_unreadable",
+      "agents": [
+        "contract-agent"
+      ],
+      "title": "Contract finding",
+      "detail": "A detail line.",
+      "evidence": {
+        "file": "~/.contract/mcp.json",
+        "line": 1
+      },
+      "remediation": "Rewrite the file."
+    }
+  ],
+  "probes": [
+    {
+      "path": "~/.contract/mcp.json",
+      "label": "Contract",
+      "result": "found",
+      "detail": "`servers` map"
+    }
+  ],
+  "usage": {
+    "available": true,
+    "cause": "timeout",
+    "total_tokens": 1200,
+    "total_sessions": 4,
+    "endpoint": "http://127.0.0.1:8080",
+    "path": "~/.agentsview",
+    "detail": "A detail line.",
+    "sessions_detail": "A sessions detail.",
+    "by_agent": {
+      "contract-agent": {
+        "sessions": 4,
+        "tokens": 1200,
+        "cost_usd": 0.25,
+        "last_used": "2026-12-09T10:00:00Z"
+      }
+    },
+    "unmapped": [
+      {
+        "name": "contract-harness",
+        "sessions": 2,
+        "tokens": 300
+      }
+    ],
+    "monitored": [
+      "contract-agent"
+    ]
+  }
+}

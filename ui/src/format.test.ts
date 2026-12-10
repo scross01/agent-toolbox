@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sessionTotal } from "./api";
 import { relativeTime, revealLabel, shortName } from "./format";
-import type { Agent, UsageState } from "./types";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z").getTime();
 
@@ -72,21 +70,4 @@ describe("shortName", () => {
   });
 });
 
-describe("sessionTotal", () => {
-  const agent = (id: string, sessions?: number) => ({ id, sessions }) as Agent;
-  const usage = (by_agent: UsageState["by_agent"]) => ({ available: true, by_agent }) as UsageState;
 
-  it("is null when the daemon reports no agent at all", () => {
-    expect(sessionTotal(usage({}), [agent("a", 2)])).toBeNull();
-  });
-
-  it("is null when a reported agent has no count", () => {
-    const agents = [agent("a", 2), agent("b", undefined)];
-    expect(sessionTotal(usage({ a: { sessions: 2 }, b: { sessions: 1 } }), agents)).toBeNull();
-  });
-
-  it("sums the reported counts and ignores agents the daemon did not name", () => {
-    const agents = [agent("a", 2), agent("b", 3), agent("c", 4)];
-    expect(sessionTotal(usage({ a: { sessions: 2 }, b: { sessions: 3 } }), agents)).toBe(5);
-  });
-});

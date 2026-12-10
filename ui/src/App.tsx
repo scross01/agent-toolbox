@@ -8,7 +8,6 @@ import {
   planMcpToggle,
   planSkillDelete,
   planSkillUnlink,
-  sessionTotal,
   type Loaded,
 } from "./api";
 import type { McpServer, Plan, Selection, View } from "./types";
@@ -243,9 +242,7 @@ export default function App() {
       skills: c.skills,
       findings: c.findings,
       blockers: c.blockers,
-      usage: loaded.snapshot.usage?.available
-        ? sessionTotal(loaded.snapshot.usage, loaded.snapshot.agents)
-        : null,
+      usage: loaded.snapshot.usage?.total_sessions ?? null,
     };
   }, [loaded]);
 
