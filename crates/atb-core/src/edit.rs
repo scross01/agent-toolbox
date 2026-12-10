@@ -4,7 +4,7 @@
 //! the three cannot disagree about what a toggle means. Every edit produces a
 //! `Plan`; nothing here writes. `write::apply` is the only writer.
 
-use crate::model::{McpServer, Skill, SkillCopy};
+use crate::model::{CopyPlace, McpServer, Skill, SkillCopy};
 use crate::paths;
 use crate::registry::{self, McpFormat};
 use crate::write::{self, Plan};
@@ -93,6 +93,14 @@ fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<
     }
 
     let path = paths::expand(&server.source.file);
+    // A registry path is a name, not a grant. The file it resolves to must sit
+    // inside the user's home, or this plan would write someone else's tree.
+    if !paths::within_home(&path) || !paths::within_home(&paths::resolve_target(&path)) {
+        return Err(format!(
+            "{} resolves outside the home directory; Agent Toolbox does not edit it",
+            server.source.file
+        ));
+    }
     let before = std::fs::read_to_string(&path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
 
@@ -159,7 +167,7 @@ pub fn plan_mcp_toggle(
                 let mut doc = target
                     .before
                     .parse::<toml_edit::DocumentMut>()
-                    .map_err(|error| format!("{} does not parse: {error}", target.file))?;
+                    .map_err(|_error| format!("{} does not parse as TOML", target.file))?;
                 let table = doc
                     .get_mut(target.source.key)
                     .and_then(|item| item.as_table_like_mut())
@@ -220,7 +228,7 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
                 let mut doc = target
                     .before
                     .parse::<toml_edit::DocumentMut>()
-                    .map_err(|error| format!("{} does not parse: {error}", target.file))?;
+                    .map_err(|_error| format!("{} does not parse as TOML", target.file))?;
                 let table = doc
                     .get_mut(target.source.key)
                     .and_then(|item| item.as_table_like_mut())
@@ -256,10 +264,10 @@ fn refusal(copy: &SkillCopy) -> String {
     )
 }
 
-/// The paths a delete of one skill file removes: the file itself and every link
-/// that resolves to it. A link is listed first so the file, not a pointer, names
-/// the plan. `Ok` refuses when any of them cannot be removed here, because
-/// leaving a link behind would point it at nothing.
+/// The paths a delete of one skill file removes: every link that resolves to
+/// it, and the real directory only when that directory is a copy Agent Toolbox
+/// or an agent owns. Permission to remove a link inside `$HOME` says nothing
+/// about the checkout it points at, so an external source keeps its files.
 fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String> {
     if copy.broken {
         if !copy.removable {
@@ -270,6 +278,7 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
     }
 
     let mut links: Vec<PathBuf> = Vec::new();
+    let mut file: Option<PathBuf> = None;
     for other in &skill.copies {
         if other.broken || other.real_path != copy.real_path {
             continue;
@@ -282,16 +291,36 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
             if !links.contains(&link) {
                 links.push(link);
             }
+        } else if matches!(other.place, Some(CopyPlace::Hub | CopyPlace::Config)) {
+            file = Some(paths::expand(&other.real_path));
         }
     }
-
-    let file = paths::expand(&copy.real_path);
-    if !paths::exists(&file) {
-        return Err(format!("{} is not there", paths::display(&file)));
-    }
     let mut paths = links;
-    paths.push(file);
+    if let Some(file) = file {
+        if !paths::exists(&file) {
+            return Err(format!("{} is not there", paths::display(&file)));
+        }
+        paths.push(file);
+    }
+    if paths.is_empty() {
+        return Err(format!(
+            "{} is a source outside the skill directories Agent Toolbox owns; remove it there, or remove just a link to it",
+            paths::display(&paths::expand(&copy.real_path))
+        ));
+    }
     Ok(paths)
+}
+
+/// Whether a vendor command can be delegated for this row: the vendor edits its
+/// own default file, so the name must be declared exactly once here.
+pub fn delegation_allowed(agent_id: &str, name: &str) -> bool {
+    let snapshot = crate::scan::scan();
+    snapshot
+        .mcp
+        .iter()
+        .filter(|server| server.agent == agent_id && server.name == name)
+        .count()
+        == 1
 }
 
 /// Plan the removal of one skill file and every symlink that points at it. The
@@ -335,7 +364,7 @@ fn toggle_toml_sequence(
 ) -> Result<Option<String>, String> {
     let mut doc: toml_edit::DocumentMut = before
         .parse()
-        .map_err(|error: toml_edit::TomlError| error.to_string())?;
+        .map_err(|_error: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let Some(tables) = doc
         .get_mut(key)
         .and_then(|item| item.as_array_of_tables_mut())
@@ -369,7 +398,7 @@ fn toggle_toml_sequence(
 fn delete_toml_sequence(before: &str, key: &str, name: &str) -> Result<Option<String>, String> {
     let mut doc: toml_edit::DocumentMut = before
         .parse()
-        .map_err(|error: toml_edit::TomlError| error.to_string())?;
+        .map_err(|_error: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let Some(tables) = doc
         .get_mut(key)
         .and_then(|item| item.as_array_of_tables_mut())
@@ -457,8 +486,18 @@ pub struct ApplyRequest {
 
 /// The plans a shell holds between the diff and the apply, once for both shells.
 /// File contents never leave this process; only a redacted diff and an id do.
+/// A plan kept between its preview and its apply. The timestamp expires an
+/// abandoned plan: it holds full configuration contents, credentials included.
+struct Held {
+    plan: Plan,
+    at: std::time::Instant,
+}
+
+const PLAN_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const PLAN_CAP: usize = 64;
+
 pub struct PendingPlans {
-    inner: Mutex<HashMap<String, Plan>>,
+    inner: Mutex<HashMap<String, Held>>,
 }
 
 impl Default for PendingPlans {
@@ -509,22 +548,41 @@ impl PendingPlans {
         let plan = plan.map_err(ShellError::from_message)?;
         let id = plan_id();
         let view = PlanView::new(id.clone(), &plan);
-        self.inner
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(id, plan);
+        let mut held = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        held.retain(|_, held| held.at.elapsed() < PLAN_TTL);
+        if held.len() >= PLAN_CAP {
+            if let Some(oldest) = held
+                .iter()
+                .min_by_key(|(_, held)| held.at)
+                .map(|(id, _)| id.clone())
+            {
+                held.remove(&oldest);
+            }
+        }
+        held.insert(
+            id,
+            Held {
+                plan,
+                at: std::time::Instant::now(),
+            },
+        );
         Ok(view)
     }
 
     /// Write a plan this process produced. An id is spent by its apply.
     pub fn apply(&self, id: &str) -> Result<write::Applied, ShellError> {
-        let plan = self
+        let held = self
             .inner
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(id)
             .ok_or_else(|| ShellError::from_message("no such pending plan"))?;
-        write::apply(&plan).map_err(ShellError::from_io)
+        if held.at.elapsed() >= PLAN_TTL {
+            return Err(ShellError::from_message(
+                "that preview expired; preview the change again",
+            ));
+        }
+        write::apply(&held.plan).map_err(ShellError::from_io)
     }
 }
 
@@ -557,14 +615,21 @@ impl PlanView {
     }
 }
 
-/// A short, unique-enough handle for a pending plan.
+/// A handle for a pending plan. Microseconds plus a counter keep two previews
+/// in one millisecond apart, so the second never replaces the first.
 pub fn plan_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    let millis = SystemTime::now()
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let micros = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_micros())
         .unwrap_or(0);
-    format!("{millis:x}-{:x}", std::process::id())
+    format!(
+        "{micros:x}-{:x}-{:x}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 #[cfg(test)]
@@ -765,6 +830,13 @@ mod tests {
         assert!(error.contains("missing"), "{error}");
     }
 
+    #[test]
+    fn two_plan_ids_in_one_instant_differ() {
+        let a = plan_id();
+        let b = plan_id();
+        assert_ne!(a, b);
+    }
+
     fn copy(dir: &str, real: &str, symlink: bool, removable: bool) -> SkillCopy {
         SkillCopy {
             dir: dir.into(),
@@ -846,6 +918,47 @@ mod tests {
 
         let error = delete_paths(&skill, &skill.copies[0]).expect_err("the link is not ours");
         assert!(error.contains(link), "{error}");
+    }
+
+    /// A link inside `$HOME` points at a checkout elsewhere. Removing the link
+    /// is allowed; the checkout's files are not Agent Toolbox's to delete.
+    #[cfg(unix)]
+    #[test]
+    fn an_external_source_loses_only_its_link() {
+        let dir = scratch("delete-external");
+        let link = dir.join(".claude/skills/find-skills");
+        let source = dir.join("project/checkout/find-skills");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+
+        let text = |path: &std::path::Path| path.display().to_string();
+        let mut link_copy = copy(&text(&link), &text(&source), true, true);
+        link_copy.place = Some(CopyPlace::Outside);
+        let skill = skill_with(vec![link_copy]);
+
+        let paths = delete_paths(&skill, &skill.copies[0]).expect("the link alone is owned");
+        assert_eq!(paths, vec![link], "the checkout stays");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An external directory with no owned link has nothing delete may take.
+    #[test]
+    fn an_external_source_without_a_link_is_refused() {
+        let dir = scratch("delete-external-only");
+        let source = dir.join("project/checkout/find-skills");
+        std::fs::create_dir_all(&source).unwrap();
+
+        let text = |path: &std::path::Path| path.display().to_string();
+        let mut real = copy(&text(&source), &text(&source), false, true);
+        real.place = Some(CopyPlace::Outside);
+        let skill = skill_with(vec![real]);
+
+        let error = delete_paths(&skill, &skill.copies[0]).expect_err("nothing is owned here");
+        assert!(error.contains("outside"), "{error}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A broken link has no file to remove, so a delete is just its own path.

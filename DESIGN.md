@@ -548,14 +548,15 @@ improvised. It has exactly four causes and each one names itself:
   summary answers; the retry happens inside the same load — never a new process,
   never a click — and the panel keeps every token it already has.
 
-### Usage is a separate resource
+### Usage comes with the scan
 
-A scan is a filesystem read and never calls Agents View. Usage is requested when
-the Usage destination opens, by `atb usage`, and by `atb doctor` (the one scan
-that needs it, for unused-agent notes). The panel renders the inventory first and
-fills usage in when the daemon answers, so an unreachable daemon delays nothing
-that does not need it. Harnesses Agents View names that match no registry row are
-listed as unmapped rather than silently dropped.
+The browser and desktop snapshot read usage once, with the scan. Rows, fleet
+totals and usage-dependent findings therefore come from one answer, and opening
+the window makes no second probe. The probe is bounded, so an unreachable daemon
+delays the window once and then reports its own cause. `atb scan` stays a
+filesystem read; `atb doctor` calls the same scan, and `atb usage` reads only
+usage. Harnesses Agents View names that match no registry row are listed as
+unmapped rather than silently dropped.
 
 `registry::USAGE_ALIASES` maps Agents View's harness names onto registry ids and
 is matched before an id, so an alias can redirect a harness that shares one; a

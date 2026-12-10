@@ -6,7 +6,7 @@ use atb_core::model::Severity;
 use atb_core::scan;
 
 pub(crate) fn run(json: bool, p: &Paint) -> i32 {
-    // Doctor is the one scan that reads usage: unused-agent notes need it.
+    // Unused-agent notes need usage, so doctor reads it with the scan.
     let snap = scan::scan_with_usage(atb_core::usage::fetch());
 
     if json {

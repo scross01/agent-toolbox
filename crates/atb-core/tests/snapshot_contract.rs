@@ -76,7 +76,8 @@ fn shape() -> Snapshot {
             url: Some("https://example.invalid/mcp".into()),
             headers: BTreeMap::from([("X-Contract".into(), "yes".into())]),
             enabled: true,
-            source: Provenance::new("~/.contract/mcp.json", Some(3)),
+            source: Provenance::new("~/.contract/mcp.json", Some(3))
+                .with_path("/Users/contract/.contract/mcp.json"),
             redacted: vec!["CONTRACT_KEY".into()],
             read_only: true,
             writable: false,

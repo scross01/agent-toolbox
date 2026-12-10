@@ -6,9 +6,9 @@
 //! each file's git blob id with the copy in the shared hub. Nothing is written:
 //! no file, no backup, no journal.
 //!
-//! The network is used only when a person asks for it (`atb skills --verify`).
-//! A scan never calls out, and a failure to reach GitHub is reported as "not
-//! checked" rather than as a change.
+//! The GitHub request is made only when a person asks for it
+//! (`atb skills --verify`). It never runs as part of a scan, and a failure to
+//! reach GitHub is reported as "not checked" rather than as a change.
 
 use super::hash::{EXCLUDED_DIRS, EXCLUDED_FILES};
 use super::{copy_at, installed_hub_dir, manifest};
@@ -114,6 +114,15 @@ pub fn verify(path: &str) -> Result<InstallVerification, String> {
             skill.name
         ));
     };
+    verify_skill(skill, &source)
+}
+
+/// The check for one already-resolved skill. `verify_all` reuses this so each
+/// connected skill does not rebuild the whole scan.
+fn verify_skill(
+    skill: crate::model::Skill,
+    source: &InstallSource,
+) -> Result<InstallVerification, String> {
     let Some(tree) = source.skill_folder_hash.clone() else {
         return Err(format!(
             "the install record for `{}` holds no skillFolderHash; run `npx skills add` again to record one",
@@ -128,7 +137,7 @@ pub fn verify(path: &str) -> Result<InstallVerification, String> {
     };
 
     let mut result = InstallVerification {
-        name: skill.name,
+        name: skill.name.clone(),
         dir: paths::display(&dir),
         source: source.source.clone(),
         commit: source.commit.clone(),
@@ -264,22 +273,22 @@ pub fn verify_all() -> Vec<InstallVerification> {
     let lock = manifest::install_lock();
     let mut out = Vec::new();
     for (name, source) in &lock {
-        let dir = scan
+        let Some(skill) = scan
             .skills
             .iter()
             .find(|skill| &skill.name == name)
-            .and_then(|skill| skill.copies.iter().find(|copy| !copy.broken))
-            .map(|copy| copy.dir.clone());
-        match dir {
-            Some(dir) => match verify(&dir) {
-                Ok(check) => out.push(check),
-                Err(reason) => out.push(unchecked(name, source, reason)),
-            },
-            None => out.push(unchecked(
+            .cloned()
+        else {
+            out.push(unchecked(
                 name,
                 source,
                 format!("no copy of `{name}` is installed"),
-            )),
+            ));
+            continue;
+        };
+        match verify_skill(skill, source) {
+            Ok(check) => out.push(check),
+            Err(reason) => out.push(unchecked(name, source, reason)),
         }
     }
     out

@@ -280,7 +280,7 @@ impl VibeLists {
 fn parse_vibe_lists(raw: &str) -> Result<VibeLists, String> {
     let doc: toml_edit::DocumentMut = raw
         .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+        .map_err(|_e: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let mut lists = VibeLists::default();
     for (key, allow) in [("enabled_skills", true), ("disabled_skills", false)] {
         let Some(item) = doc.get(key) else {
@@ -312,7 +312,7 @@ fn parse_vibe_lists(raw: &str) -> Result<VibeLists, String> {
 fn parse_default_agent(raw: &str) -> Result<Option<String>, String> {
     let doc: toml_edit::DocumentMut = raw
         .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+        .map_err(|_e: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     match doc.get("default_agent") {
         Some(item) => match item.as_str() {
             Some(name) => Ok(Some(name.to_string())),
@@ -362,7 +362,7 @@ pub(super) fn read_vibe_filters(config_path: &Path, raw: &str) -> Result<ToggleR
 pub(super) fn read_codex_skill_config(raw: &str, key: &str) -> Result<ToggleRead, String> {
     let doc: toml_edit::DocumentMut = raw
         .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+        .map_err(|_e: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let (head, tail) = key.split_once('.').unwrap_or((key, ""));
     let Some(top) = doc.get(head) else {
         return Ok(ToggleRead::default());

@@ -181,22 +181,9 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
         file,
         change,
     } = edit;
-    if delegate {
-        if let Some(vendor) = registry::vendor_mcp_cli(agent_id) {
-            if delegable(change) {
-                return run_delegated(vendor, &["mcp", "remove", name]);
-            }
-            // `mcp add` takes the server definition as its second argument, and
-            // a row's values are redacted here. Enabling must not write
-            // `⟨redacted⟩` into a config, so it stays a native edit.
-            eprintln!(
-                "atb: {vendor} cannot enable a server by name through its CLI; editing the config instead"
-            );
-        } else {
-            eprintln!("atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit");
-        }
-    }
 
+    // Build the native plan first: it resolves the file, refuses a read-only or
+    // managed row, and gives the delegation a target to protect.
     let planned = match change {
         Change::SetEnabled(enabled) => edit::plan_mcp_toggle(agent_id, name, file, enabled),
         Change::Delete => edit::plan_mcp_delete(agent_id, name, file),
@@ -208,7 +195,93 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
             return 3;
         }
     };
+
+    if delegate {
+        match registry::vendor_mcp_cli(agent_id) {
+            Some(vendor) if delegable(change) => {
+                if !edit::delegation_allowed(agent_id, name) {
+                    eprintln!(
+                        "atb: `{name}` is not declared exactly once for {agent_id}; {vendor} cannot pick a file, so edit the config instead"
+                    );
+                    return 3;
+                }
+                return delegate_delete(vendor, name, plan, apply, json, p);
+            }
+            Some(vendor) => {
+                // `mcp add` takes the server definition as its second argument,
+                // and a row's values are redacted here. Enabling must not write
+                // `⟨redacted⟩` into a config, so it stays a native edit.
+                eprintln!(
+                    "atb: {vendor} cannot change a server by name without its definition; editing the config instead"
+                );
+            }
+            None => {
+                eprintln!(
+                    "atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit"
+                );
+            }
+        }
+    }
     show_and_apply(plan, apply, json, p)
+}
+
+/// A delegated removal is still a write Agent Toolbox must be able to undo. The
+/// file is backed up and journaled before the vendor runs; a dry run runs
+/// nothing at all.
+fn delegate_delete(
+    vendor: &str,
+    name: &str,
+    plan: atb_core::write::Plan,
+    apply: bool,
+    json: bool,
+    p: &Paint,
+) -> i32 {
+    let view = PlanView::new(plan_id(), &plan);
+    if !apply {
+        if json {
+            emit_json(&view_json(&view, false, None, None));
+        } else {
+            print_plan(&view, p);
+            println!("$ {vendor} mcp remove {name}");
+            println!(
+                "{}",
+                p.dim("Dry run. Re-run with --apply to run it (a backup is kept and `atb undo` reverts it).")
+            );
+        }
+        return 0;
+    }
+
+    let guard = match atb_core::write::begin_external(&plan.target, &plan.op) {
+        Ok(guard) => guard,
+        Err(error) => {
+            eprintln!("atb: {error}");
+            return 3;
+        }
+    };
+    let code = run_delegated(vendor, &["mcp", "remove", name]);
+    if code != 0 {
+        if let Err(error) = guard.rollback() {
+            eprintln!("atb: could not restore the file after {vendor} failed: {error}");
+        }
+        return code;
+    }
+    match guard.commit() {
+        Ok(applied) => {
+            if json {
+                emit_json(&view_json(&view, true, Some(&applied.id), None));
+            } else {
+                eprintln!(
+                    "atb: applied · journal {} · backup {}",
+                    applied.id, applied.backup
+                );
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("atb: {error}");
+            3
+        }
+    }
 }
 
 /// Print a plan and, with `apply`, write it. Shared by `mcp` and `skills` so a
@@ -222,68 +295,97 @@ pub(crate) fn show_and_apply(
 ) -> i32 {
     let view = PlanView::new(plan_id(), &plan);
 
-    if json {
-        emit_json(&serde_json::json!({
-            "target": view.target,
-            "op": view.op,
-            "diff": view.diff,
-            "redactions": view.redactions,
-            "applied": apply,
-        }));
-    } else {
-        println!("{}", p.bold(&view.op));
-        println!("{}", p.dim(&view.target));
-        println!();
-        for line in &view.diff {
-            use write::DiffKind;
-            match line.kind {
-                DiffKind::Add => println!("{}", p.ok(&format!("+ {}", line.text))),
-                DiffKind::Remove => println!("{}", p.red(&format!("- {}", line.text))),
-                DiffKind::Context | DiffKind::Skip => println!("  {}", p.dim(&line.text)),
-            }
-        }
-        println!();
-        if view.redactions > 0 {
-            println!(
-                "{}",
-                p.dim(&format!(
-                    "{} line(s) carry a redacted credential.",
-                    view.redactions
-                ))
-            );
-        }
-        if !apply {
+    if !apply {
+        if json {
+            emit_json(&view_json(&view, false, None, None));
+        } else {
+            print_plan(&view, p);
             println!(
                 "{}",
                 p.dim("Dry run. Re-run with --apply to write (a backup is kept and `atb undo` reverts it).")
             );
         }
-    }
-
-    if !apply {
         return 0;
     }
 
+    // The report is written from the result, not from the request: a write that
+    // failed cannot print `applied: true`.
     match write::apply(&plan) {
         Ok(applied) => {
-            eprintln!(
-                "atb: applied · journal {} · backup {}",
-                applied.id, applied.backup
-            );
+            if json {
+                emit_json(&view_json(&view, true, Some(&applied.id), None));
+            } else {
+                print_plan(&view, p);
+                eprintln!(
+                    "atb: applied · journal {} · backup {}",
+                    applied.id, applied.backup
+                );
+            }
             0
         }
-        Err(e) => {
-            eprintln!("atb: {e}");
+        Err(error) => {
+            if json {
+                let detail = atb_core::secrets::redact_text(&error.to_string());
+                emit_json(&view_json(&view, false, None, Some(&detail)));
+            }
+            eprintln!("atb: {error}");
             3
         }
     }
 }
 
-/// The one vendor verb this build can issue soundly is `mcp remove <name>`. A
-/// removal needs only the name; `mcp add` needs the definition, which is
-/// redacted in a scanned row.
+fn view_json(
+    view: &PlanView,
+    applied: bool,
+    id: Option<&str>,
+    error: Option<&str>,
+) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "target": &view.target,
+        "op": &view.op,
+        "diff": &view.diff,
+        "redactions": view.redactions,
+        "applied": applied,
+    });
+    if let Some(id) = id {
+        value["id"] = serde_json::json!(id);
+    }
+    if let Some(error) = error {
+        value["error"] = serde_json::json!(error);
+    }
+    value
+}
+
+fn print_plan(view: &PlanView, p: &Paint) {
+    println!("{}", p.bold(&view.op));
+    println!("{}", p.dim(&view.target));
+    println!();
+    for line in &view.diff {
+        use write::DiffKind;
+        match line.kind {
+            DiffKind::Add => println!("{}", p.ok(&format!("+ {}", line.text))),
+            DiffKind::Remove => println!("{}", p.red(&format!("- {}", line.text))),
+            DiffKind::Context | DiffKind::Skip => println!("  {}", p.dim(&line.text)),
+        }
+    }
+    println!();
+    if view.redactions > 0 {
+        println!(
+            "{}",
+            p.dim(&format!(
+                "{} line(s) carry a redacted credential.",
+                view.redactions
+            ))
+        );
+    }
+}
+
+/// The one vendor verb this build can issue soundly is `mcp remove <name>`, and
+/// only for an explicit delete. Disabling is a reversible setting, not a reason
+/// to remove a definition; `mcp add` needs the definition, which is redacted in
+/// a scanned row.
 fn delegable(change: Change) -> bool {
-    matches!(change, Change::SetEnabled(false) | Change::Delete)
+    matches!(change, Change::Delete)
 }
 
 /// Run the vendor's own command with its arguments passed as one argument each,
@@ -318,12 +420,12 @@ fn run_delegated(program: &str, args: &[&str]) -> i32 {
 mod tests {
     use super::{delegable, Change};
 
-    /// Only a removal is delegated: an enable would need the full definition,
-    /// and the row this command holds has its secrets redacted.
+    /// Only an explicit delete is delegated. A disable is a toggle in the file;
+    /// the vendor would remove the definition instead.
     #[test]
-    fn only_a_removal_is_delegated() {
+    fn only_a_delete_is_delegated() {
         assert!(!delegable(Change::SetEnabled(true)));
-        assert!(delegable(Change::SetEnabled(false)));
+        assert!(!delegable(Change::SetEnabled(false)));
         assert!(delegable(Change::Delete));
     }
 }

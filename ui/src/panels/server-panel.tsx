@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { TRANSPORT_WORD } from "../format";
 import { Lamp } from "../lamps";
@@ -18,6 +19,13 @@ export function ServerPanel({
   onToggle: (server: McpServer, enabled: boolean) => void;
   onDelete: (server: McpServer) => void;
 }) {
+  const [openError, setOpenError] = useState<string | null>(null);
+  const open = (command: "reveal" | "edit") => {
+    const path = server.source.path ?? server.source.file;
+    openOnDisk(command, path).catch((error) => {
+      setOpenError(error instanceof Error ? error.message : String(error));
+    });
+  };
   return (
     <>
       <div className="chiprow">
@@ -104,7 +112,7 @@ export function ServerPanel({
             <button
               className="btn"
               title={`Show ${server.source.file} in the file manager`}
-              onClick={() => openOnDisk("reveal", server.source.file)}
+              onClick={() => open("reveal")}
             >
               {REVEAL_LABEL}
             </button>
@@ -114,12 +122,17 @@ export function ServerPanel({
               <button
                 className="btn"
                 title={`Open ${server.source.file}`}
-                onClick={() => openOnDisk("edit", server.source.file)}
+                onClick={() => open("edit")}
               >
                 Edit in file
               </button>
             )}
           </>
+        ) : null}
+        {openError ? (
+          <span className="value" role="alert" style={{ color: "var(--lamp-attention)" }}>
+            {openError}
+          </span>
         ) : null}
         {server.managed ? (
           <span className="value plain" style={{ color: "var(--ink-muted)" }}>

@@ -29,6 +29,7 @@ struct Request {
     method: String,
     path: String,
     body: Vec<u8>,
+    host: Option<String>,
     origin: Option<String>,
     content_type: Option<String>,
 }
@@ -120,6 +121,7 @@ fn handle(
     let method = parts.next().unwrap_or("GET").to_string();
     let path = parts.next().unwrap_or("/").to_string();
 
+    let mut host: Option<String> = None;
     let mut origin: Option<String> = None;
     let mut content_type: Option<String> = None;
     let mut content_length = 0usize;
@@ -145,6 +147,7 @@ fn handle(
             let key = key.trim().to_ascii_lowercase();
             let value = value.trim().to_string();
             match key.as_str() {
+                "host" => host = Some(value),
                 "origin" => origin = Some(value),
                 "content-type" => content_type = Some(value),
                 "content-length" => content_length = value.parse().unwrap_or(0),
@@ -162,6 +165,7 @@ fn handle(
         method,
         path,
         body,
+        host,
         origin,
         content_type,
     };
@@ -170,6 +174,12 @@ fn handle(
 }
 
 fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) -> (u16, Response) {
+    // A request is addressed to this listener by name. Without this check a page
+    // on a foreign hostname that resolves to 127.0.0.1 (DNS rebinding) can read
+    // the snapshot and config before any origin check runs.
+    if !host_allowed(request.host.as_deref(), port) {
+        return (403, Response::error("unexpected Host header"));
+    }
     let method = request.method.as_str();
     let path = request.path.split('?').next().unwrap_or("/");
     let body = request.body.as_slice();
@@ -178,9 +188,12 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
 
     if method == "GET" {
         return match path {
-            "/api/snapshot" | "/snapshot.json" => (200, Response::json(&scan::scan())),
-            // Usage is its own resource: a scan stays a filesystem read, and the
-            // Usage destination asks for this whenever it is opened or refreshed.
+            "/api/snapshot" | "/snapshot.json" => (
+                200,
+                Response::json(&scan::scan_with_usage(atb_core::usage::fetch())),
+            ),
+            // The snapshot already carries usage. This route stays for a client
+            // that wants only that resource, without a scan.
             "/api/usage" => (200, Response::json(&atb_core::usage::fetch())),
             "/api/health" => (200, Response::json(&serde_json::json!({ "ok": true }))),
             // The setting the Usage panel edits, so a browser build can change
@@ -318,6 +331,16 @@ fn decode<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ()> {
     serde_json::from_slice(body).map_err(|_| ())
 }
 
+fn host_allowed(host: Option<&str>, port: u16) -> bool {
+    let Some(host) = host else {
+        return false;
+    };
+    let host = host.trim().to_ascii_lowercase();
+    host == format!("127.0.0.1:{port}")
+        || host == format!("localhost:{port}")
+        || host == format!("[::1]:{port}")
+}
+
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
     let rel = if path == "/" {
         "index.html".to_string()
@@ -327,14 +350,23 @@ fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
     if rel.contains("..") {
         return (400, Response::error("bad path"));
     }
-    let file = dir.join(&rel);
-    if let Ok(bytes) = std::fs::read(&file) {
-        return (200, Response::bytes(mime_for(&rel), bytes));
+    // Resolve both sides and compare: a link inside the UI folder that points
+    // outside it must not read the file it names.
+    let Ok(root) = std::fs::canonicalize(dir) else {
+        return (404, Response::error("the UI folder is not there"));
+    };
+    if let Some(file) = canonical_file(&root, &rel) {
+        if let Ok(bytes) = std::fs::read(&file) {
+            return (200, Response::bytes(mime_for(&rel), bytes));
+        }
     }
-    // Single-page fallback.
-    match std::fs::read(dir.join("index.html")) {
-        Ok(bytes) => (200, Response::bytes("text/html; charset=utf-8", bytes)),
-        Err(_) => (
+    // Single-page fallback, also confined to the served folder.
+    match canonical_file(&root, "index.html") {
+        Some(file) => match std::fs::read(file) {
+            Ok(bytes) => (200, Response::bytes("text/html; charset=utf-8", bytes)),
+            Err(_) => (404, Response::error("not found")),
+        },
+        None => (
             404,
             Response::bytes(
                 "text/plain",
@@ -342,6 +374,13 @@ fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
             ),
         ),
     }
+}
+
+/// A file under `root` after resolving links. `None` means the path leaves the
+/// folder, or does not exist.
+fn canonical_file(root: &Path, rel: &str) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(root.join(rel)).ok()?;
+    real.starts_with(root).then_some(real)
 }
 
 fn mime_for(path: &str) -> &'static str {
@@ -414,6 +453,8 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 
 #[cfg(test)]
 mod tests {
+    use super::{host_allowed, serve_static};
+
     /// One capability and the name it has on each shell. Both shells call the
     /// same core function, so a capability that exists on one side only is a
     /// gap a user will meet. A new capability must be written down here on both
@@ -526,6 +567,38 @@ mod tests {
         found.sort();
         found.dedup();
         found
+    }
+
+    #[test]
+    fn only_the_listener_authority_is_accepted() {
+        assert!(host_allowed(Some("127.0.0.1:7901"), 7901));
+        assert!(host_allowed(Some("localhost:7901"), 7901));
+        assert!(host_allowed(Some("[::1]:7901"), 7901));
+        assert!(!host_allowed(Some("evil.example:7901"), 7901));
+        assert!(!host_allowed(Some("127.0.0.1:1"), 7901));
+        assert!(!host_allowed(None, 7901));
+    }
+
+    /// A link in the UI folder cannot read a file outside it.
+    #[cfg(unix)]
+    #[test]
+    fn a_static_link_cannot_leave_the_ui_folder() {
+        let dir = std::env::temp_dir().join(format!("atb-serve-static-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("ui");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("index.html"), "app").unwrap();
+        std::fs::write(dir.join("secret.txt"), "SECRET").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), root.join("leak.txt")).unwrap();
+
+        let (status, response) = serve_static("/leak.txt", &root);
+        assert_eq!(status, 200, "the single-page fallback answers");
+        assert!(
+            !response.body.windows(6).any(|w| w == b"SECRET"),
+            "the link was refused"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

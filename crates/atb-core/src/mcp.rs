@@ -105,14 +105,15 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
                         format: source.format,
                         key: source.key,
                     },
-                )
+                );
+                stamp_path(&mut out, &display, &path);
             }
-            Err(detail) => {
+            Err(_detail) => {
                 out.findings.push(
                     Finding::new(
                         FindingKind::ConfigUnparseable,
                         format!("{} config does not parse", source.label),
-                        format!("{display}: {detail}. Its servers are unknown, not zero."),
+                        format!("{display}: the file has a syntax error. Its servers are unknown, not zero."),
                         Provenance::new(display.clone(), None),
                         None,
                     )
@@ -161,13 +162,14 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
                     &raw,
                     Origin::Bundle,
                 );
+                stamp_path(&mut out, &display, &path);
             }
-            Err(detail) => {
+            Err(_detail) => {
                 out.findings.push(
                     Finding::new(
                         FindingKind::ConfigUnparseable,
                         format!("{} config does not parse", source.label),
-                        format!("{display}: {detail}. Its servers are unknown, not zero."),
+                        format!("{display}: the file has a syntax error. Its servers are unknown, not zero."),
                         Provenance::new(display, None),
                         None,
                     )
@@ -200,7 +202,7 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
 
         match source.kind {
             McpDbKind::Sqlite => match read_db(&path, source.table) {
-                Ok(servers) => found(&mut out, source, &display, servers),
+                Ok(servers) => found(&mut out, source, &display, &path, servers),
                 // A table or column this build does not know is the vendor's
                 // schema moving on, which is not the user's problem. A file
                 // that cannot be opened still is.
@@ -209,7 +211,7 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
                     unreadable(&mut out, source, &display, detail, raise_finding)
                 }
             },
-            McpDbKind::Postgres => publish_nod(&mut out, source, &display, read_nod(&path)),
+            McpDbKind::Postgres => publish_nod(&mut out, source, &display, &path, read_nod(&path)),
         }
     }
 
@@ -237,6 +239,7 @@ fn found(
     out: &mut McpReadout,
     source: &registry::McpDbSource,
     display: &str,
+    path: &std::path::Path,
     servers: Vec<(String, Entry)>,
 ) {
     out.probes.push(Probe {
@@ -260,6 +263,9 @@ fn found(
     for row in out.servers.iter_mut().skip(before) {
         row.app = Some(source.label.to_string());
     }
+    // Every database row carries its absolute path, for the desktop opener:
+    // `display` is the `~` form a panel shows, which a shell would refuse.
+    stamp_path(out, display, path);
 }
 
 /// A source that could not be read: its owners' counts become unknown. A file
@@ -294,9 +300,15 @@ fn unreadable(
 
 /// Nod's answer: rows, a closed app, or a table this build does not understand.
 /// Only the last two leave the count unknown, and neither is the user's fault.
-fn publish_nod(out: &mut McpReadout, source: &registry::McpDbSource, display: &str, read: NodRead) {
+fn publish_nod(
+    out: &mut McpReadout,
+    source: &registry::McpDbSource,
+    display: &str,
+    path: &std::path::Path,
+    read: NodRead,
+) {
     match read {
-        NodRead::Servers(servers) => found(out, source, display, servers),
+        NodRead::Servers(servers) => found(out, source, display, path, servers),
         NodRead::NotRunning => {
             note_unknown(out, source.owners);
             out.probes.push(Probe {
@@ -337,16 +349,18 @@ fn read_file(
     owners: &[&str],
 ) -> Option<(String, String, usize)> {
     let display = crate::paths::display(path);
-    if !crate::paths::exists(path) {
-        out.probes.push(Probe {
-            path: display,
-            label: label.to_string(),
-            result: ProbeResult::Absent,
-            detail: None,
-        });
-        return None;
-    }
+    // Read first: a metadata error (a parent the process cannot reach) is not
+    // the same fact as a file that is not there, and must not become "absent".
     match fs::read_to_string(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            out.probes.push(Probe {
+                path: display,
+                label: label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            None
+        }
         Ok(raw) => {
             let probe_at = out.probes.len();
             out.probes.push(Probe {
@@ -376,6 +390,16 @@ fn read_file(
             );
             note_unknown(out, owners);
             None
+        }
+    }
+}
+
+/// Give every row from this file its absolute path, for the desktop opener.
+fn stamp_path(out: &mut McpReadout, display: &str, path: &std::path::Path) {
+    let absolute = path.display().to_string();
+    for row in out.servers.iter_mut() {
+        if row.source.file == display && row.source.path.is_none() {
+            row.source.path = Some(absolute.clone());
         }
     }
 }
@@ -411,8 +435,11 @@ fn publish(
         Origin::File { format, key } => format.writable_under(key),
         Origin::Database | Origin::Bundle => false,
     };
+    // One line index per file, not per row: a single-line config would otherwise
+    // be copied into every row that names it.
+    let lines: Vec<&str> = raw.lines().collect();
     for (name, entry) in parsed {
-        let mut base = normalise(&name, entry, owners, readers, display, raw);
+        let mut base = normalise(&name, entry, owners, readers, display, raw, &lines);
         base.read_only = read_only;
         base.writable = writable && !read_only;
         base.managed = matches!(origin, Origin::Bundle);
@@ -529,6 +556,7 @@ mod tests {
             &mut out,
             &nod_source(),
             "~/nod/database/data",
+            std::path::Path::new("/Users/me/nod/database/data"),
             NodRead::Unreadable("column \"display_name\" does not exist".into()),
         );
 
@@ -548,12 +576,42 @@ mod tests {
             &mut out,
             &nod_source(),
             "~/nod/database/data",
+            std::path::Path::new("/Users/me/nod/database/data"),
             NodRead::Servers(Vec::new()),
         );
 
         assert!(out.findings.is_empty());
         assert_eq!(out.own_count("nod"), Some(0));
         assert!(matches!(out.probes[0].result, ProbeResult::Found));
+    }
+
+    /// A Nod row must carry its absolute path like any other database row: the
+    /// reveal button needs it, and `display` alone is the `~` form a shell
+    /// refuses. This is the regression the desktop opener hit for Nod.
+    #[test]
+    fn a_nod_row_carries_an_absolute_path() {
+        let entry = entry_from_db(
+            Some("run".into()),
+            Some("[\"mcp\"]".into()),
+            None,
+            None,
+            None,
+            Some("stdio".into()),
+            Some(1),
+        );
+        let mut out = empty_readout();
+        publish_nod(
+            &mut out,
+            &nod_source(),
+            "~/nod/database/data",
+            std::path::Path::new("/Users/me/nod/database/data"),
+            NodRead::Servers(vec![("s".into(), entry)]),
+        );
+        assert_eq!(
+            out.servers[0].source.path.as_deref(),
+            Some("/Users/me/nod/database/data")
+        );
+        assert_eq!(out.servers[0].source.file, "~/nod/database/data");
     }
 
     #[test]
@@ -775,6 +833,34 @@ mod tests {
         assert!(row.snippet.contains(secrets::REDACTED), "{}", row.snippet);
         assert_eq!(row.source.line, Some(4));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Everything a client receives — rows and findings — is clean, not only
+    /// the typed fields.
+    #[test]
+    fn a_serialized_row_and_finding_hide_a_credential() {
+        let raw = r#"{"mcpServers":{"s":{"command":"npx","env":{"API_TOKEN":"sk-live-marker93847"},"url":"https://host/mcp?api_key=opaque93847"}}}"#;
+        let out = read_one_json(raw);
+        let wire = serde_json::to_string(&(&out.servers, &out.findings)).expect("serializes");
+        assert!(!wire.contains("marker93847"), "{wire}");
+        assert!(!wire.contains("opaque93847"), "{wire}");
+        assert!(wire.contains(secrets::REDACTED));
+    }
+
+    /// The desktop opener needs a path, not the `~` label the panel shows.
+    #[test]
+    fn a_row_carries_an_absolute_path() {
+        let mut out = read_one_json(r#"{"mcpServers":{"s":{"command":"run"}}}"#);
+        stamp_path(
+            &mut out,
+            "~/.x.json",
+            std::path::Path::new("/Users/me/.x.json"),
+        );
+        assert_eq!(
+            out.servers[0].source.path.as_deref(),
+            Some("/Users/me/.x.json")
+        );
+        assert_eq!(out.servers[0].source.file, "~/.x.json");
     }
 
     /// A database row has no file text, so the core writes the normalised shape

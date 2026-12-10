@@ -25,10 +25,13 @@ where
 
 #[tauri::command]
 async fn snapshot() -> Result<atb_core::model::Snapshot, ShellError> {
-    blocking(|| Ok(scan::scan())).await
+    // Usage is read with the scan so the findings the window shows are the same
+    // ones `atb doctor` computes from the same sessions.
+    blocking(|| Ok(scan::scan_with_usage(atb_core::usage::fetch()))).await
 }
 
-/// Usage is a separate request so opening the window never waits on Agents View.
+/// The usage resource on its own, for a caller that does not need a scan. The
+/// window's snapshot already carries it.
 #[tauri::command]
 async fn usage() -> Result<atb_core::model::UsageState, ShellError> {
     blocking(|| Ok(atb_core::usage::fetch())).await

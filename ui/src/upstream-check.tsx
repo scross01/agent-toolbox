@@ -4,8 +4,8 @@ import { verifySkill } from "./api";
 import type { InstallVerification } from "./types";
 
 /// A read-only check of one installed skill against the upstream GitHub tree its
-/// install record names. It runs only on a click: a scan never calls the
-/// network, and this button writes nothing.
+/// install record names. It runs only on a click: an inventory scan never fetches
+/// from GitHub, and this button writes nothing.
 export function UpstreamCheck({ path }: { path: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<InstallVerification | null>(null);

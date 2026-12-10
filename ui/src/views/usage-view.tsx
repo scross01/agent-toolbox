@@ -152,8 +152,8 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           </span>
         </div>
         <p className="dim" style={{ marginTop: "var(--space-5)" }}>
-          Usage is read from Agents View's API when this destination opens. The inventory scan is
-          already complete without it.
+          Usage is read once with the scan. This snapshot has no usage; rescan to read it
+          from Agents View's API.
         </p>
         <EndpointSetting onRescan={onRescan} />
       </div>

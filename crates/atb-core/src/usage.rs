@@ -28,18 +28,29 @@ pub fn configured_endpoint() -> Option<String> {
 
 pub fn fetch() -> UsageState {
     let mut state = collect();
-    state.total_sessions = total_sessions(&state.by_agent);
+    state.total_sessions = total_sessions(&state.by_agent, &state.unmapped);
     state
 }
 
-/// Fleet sessions, summed only when every reported agent has a count. An
-/// unknown added as zero would be a wrong number, not a small one; the UI shows
-/// the core's total instead of adding rows itself.
-fn total_sessions(by_agent: &BTreeMap<String, AgentUsage>) -> Option<u64> {
-    if by_agent.is_empty() {
+/// Fleet sessions, summed only when every reported agent has a count. Unmapped
+/// harnesses are sessions too, and the UI says they are included. An unknown
+/// added as zero would be a wrong number, not a small one; the UI shows the
+/// core's total instead of adding rows itself.
+fn total_sessions(
+    by_agent: &BTreeMap<String, AgentUsage>,
+    unmapped: &[UnmappedHarness],
+) -> Option<u64> {
+    if by_agent.is_empty() && unmapped.is_empty() {
         return None;
     }
-    by_agent.values().map(|entry| entry.sessions).sum()
+    let mut total = 0u64;
+    for entry in by_agent.values() {
+        total += entry.sessions?;
+    }
+    for entry in unmapped {
+        total += entry.sessions;
+    }
+    Some(total)
 }
 
 fn collect() -> UsageState {
@@ -80,10 +91,18 @@ fn collect() -> UsageState {
         };
     };
 
-    let addr = endpoint
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_string();
+    // One parser for a stored and a discovered endpoint. A hand-edited file can
+    // hold anything; nothing is resolved and no token is read until this passes.
+    let addr = match loopback_authority(&endpoint) {
+        Ok(addr) => addr,
+        Err(message) => {
+            return unavailable(
+                UsageCause::DaemonNotRunning,
+                &endpoint,
+                Some(format!("{message}; no request or token left this machine")),
+            )
+        }
+    };
 
     // The advertised version describes the daemon record, so the gate only
     // applies when that record is what supplied the address.
@@ -603,11 +622,9 @@ fn discover(dir: &PathBuf) -> Option<Daemon> {
             .and_then(|v| v.as_str())
             .map(|s| s == "true")
             .unwrap_or(false);
-        // Only loopback daemons are used; never reach across the network.
-        if !addr.starts_with("127.0.0.1")
-            && !addr.starts_with("localhost")
-            && !addr.starts_with("[::1]")
-        {
+        // Only loopback daemons are used; never reach across the network. The
+        // same parser as the stored setting decides, so the two cannot disagree.
+        if loopback_authority(&format!("http://{addr}")).is_err() {
             continue;
         }
         return Some(Daemon {
@@ -672,17 +689,49 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value),
     Ok((status, value))
 }
 
+/// The authority of a loopback endpoint, with a port. `config::normalize_url`
+/// is the one place that decides what a valid endpoint is.
+fn loopback_authority(raw: &str) -> Result<String, String> {
+    let canonical = crate::config::normalize_url(raw)?;
+    let authority = canonical.strip_prefix("http://").unwrap_or(&canonical);
+    let port = if authority.starts_with('[') {
+        authority.rsplit_once("]:").map(|(_, port)| port)
+    } else {
+        authority.rsplit_once(':').map(|(_, port)| port)
+    };
+    match port.and_then(|port| port.parse::<u16>().ok()) {
+        Some(port) if port > 0 => Ok(authority.to_string()),
+        _ => Err(format!(
+            "{authority} needs a port, for example 127.0.0.1:8080"
+        )),
+    }
+}
+
 fn connect(addr: &str) -> Result<TcpStream, HttpErr> {
-    let socket = addr
-        .to_socket_addrs()?
-        .next()
-        .ok_or_else(|| HttpErr::other("no address"))?;
-    let stream = TcpStream::connect_timeout(&socket, TIMEOUT)?;
-    // The connect timeout covers only the handshake. A listener that accepts and
-    // then says nothing would otherwise wedge the caller forever.
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
-    Ok(stream)
+    // Resolve every address, then connect only to a socket that is loopback.
+    // Sending the bearer token after checking a hostname prefix would let a name
+    // that resolves off-machine receive it. `localhost` can resolve to `::1`
+    // first while the daemon listens on `127.0.0.1`, so try each candidate.
+    let mut last_error = None;
+    for candidate in addr.to_socket_addrs()? {
+        if !candidate.ip().is_loopback() {
+            continue;
+        }
+        match TcpStream::connect_timeout(&candidate, TIMEOUT) {
+            Ok(stream) => {
+                // The connect timeout covers only the handshake. A listener that
+                // accepts and then says nothing would otherwise wedge the
+                // caller forever.
+                stream.set_read_timeout(Some(TIMEOUT))?;
+                stream.set_write_timeout(Some(TIMEOUT))?;
+                return Ok(stream);
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.map(HttpErr::from).unwrap_or_else(|| {
+        HttpErr::other("the endpoint does not resolve to a loopback address; no token was sent")
+    }))
 }
 
 fn dechunk(body: &str) -> String {
@@ -712,9 +761,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_loopback_endpoint_with_a_port_is_used() {
+        assert_eq!(
+            loopback_authority("http://127.0.0.1:8080").unwrap(),
+            "127.0.0.1:8080"
+        );
+        assert_eq!(
+            loopback_authority("http://localhost:8080/").unwrap(),
+            "localhost:8080"
+        );
+        assert!(loopback_authority("http://example.com:8080").is_err());
+        assert!(loopback_authority("https://127.0.0.1:8080").is_err());
+        assert!(loopback_authority("http://127.0.0.1").is_err());
+    }
+
+    #[test]
     fn the_fleet_total_needs_a_count_from_every_reported_agent() {
         let mut by: BTreeMap<String, AgentUsage> = BTreeMap::new();
-        assert_eq!(total_sessions(&by), None);
+        assert_eq!(total_sessions(&by, &[]), None);
         by.insert(
             "a".into(),
             AgentUsage {
@@ -723,9 +787,17 @@ mod tests {
             },
         );
         by.insert("b".into(), AgentUsage::default());
-        assert_eq!(total_sessions(&by), None, "b has no count to add");
+        assert_eq!(total_sessions(&by, &[]), None, "b has no count to add");
         by.get_mut("b").expect("b is there").sessions = Some(3);
-        assert_eq!(total_sessions(&by), Some(5));
+        assert_eq!(total_sessions(&by, &[]), Some(5));
+
+        // An unmapped harness is still a session the fleet spent.
+        let unmapped = [UnmappedHarness {
+            name: "other".into(),
+            sessions: 4,
+            tokens: None,
+        }];
+        assert_eq!(total_sessions(&by, &unmapped), Some(9));
     }
 
     fn summary() -> Value {

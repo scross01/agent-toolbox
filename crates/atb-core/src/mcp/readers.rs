@@ -15,14 +15,39 @@ fn scrub_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    let Some(at) = rest[..authority_end].rfind('@') else {
-        return url.to_string();
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let mut clean = match rest[..authority_end].rfind('@') {
+        Some(at) if at > 0 => format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..]),
+        _ => url.to_string(),
     };
-    if at == 0 {
-        return url.to_string();
+    // A signed URL carries its grant in the query. Keep the parameter names so
+    // the endpoint still reads, and replace every credential-shaped value.
+    if let Some((base, query)) = clean.split_once('?') {
+        let (query, fragment) = query
+            .split_once('#')
+            .map(|(query, fragment)| (query, format!("#{fragment}")))
+            .unwrap_or((query, String::new()));
+        let params: Vec<String> = query
+            .split('&')
+            .map(|pair| {
+                let Some((key, value)) = pair.split_once('=') else {
+                    return pair.to_string();
+                };
+                let key_name = key.to_ascii_lowercase();
+                let credential = secrets::is_secret_key(key)
+                    || key_name.contains("sig")
+                    || key_name.contains("key")
+                    || secrets::looks_secret(value);
+                if credential && !value.is_empty() {
+                    format!("{key}={}", secrets::REDACTED)
+                } else {
+                    pair.to_string()
+                }
+            })
+            .collect();
+        clean = format!("{base}?{}{fragment}", params.join("&"));
     }
-    format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..])
+    clean
 }
 
 /// A flag whose value is a credential by name: `--token`, `--api-key`. The
@@ -548,8 +573,8 @@ fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::
 pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
     // `ImDocument` keeps each table's span, which is what gives a row its own
     // line. A `DocumentMut` would be despanned and fall back to a text search.
-    let doc: toml_edit::ImDocument<&str> =
-        toml_edit::ImDocument::parse(raw).map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let doc: toml_edit::ImDocument<&str> = toml_edit::ImDocument::parse(raw)
+        .map_err(|_e: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let Some(item) = toml_item(&doc, key) else {
         return Ok(Read::absent());
     };
@@ -790,6 +815,7 @@ pub(super) fn normalise(
     readers: &[&str],
     display: &str,
     raw: &str,
+    lines: &[&str],
 ) -> McpServer {
     let mut redacted = Vec::new();
     let mut env = BTreeMap::new();
@@ -844,7 +870,7 @@ pub(super) fn normalise(
     // The panel shows the declaration as the file writes it, comments and key
     // order included. A database row has no text to quote, so the core writes
     // the normalised shape instead, from the values it already redacted.
-    let snippet = snippet_at(raw, line).unwrap_or_else(|| {
+    let snippet = snippet_at(lines, line).unwrap_or_else(|| {
         normalised_text(
             name,
             command.as_deref(),
@@ -892,19 +918,30 @@ pub(super) fn normalise(
 /// six after, so a JSONC comment and its neighbouring keys stay together. The
 /// text is redacted because a bare token can sit outside any field this reader
 /// knows. `None` when the format kept no position.
-fn snippet_at(raw: &str, line: Option<u32>) -> Option<String> {
+fn snippet_at(lines: &[&str], line: Option<u32>) -> Option<String> {
     let line = line? as usize;
-    if raw.is_empty() || line == 0 {
+    if lines.is_empty() || line == 0 {
         return None;
     }
-    let lines: Vec<&str> = raw.lines().collect();
     let index = line - 1;
     if index >= lines.len() {
         return None;
     }
     let start = index.saturating_sub(3);
     let end = (index + 7).min(lines.len());
-    Some(secrets::redact_text(&lines[start..end].join("\n")))
+    let mut snippet = secrets::redact_text(&lines[start..end].join("\n"));
+    // A single-line file has no line breaks to bound the excerpt: cap it so one
+    // row cannot carry a copy of the entire configuration.
+    const LIMIT: usize = 4_000;
+    if snippet.len() > LIMIT {
+        let cut = (0..=LIMIT)
+            .rev()
+            .find(|index| snippet.is_char_boundary(*index))
+            .unwrap_or(0);
+        snippet.truncate(cut);
+        snippet.push_str("\n…");
+    }
+    Some(snippet)
 }
 
 /// The shape a JSON file would hold for this row. Used only where there is no

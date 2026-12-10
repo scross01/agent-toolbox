@@ -5,13 +5,14 @@
 
 use crate::paths;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Suffix for the temp file of an atomic write, so two applies to one file in
 /// one process cannot collide on the same name.
@@ -49,6 +50,29 @@ pub struct JournalEntry {
     /// backup file. Old journals carry no field and are text edits.
     #[serde(default)]
     pub kind: EntryKind,
+    /// Fingerprint of the bytes this entry expects to replace at undo time. A
+    /// file edited after the apply no longer matches, so undo refuses instead of
+    /// overwriting the newer work. Old journals carry no field and are accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// A vendor action is recorded before it runs and marked `done` after. Undo
+    /// ignores an entry whose vendor never finished.
+    #[serde(default)]
+    pub state: EntryState,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryState {
+    #[default]
+    Done,
+    Pending,
+}
+
+fn fingerprint(text: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(text.as_bytes());
+    format!("{:x}", hash.finalize())
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,13 +85,6 @@ pub enum EntryKind {
 
 pub fn data_dir() -> PathBuf {
     paths::home().join(".agent-toolbox")
-}
-
-fn now_epoch_ms() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0)
 }
 
 fn now_iso() -> String {
@@ -166,8 +183,32 @@ pub struct Applied {
     pub backup: String,
 }
 
+/// Write a plan, but only when every path it touches is inside `$HOME`. The
+/// shells call this one; `apply_in` exists for tests with a scratch folder.
 pub fn apply(plan: &Plan) -> io::Result<Applied> {
+    ensure_owned(plan)?;
     apply_in(plan, &data_dir())
+}
+
+/// The ownership check at apply time, after the plan was made. A target that
+/// resolved outside `$HOME` since the preview is refused, not written.
+fn ensure_owned(plan: &Plan) -> io::Result<()> {
+    let targets: Vec<&Path> = match &plan.body {
+        PlanBody::Text { .. } => vec![&plan.target],
+        PlanBody::Remove { paths } => paths.iter().map(PathBuf::as_path).collect(),
+    };
+    for target in targets {
+        if !paths::within_home(target) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "{} is outside the home directory; Agent Toolbox does not write it",
+                    target.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `apply` with an explicit data directory, so a test can keep its backup and
@@ -186,11 +227,14 @@ pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
 }
 
 fn new_id() -> String {
-    // The counter separates two applies in one millisecond: an id names one
-    // plan, and undo restores exactly that plan.
+    // Microseconds plus a counter separate two applies in one millisecond: an id
+    // names one plan, and undo restores exactly that plan.
+    let micros = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros())
+        .unwrap_or(0);
     format!(
-        "{}-{}-{}",
-        now_epoch_ms(),
+        "{micros}-{}-{}",
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     )
@@ -206,6 +250,18 @@ fn create_backup_dir(data_dir: &Path, id: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(&dir)?;
     restrict(&dir, 0o700)?;
     Ok(dir)
+}
+
+/// Create or replace a private file. It is created with mode `0600` on unix
+/// before the first byte is written, so a backup or journal never sits
+/// world-readable, even for a moment.
+fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path)?;
+    file.write_all(text.as_bytes())
 }
 
 #[cfg(unix)]
@@ -233,7 +289,36 @@ fn target_mode(_target: &Path) -> Option<u32> {
     None
 }
 
+fn stale_error(target: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{} changed since the preview; preview the change again",
+            target.display()
+        ),
+    )
+}
+
 fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Result<Applied> {
+    // The lock is held before the check and through the write, so two applies
+    // cannot both pass against the same old bytes.
+    let _lock = lock_journal(data_dir)?;
+    // The plan is bound to the bytes it was built from. An editor or a vendor
+    // that wrote the file after the preview wins; this apply is refused.
+    let current = match fs::read_to_string(&plan.target) {
+        Ok(text) => text,
+        // A new file is previewed against an empty string, so its absence is
+        // expected. A missing file a preview saw is stale.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && before.is_empty() => String::new(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(stale_error(&plan.target))
+        }
+        Err(error) => return Err(error),
+    };
+    if current != before {
+        return Err(stale_error(&plan.target));
+    }
+
     let id = new_id();
     let dir = create_backup_dir(data_dir, &id)?;
 
@@ -243,15 +328,8 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "config".into());
     let backup = dir.join(&file_name);
-    fs::write(&backup, before)?;
+    write_private(&backup, before)?;
     restrict(&backup, 0o600)?;
-
-    if let Err(error) = atomic_write(&plan.target, after) {
-        // The write never landed, so the backup describes nothing; do not leave
-        // a folder behind that the journal cannot reach.
-        let _ = fs::remove_dir_all(&dir);
-        return Err(error);
-    }
 
     let entry = JournalEntry {
         id: id.clone(),
@@ -260,8 +338,21 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
         backup: backup.display().to_string(),
         op: plan.op.clone(),
         kind: EntryKind::Text,
+        expected: Some(fingerprint(after)),
+        state: EntryState::Done,
     };
-    append_journal_in(data_dir, &entry)?;
+    // Record the recovery state before the mutation. A journal write that fails
+    // leaves the target untouched.
+    if let Err(error) = append_journal_in(data_dir, &entry) {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(error);
+    }
+
+    if let Err(error) = atomic_write(&plan.target, after) {
+        let _ = drop_entries_in(data_dir, &id);
+        let _ = fs::remove_dir_all(&dir);
+        return Err(error);
+    }
 
     Ok(Applied {
         id,
@@ -275,6 +366,7 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
 /// half-applied removal cannot exist. If a move fails partway, the paths moved
 /// so far go back and the backup folder is dropped.
 fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<Applied> {
+    let _lock = lock_journal(data_dir)?;
     for path in paths {
         if fs::symlink_metadata(path).is_err() {
             return Err(io::Error::new(
@@ -287,32 +379,48 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
     let id = new_id();
     let dir = create_backup_dir(data_dir, &id)?;
 
-    let mut entries: Vec<JournalEntry> = Vec::new();
-    for (index, path) in paths.iter().enumerate() {
-        let name = path
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| format!("item-{index}"));
-        let backup = dir.join(format!("{index}-{name}"));
-        if let Err(error) = move_path(path, &backup) {
-            for entry in entries.iter().rev() {
-                let _ = move_path(Path::new(&entry.backup), Path::new(&entry.target));
+    let entries: Vec<JournalEntry> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let name = path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| format!("item-{index}"));
+            JournalEntry {
+                id: id.clone(),
+                at: now_iso(),
+                target: path.display().to_string(),
+                backup: dir.join(format!("{index}-{name}")).display().to_string(),
+                op: plan.op.clone(),
+                kind: EntryKind::Moved,
+                expected: None,
+                state: EntryState::Done,
             }
+        })
+        .collect();
+
+    // Every path is journaled before the first move. A journal failure leaves
+    // all of them where they are.
+    for entry in &entries {
+        if let Err(error) = append_journal_in(data_dir, entry) {
+            let _ = drop_entries_in(data_dir, &id);
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
-        entries.push(JournalEntry {
-            id: id.clone(),
-            at: now_iso(),
-            target: path.display().to_string(),
-            backup: backup.display().to_string(),
-            op: plan.op.clone(),
-            kind: EntryKind::Moved,
-        });
     }
 
+    let mut moved: Vec<&JournalEntry> = Vec::new();
     for entry in &entries {
-        append_journal_in(data_dir, entry)?;
+        if let Err(error) = move_path(Path::new(&entry.target), Path::new(&entry.backup)) {
+            for done in moved.iter().rev() {
+                let _ = move_path(Path::new(&done.backup), Path::new(&done.target));
+            }
+            let _ = drop_entries_in(data_dir, &id);
+            let _ = fs::remove_dir_all(&dir);
+            return Err(error);
+        }
+        moved.push(entry);
     }
 
     Ok(Applied {
@@ -357,12 +465,23 @@ pub fn undo(matches: Option<&str>) -> io::Result<usize> {
 }
 
 pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
+    // One lock covers read, restore and rewrite, so a concurrent apply cannot
+    // append between the read and the rewrite and lose its entry.
+    let _lock = lock_journal(data_dir)?;
     let entries = journal_in(data_dir);
-    let Some(newest) = entries.last() else {
+    let done: Vec<&JournalEntry> = entries
+        .iter()
+        .filter(|entry| entry.state == EntryState::Done)
+        .collect();
+    let Some(newest) = done.last() else {
         return Ok(0);
     };
     let id = matches.unwrap_or(&newest.id);
-    let plan: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id == id).collect();
+    let plan: Vec<&JournalEntry> = done
+        .iter()
+        .copied()
+        .filter(|entry| entry.id == id)
+        .collect();
     if plan.is_empty() {
         return Ok(0);
     }
@@ -372,21 +491,43 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
         let backup = Path::new(&entry.backup);
         match entry.kind {
             EntryKind::Text => {
-                if backup.is_file() {
-                    let content = fs::read_to_string(backup)?;
-                    atomic_write(Path::new(&entry.target), &content)?;
-                    reverted += 1;
+                if !backup.is_file() {
+                    continue;
                 }
+                let content = fs::read_to_string(backup)?;
+                let current = fs::read_to_string(&entry.target).unwrap_or_default();
+                if let Some(expected) = &entry.expected {
+                    if fingerprint(&current) != *expected {
+                        // The edit never landed: the target still holds what the
+                        // backup does. Drop the line; there is nothing to undo.
+                        if current == content {
+                            continue;
+                        }
+                        return Err(stale_error(Path::new(&entry.target)));
+                    }
+                }
+                atomic_write(Path::new(&entry.target), &content)?;
+                reverted += 1;
             }
             EntryKind::Moved => {
-                if fs::symlink_metadata(backup).is_ok() {
-                    let target = Path::new(&entry.target);
-                    if let Some(parent) = target.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    move_path(backup, target)?;
-                    reverted += 1;
+                if fs::symlink_metadata(backup).is_err() {
+                    continue;
                 }
+                let target = Path::new(&entry.target);
+                if fs::symlink_metadata(target).is_ok() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "{} exists again; refusing to replace it from the backup",
+                            target.display()
+                        ),
+                    ));
+                }
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                move_path(backup, target)?;
+                reverted += 1;
             }
         }
     }
@@ -395,6 +536,140 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
     rewrite_journal_in(data_dir, &keep)?;
     Ok(reverted)
+}
+
+/// A lock beside the journal. `create_new` is atomic on every platform this
+/// build supports; a lock left by a killed process goes stale after five
+/// minutes and is cleared.
+struct JournalLock {
+    path: PathBuf,
+}
+
+impl Drop for JournalLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
+    fs::create_dir_all(data_dir)?;
+    let path = data_dir.join(".journal.lock");
+    for _ in 0..200 {
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let _ = writeln!(file, "{}", std::process::id());
+                return Ok(JournalLock { path });
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let stale = fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age > Duration::from_secs(300));
+                if stale {
+                    let _ = fs::remove_file(&path);
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "another Agent Toolbox write is running; try again",
+    ))
+}
+
+fn drop_entries_in(data_dir: &Path, id: &str) -> io::Result<()> {
+    let entries = journal_in(data_dir);
+    let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
+    rewrite_journal_in(data_dir, &keep)
+}
+
+/// A vendor command is about to change a file Agent Toolbox does not write. The
+/// file and a pending journal line are saved first, so a failed vendor run and
+/// a finished one both have a recovery path.
+pub struct ExternalWrite {
+    id: String,
+    target: PathBuf,
+    backup: PathBuf,
+    before: String,
+    data_dir: PathBuf,
+    lock: Option<JournalLock>,
+}
+
+pub fn begin_external(target: &Path, op: &str) -> io::Result<ExternalWrite> {
+    if !paths::within_home(target) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is outside the home directory; Agent Toolbox does not write it",
+                target.display()
+            ),
+        ));
+    }
+    let data_dir = data_dir();
+    let lock = lock_journal(&data_dir)?;
+    let before = fs::read_to_string(target)?;
+    let id = new_id();
+    let dir = create_backup_dir(&data_dir, &id)?;
+    let name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "config".into());
+    let backup = dir.join(name);
+    write_private(&backup, &before)?;
+    restrict(&backup, 0o600)?;
+    let entry = JournalEntry {
+        id: id.clone(),
+        at: now_iso(),
+        target: target.display().to_string(),
+        backup: backup.display().to_string(),
+        op: op.to_string(),
+        kind: EntryKind::Text,
+        expected: None,
+        state: EntryState::Pending,
+    };
+    if let Err(error) = append_journal_in(&data_dir, &entry) {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(error);
+    }
+    Ok(ExternalWrite {
+        id,
+        target: target.to_path_buf(),
+        backup,
+        before,
+        data_dir,
+        lock: Some(lock),
+    })
+}
+
+impl ExternalWrite {
+    /// Mark the vendor action complete and bind undo to what the vendor left.
+    pub fn commit(mut self) -> io::Result<Applied> {
+        let after = fs::read_to_string(&self.target).unwrap_or_default();
+        let mut entries = journal_in(&self.data_dir);
+        for entry in entries.iter_mut().filter(|entry| entry.id == self.id) {
+            entry.state = EntryState::Done;
+            entry.expected = Some(fingerprint(&after));
+        }
+        let keep: Vec<&JournalEntry> = entries.iter().collect();
+        rewrite_journal_in(&self.data_dir, &keep)?;
+        self.lock.take();
+        Ok(Applied {
+            id: self.id.clone(),
+            target: self.target.display().to_string(),
+            backup: self.backup.display().to_string(),
+        })
+    }
+
+    /// Put the file back after a vendor failure, then forget the pending line.
+    /// A restore that fails keeps the line, so the file is not left unaccounted.
+    pub fn rollback(self) -> io::Result<()> {
+        atomic_write(&self.target, &self.before)?;
+        drop_entries_in(&self.data_dir, &self.id)
+    }
 }
 
 /// Write the journal without the plans that undo consumed. The old file is
@@ -414,7 +689,7 @@ fn rewrite_journal_in(data_dir: &Path, keep: &[&JournalEntry]) -> io::Result<()>
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    fs::write(&tmp, text)?;
+    write_private(&tmp, &text)?;
     match fs::rename(&tmp, &path) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -507,7 +782,15 @@ fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    fs::write(&tmp, content)?;
+    // Create the temporary file private, before any configuration bytes land
+    // in it. The umask is not trusted to hide credentials, even briefly.
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&tmp)?;
+    file.write_all(content.as_bytes())?;
+    drop(file);
     if let Some(mode) = mode {
         if let Err(error) = restrict(&tmp, mode) {
             let _ = fs::remove_file(&tmp);
@@ -808,11 +1091,88 @@ mod tests {
         let first = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data).unwrap();
         apply_in(&Plan::new(&target, "1\n", "2\n", "mcp.disable"), &data).unwrap();
 
+        // The older plan cannot be undone while a newer edit sits on top: that
+        // would silently discard the second change.
+        let error = undo_in(Some(&first.id), &data).expect_err("a stale undo is refused");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "2\n");
+        assert_eq!(journal_in(&data).len(), 2, "nothing was consumed");
+
+        // Newest first, then the older plan is current and restores cleanly.
+        assert_eq!(undo_in(None, &data).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "1\n");
         assert_eq!(undo_in(Some(&first.id), &data).unwrap(), 1);
         assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
-        let left = journal_in(&data);
-        assert_eq!(left.len(), 1);
-        assert_ne!(left[0].id, first.id);
+        assert!(journal_in(&data).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A new file has no bytes to compare, so an empty preview may create it.
+    #[test]
+    fn a_missing_file_may_be_created_when_the_preview_was_empty() {
+        let dir = scratch("new-file");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+
+        let applied = apply_in(
+            &Plan::new(&target, "", "agentsview_url = \"x\"\n", "config.set"),
+            &data,
+        )
+        .expect("a new file is writable");
+
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "agentsview_url = \"x\"\n"
+        );
+        assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 1);
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "",
+            "undo restores the empty preview"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A file edited after the preview is not overwritten by the old plan.
+    #[test]
+    fn an_apply_refuses_bytes_changed_after_the_preview() {
+        let dir = scratch("stale");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        let plan = Plan::new(&target, "0\n", "1\n", "mcp.enable");
+        fs::write(&target, "vendor\n").unwrap();
+
+        let error = apply_in(&plan, &data).expect_err("the plan is stale");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "vendor\n");
+        assert!(journal_in(&data).is_empty(), "no entry for a refused apply");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A journal that cannot be written stops the edit before the target moves.
+    #[cfg(unix)]
+    #[test]
+    fn a_journal_failure_leaves_the_target_untouched() {
+        let dir = scratch("journal-full");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let mut perms = fs::metadata(&data).unwrap().permissions();
+        perms.set_mode(0o500);
+        fs::set_permissions(&data, perms).unwrap();
+
+        let result = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data);
+
+        let mut perms = fs::metadata(&data).unwrap().permissions();
+        perms.set_mode(0o700);
+        fs::set_permissions(&data, perms).unwrap();
+        assert!(result.is_err(), "the journal write failed");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -924,5 +1284,47 @@ mod tests {
         assert!(journal_in(&data).is_empty(), "no journal entry");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A vendor command has a pending journal line and a backup before it runs,
+    /// and a finished line after it succeeds.
+    #[test]
+    fn a_vendor_write_is_recorded_before_it_runs() {
+        let home = scratch("external");
+        paths::with_home(&home, || {
+            let target = home.join("config.json");
+            fs::write(&target, "before\n").unwrap();
+
+            let guard = begin_external(&target, "mcp.delete").unwrap();
+            let pending = journal_in(&data_dir());
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].state, EntryState::Pending);
+
+            fs::write(&target, "after\n").unwrap();
+            let applied = guard.commit().unwrap();
+            assert_eq!(journal_in(&data_dir())[0].state, EntryState::Done);
+
+            assert_eq!(undo_in(Some(&applied.id), &data_dir()).unwrap(), 1);
+            assert_eq!(fs::read_to_string(&target).unwrap(), "before\n");
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A failed vendor run is put back, and its pending line goes away.
+    #[test]
+    fn a_failed_vendor_write_is_rolled_back() {
+        let home = scratch("external-fail");
+        paths::with_home(&home, || {
+            let target = home.join("config.json");
+            fs::write(&target, "before\n").unwrap();
+
+            let guard = begin_external(&target, "mcp.delete").unwrap();
+            fs::write(&target, "half\n").unwrap();
+            guard.rollback().unwrap();
+
+            assert_eq!(fs::read_to_string(&target).unwrap(), "before\n");
+            assert!(journal_in(&data_dir()).is_empty());
+        });
+        let _ = fs::remove_dir_all(&home);
     }
 }

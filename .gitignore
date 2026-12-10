@@ -15,6 +15,7 @@ src-tauri/gen/schemas/
 # Local tool state and per-machine settings
 .freebuff/
 .claude/settings.local.json
+plans
 
 # Secrets and local overrides
 .env

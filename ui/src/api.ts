@@ -1,5 +1,4 @@
 import type {
-  Agent,
   InstallVerification,
   Plan,
   SkillManifest,
@@ -18,7 +17,7 @@ declare global {
 const tauri = () => window.__TAURI__?.core?.invoke;
 
 /** A shell refusal or io failure crosses as `{ kind, message | detail }`. */
-function shellMessage(error: unknown): string {
+export function shellMessage(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object") {
     const candidate = error as { message?: unknown; detail?: unknown };
@@ -113,40 +112,15 @@ function emptySnapshot(): Snapshot {
   };
 }
 
-/// Usage is its own request: the snapshot renders first, and this fills in when
-/// Agents View answers. A request that could not be made resolves to an
-/// unavailable state, never to null: null left the destination stuck on
-/// "reading Agents View…" with no cause and no retry.
-export async function loadUsage(): Promise<UsageState> {
-  if (tauri()) {
-    try {
-      return await invokeShell<UsageState>("usage");
-    } catch (error) {
-      return unreachableUsage(`the desktop shell could not read Agents View: ${String(error)}`);
-    }
-  }
-  const served = await getJson<UsageState>("/api/usage");
-  return served ?? unreachableUsage("could not reach the local server (GET /api/usage)");
-}
-
-/// The state to render when no local source could answer. The core is the
-/// authority on causes whenever it can answer; here it could not be asked, so
-/// the cause is the closest one and the detail names what failed.
-function unreachableUsage(detail: string): UsageState {
-  return { available: false, cause: "daemon_not_running", detail, by_agent: {} };
-}
-
-/// Fold a usage response back into the snapshot so every destination reads one
-/// shape. The snapshot itself never carried this data.
+/// Add the one fact the core snapshot cannot carry: whether Agents View watches
+/// an agent at all. Counts stay as the core computed them, beside the findings
+/// those same counts produced. Replacing them here would let the rows disagree
+/// with `atb doctor`.
 export function mergeUsage(snapshot: Snapshot, usage: UsageState): Snapshot {
   const monitored = usage.monitored ? new Set(usage.monitored) : null;
-  const agents = snapshot.agents.map((agent) => {
-    const entry = usage.by_agent[agent.id];
-    const merged: Agent = monitored ? { ...agent, monitored: monitored.has(agent.id) } : agent;
-    // Spread, not a field list: a field the core adds later must not vanish at
-    // this boundary.
-    return entry ? { ...merged, ...entry } : merged;
-  });
+  const agents = snapshot.agents.map((agent) =>
+    monitored ? { ...agent, monitored: monitored.has(agent.id) } : agent,
+  );
   return { ...snapshot, agents, usage };
 }
 

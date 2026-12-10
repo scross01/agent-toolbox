@@ -76,7 +76,8 @@
       "enabled": true,
       "source": {
         "file": "~/.contract/mcp.json",
-        "line": 3
+        "line": 3,
+        "path": "/Users/contract/.contract/mcp.json"
       },
       "redacted": [
         "CONTRACT_KEY"

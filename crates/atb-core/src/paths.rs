@@ -91,6 +91,31 @@ pub fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// Whether a write may touch this path. The scope is the user's home, in the
+/// form they wrote it and in canonical form (macOS `/tmp` is one example). A
+/// path that is not there is judged by its canonical parent.
+pub fn within_home(path: &Path) -> bool {
+    // `$HOME/../other` starts with `$HOME` lexically but is not inside it.
+    if path
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return false;
+    }
+    let home = std::fs::canonicalize(home()).unwrap_or_else(|_| home());
+    let candidate = match std::fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(_) => match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => match std::fs::canonicalize(parent) {
+                Ok(parent) => parent.join(name),
+                Err(_) => return false,
+            },
+            _ => return false,
+        },
+    };
+    candidate.starts_with(&home)
+}
+
 /// The file a write must land in. A symlinked path resolves to the file it
 /// points at, so a toggle edits the dotfiles file the user linked instead of
 /// replacing the link with a regular file. A missing path is a new file and is
@@ -250,6 +275,15 @@ mod tests {
         });
 
         assert_eq!(home(), real, "the real home is back after the scan");
+        std::fs::remove_dir_all(&scratch).ok();
+    }
+
+    #[test]
+    fn a_parent_segment_is_never_inside_home() {
+        let scratch = scratch("dotdot");
+        with_home(&scratch, || {
+            assert!(!within_home(&scratch.join("../elsewhere")));
+        });
         std::fs::remove_dir_all(&scratch).ok();
     }
 

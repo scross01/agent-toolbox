@@ -2,7 +2,6 @@ import React, { Component, useCallback, useEffect, useMemo, useState } from "rea
 import {
   applyPlan,
   loadSnapshot,
-  loadUsage,
   mergeUsage,
   planMcpDelete,
   planMcpToggle,
@@ -110,18 +109,17 @@ export default function App() {
   const refresh = useCallback(async () => {
     setScanning(true);
     try {
+      // The snapshot already carries usage, read once by the core. Only the
+      // per-agent `monitored` flag is added here, from that same answer; asking
+      // Agents View again would double every probe on open.
       const next = await loadSnapshot();
-      setLoaded(next);
+      setLoaded(
+        next.snapshot.usage
+          ? { ...next, snapshot: mergeUsage(next.snapshot, next.snapshot.usage) }
+          : next,
+      );
       setToast(null);
       setScanning(false);
-      // The scan is complete without usage. Fetch it separately so an idle or
-      // unresponsive Agents View cannot hold up the inventory.
-      const usage = await loadUsage();
-      setLoaded((current) =>
-        current && current.startedAt === next.startedAt
-          ? { ...current, snapshot: mergeUsage(current.snapshot, usage) }
-          : current,
-      );
     } catch (error) {
       setToast(`Scan failed: ${String(error)}`);
     } finally {
@@ -255,6 +253,29 @@ export default function App() {
           <div className="canvas-inner">
             <h1 className="page-title">Inventorying this machine…</h1>
             <p className="dim">Probing registry paths and reading configuration on disk.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // An empty snapshot is not a machine with zero agents and no findings. Say
+  // that no source answered, and offer the one action that can change it.
+  if (loaded.source === "empty") {
+    return (
+      <div className="app" style={{ gridTemplateColumns: "var(--rail) minmax(0,1fr) 0" }}>
+        <div className="topstrip" />
+        <aside className="rail" />
+        <main className="canvas">
+          <div className="canvas-inner">
+            <h1 className="page-title">No data source</h1>
+            <p className="dim">
+              Agent Toolbox could not read this machine. Run <code>atb serve</code> or open
+              the desktop app, then retry.
+            </p>
+            <button className="btn primary" onClick={refresh} disabled={scanning}>
+              {scanning ? "Retrying…" : "Retry"}
+            </button>
           </div>
         </main>
       </div>

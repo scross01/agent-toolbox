@@ -135,17 +135,29 @@ pub enum Transport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provenance {
+    /// The display label, with `~/` for a home path.
     pub file: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+    /// The same path in a form an opener can use. `file` is a label; a shell
+    /// cannot expand `~`, so the desktop actions read this field instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl Provenance {
     pub fn new(file: impl Into<String>, line: Option<u32>) -> Self {
-        Self {
-            file: file.into(),
-            line,
-        }
+        let file = file.into();
+        let path = std::path::Path::new(&file)
+            .is_absolute()
+            .then(|| file.clone());
+        Self { file, line, path }
+    }
+
+    /// Attach the real path the scan opened. The label stays `~/…`.
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
     }
 }
 
@@ -520,8 +532,9 @@ pub struct Snapshot {
     pub skills: Vec<Skill>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
-    /// Fetched when usage is shown, never by a scan, so an export without it is
-    /// still a complete inventory of the filesystem.
+    /// Present when the scan ran with usage, as the shells and `atb doctor`
+    /// do. Absent from a plain filesystem scan or an export that left it out;
+    /// the inventory is complete either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<UsageState>,
 }

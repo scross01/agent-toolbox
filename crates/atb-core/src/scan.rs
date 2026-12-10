@@ -1,7 +1,8 @@
 //! One scan: agents, MCP, skills, findings, counters.
 //!
-//! Usage is deliberately not part of a scan. Reading it costs a daemon
-//! round-trip, so only the callers that display it ask for it.
+//! `scan` reads the filesystem only. The shells call `scan_with_usage`, which
+//! adds one bounded Agents View probe so rows, totals and usage-dependent
+//! findings come from the same answer.
 
 use crate::detect;
 use crate::findings;
@@ -19,7 +20,8 @@ pub fn scan() -> Snapshot {
     scan_impl(None)
 }
 
-/// A scan that also carries usage, for `atb usage` and `atb doctor`.
+/// A scan that also carries usage: the shell snapshot and `atb doctor` call
+/// this. `atb usage` reads only usage.
 pub fn scan_with_usage(usage: UsageState) -> Snapshot {
     scan_impl(Some(usage))
 }

@@ -151,7 +151,99 @@ pub fn redact_text(text: &str) -> String {
     text.lines().map(redact_line).collect::<Vec<_>>().join("\n")
 }
 
+/// Redact `"key": "value"` pairs anywhere on a line. A compact JSON file keeps
+/// every key on one line, so the first separator is a container and the token
+/// lives far to its right; a line-start rule alone cannot see it.
+fn redact_json_pairs(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    loop {
+        let Some(start) = rest.find('"') else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('"') else {
+            out.push_str(&rest[start..]);
+            break;
+        };
+        let key = &after[..end];
+        let tail = &after[end + 1..];
+        let trimmed = tail.trim_start();
+        let gap = &tail[..tail.len() - trimmed.len()];
+        if let Some(after_colon) = trimmed.strip_prefix(':') {
+            let value_trimmed = after_colon.trim_start();
+            let gap2 = &after_colon[..after_colon.len() - value_trimmed.len()];
+            if let Some(value_rest) = value_trimmed.strip_prefix('"') {
+                if let Some(value_end) = value_rest.find('"') {
+                    let value = &value_rest[..value_end];
+                    if is_secret_key(key) && !value.is_empty() {
+                        out.push('"');
+                        out.push_str(key);
+                        out.push('"');
+                        out.push_str(gap);
+                        out.push(':');
+                        out.push_str(gap2);
+                        out.push('"');
+                        out.push_str(REDACTED);
+                        out.push('"');
+                        rest = &value_rest[value_end + 1..];
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push('"');
+        out.push_str(key);
+        out.push('"');
+        rest = tail;
+    }
+    out
+}
+
+/// Redact the value of a credential-shaped query parameter anywhere in text,
+/// including inside a JSON string. A signed URL carries its grant after `?`.
+fn redact_query_pairs(text: &str) -> String {
+    let mut out = text.to_string();
+    let mut search = 0;
+    while let Some(offset) = out[search..].find(['?', '&']) {
+        let at = search + offset;
+        let after = &out[at + 1..];
+        let Some(eq) = after.find('=') else {
+            search = at + 1;
+            continue;
+        };
+        let key = &after[..eq];
+        let key_name = key.to_ascii_lowercase();
+        let credential = !key.is_empty()
+            && key
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+            && (is_secret_key(key) || key_name.contains("sig") || key_name.contains("key"));
+        if credential {
+            let value_start = at + 1 + eq + 1;
+            let value_end = out[value_start..]
+                .find(|ch: char| {
+                    matches!(ch, '&' | '"' | '\'' | '#' | '}' | ']') || ch.is_whitespace()
+                })
+                .map(|len| value_start + len)
+                .unwrap_or(out.len());
+            if value_end > value_start {
+                out.replace_range(value_start..value_end, REDACTED);
+                search = value_start + REDACTED.len();
+                continue;
+            }
+        }
+        search = at + 1;
+    }
+    out
+}
+
 fn redact_line(line: &str) -> String {
+    let line = redact_json_pairs(line);
+    let line = redact_query_pairs(&line);
+    let line = line.as_str();
     // 1. A line whose key names a credential: everything after the separator is
     //    the value, so it goes. Containers (`"env": {`) are left alone.
     if let Some(pos) = line.find([':', '=']) {
@@ -255,6 +347,18 @@ mod tests {
     }
 
     /// "task-skill" contains the literal sequence `sk-`; it is not a credential.
+    /// A compact JSON line has one key per object; the token is not at the
+    /// start of the line, so a line-start rule alone would print it.
+    #[test]
+    fn a_compact_json_line_hides_a_nested_credential() {
+        let raw = r#"{"mcpServers":{"s":{"command":"npx","env":{"API_TOKEN":"sk-live-99887766"},"url":"https://host/mcp?api_key=opaque99887766&mode=fast"}}}"#;
+        let out = redact_text(raw);
+        assert!(!out.contains("sk-live-99887766"), "{out}");
+        assert!(!out.contains("opaque99887766"), "{out}");
+        assert!(out.contains("mode=fast"), "a harmless parameter stays");
+        assert!(out.contains(REDACTED));
+    }
+
     #[test]
     fn prefix_only_matches_at_a_value_start() {
         let line = "path = \"/Users/me/task-skill/thing\"";

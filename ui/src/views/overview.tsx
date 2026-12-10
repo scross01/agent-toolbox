@@ -37,7 +37,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             Usage read from <span className="mono">{snapshot.usage.endpoint}</span>.
           </>
         ) : (
-          "Usage is fetched when the Usage destination opens."
+          "Usage is unavailable in this snapshot."
         )}
       </p>
 

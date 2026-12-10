@@ -243,10 +243,12 @@ records, not indexed sessions (3,573 against 1,658 indexed sessions on this
 machine). `/api/v1/agents?include_one_shot=1` agrees with
 `/api/v1/sessions?include_one_shot=1` per agent.
 
-**On demand.** A scan is a filesystem read and never calls the daemon. Usage is
-fetched when it is displayed — the Usage destination, `atb usage`, and
-`atb doctor` (the one scan that needs it, for unused-agent notes) — so an
-unreachable Agents View cannot slow the inventory.
+**One read.** `atb scan` is a filesystem read and never calls the daemon. The
+window's snapshot uses `scan_with_usage`, so usage is fetched once and the rows,
+totals and usage-dependent findings share that answer; opening the app does not
+probe again. `atb doctor` uses the same scan; `atb usage` reads only usage. The
+probe is bounded, so an unreachable daemon delays the first render by at most
+that limit and then reports its own cause.
 
 **Endpoint.** The daemon's runtime record is the default, but ports move: the
 endpoint can be set to any loopback `http://host[:port]` in

@@ -31,6 +31,8 @@ export type SkillState = "shared" | "duplicate" | "drift" | "single";
 export interface Provenance {
   file: string;
   line?: number;
+  /** Absolute form for the desktop opener; `file` is only a label. */
+  path?: string;
 }
 
 export interface RootInfo {
@@ -291,7 +293,7 @@ export interface Snapshot {
   skills: Skill[];
   findings: Finding[];
   probes: Probe[];
-  /** Absent until the Usage resource is fetched; a scan never waits on it. */
+  /** Read with the scan; absent when a caller scanned without it. */
   usage?: UsageState;
 }
 

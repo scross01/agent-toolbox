@@ -98,10 +98,16 @@ pub fn save_agentsview_url_at(
             .map_err(|error| format!("cannot create {}: {error}", paths::display(parent)))?;
     }
 
-    let existing = fs::read_to_string(file).unwrap_or_default();
+    // Only `NotFound` means an empty file. A file this build cannot decode is
+    // left alone; treating that error as empty would replace its bytes.
+    let existing = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("cannot read {}: {error}", paths::display(file))),
+    };
     let mut doc = existing
         .parse::<toml_edit::DocumentMut>()
-        .map_err(|error| format!("{} does not parse: {error}", paths::display(file)))?;
+        .map_err(|_error| format!("{} does not parse as TOML", paths::display(file)))?;
     match normalized {
         Some(url) => {
             doc["agentsview_url"] = toml_edit::value(url);
