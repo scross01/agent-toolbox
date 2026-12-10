@@ -160,12 +160,6 @@ export function SkillPanel({
                   {group.file}
                 </span>
                 <CopyPath text={group.file} label="file path" />
-                {!group.broken ? (
-                  <FileActions
-                    file={group.file}
-                    onShow={() => onViewManifest(group.file)}
-                  />
-                ) : null}
                 <button
                   className="copybtn danger"
                   disabled={!canDelete}
@@ -185,6 +179,14 @@ export function SkillPanel({
                       off in {offHere.map(agentName).join(", ")}
                     </span>
                   ) : null}
+                </span>
+              ) : null}
+              {!group.broken ? (
+                <span className="fileactions-row">
+                  <FileActions
+                    file={group.file}
+                    onShow={() => onViewManifest(group.file)}
+                  />
                 </span>
               ) : null}
               {group.elsewhere.map((copy) => {

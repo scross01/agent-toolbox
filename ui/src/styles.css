@@ -1169,6 +1169,11 @@ table.jack tbody tr.rowsel:hover td.name {
   align-items: center;
 }
 
+.fileactions-row {
+  display: flex;
+  padding-top: 2px;
+}
+
 .fileactions-main {
   border-radius: 3px 0 0 3px;
 }
