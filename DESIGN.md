@@ -189,9 +189,10 @@ provenance: `Scanned 14 locations · 3 min ago` plus a `Rescan` action.
 
 Counts are **unfiltered totals** (see *Severity and state*, below): narrowing a
 table or the matrix never moves a rail count, so the badge can always be trusted
-as the size of the problem. Usage is the one count that can be genuinely unknown;
-it renders as `—`, never `0`, whenever Agents View cannot answer (see *Usage
-unavailable*).
+as the size of the problem. Two counts can be genuinely unknown: Usage, when
+Agents View cannot answer, and an agent's MCP count, when one of its sources
+cannot be read (Nod's database while the app is closed). Each renders as `—`,
+never `0`.
 
 **Inspector.** Not a metadata drawer — the evidence plane. For any selected row:
 source file path in mono, line number, the native snippet as the core read it
@@ -228,11 +229,14 @@ field, not a table with ticks.
     exists but with a different command, args, URL, env or headers than its
     siblings. Divergence is decided on normalised config values, never on the
     file's text or its format.
-- Hovering a port previews that agent's native snippet in a 6px-raised tooltip
-  surface anchored to the port; clicking selects and drives the inspector.
-- Keyboard: arrow keys move port to port, `Enter` opens the inspector.
+- Hovering a port previews the snippet the core read for that port — its
+  normalised form when the source has no line — in a tooltip raised 6px above the
+  canvas and anchored beside the port; clicking selects and drives the
+  inspector.
+- Keyboard: arrow keys move focus to the next declared port, skipping a cell
+  with no server; `Enter` opens the inspector.
 - A server name one agent declares in two files stays one row and one port: the
-  port's title lists every file, and the inspector names the file its selection
+  port's preview names every file, and the inspector names the file its selection
   holds, so two declarations are never read as one.
 - A legend sits under the matrix as four inline items in micro-label type — it is
   a key, not a card row.
@@ -369,13 +373,19 @@ core decides and the surfaces only read the answer.
 | `file` | muted ink | this agent's own config file, in a format the editor writes (JSON, JSONC, TOML): editable here |
 | `shared` | muted ink | read in from another agent's file: only that owner can toggle it |
 | `read` | `--lamp-attention` | a file Agent Toolbox reads but cannot edit: YAML, or a server map at the root or under a nested key |
-| `app` | `--lamp-attention` | stored in the application's own database: change it inside the app |
+| `app` | `--lamp-attention` | stored in the application's own database (Cherry Studio, Nod): change it inside the app |
 
 Double-click toggles only a `file` row. The inspector shows the toggle for those
 and states the reason for the other three. `read` is not `app`: the first is a
 limit of this editor that may close, the second is a write another product owns. A row that
 is not writable here is still listed in full — with its port state, provenance and
 secret marks — because the inventory is the fact, not the affordance.
+
+Nod is the one source that comes and goes: its database listens only while Nod
+runs, so the scan queries it then and starts nothing. With Nod closed no rows are
+listed and the agent's MCP count is `—`, not `0`. A table this build does not
+understand is the same: unknown, and never a finding, because Nod owns its schema
+and promises no compatibility.
 
 ### Writes and undo
 

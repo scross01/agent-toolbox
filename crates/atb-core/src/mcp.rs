@@ -11,16 +11,37 @@ mod findings;
 mod readers;
 
 use findings::{detect_divergence, secret_finding, unrecognised_shape};
-use readers::{normalise, read_db, read_json, read_toml, read_yaml, read_yaml_list, Entry};
+use readers::{
+    normalise, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list, Entry, NodRead,
+};
 
 use crate::model::{Finding, FindingKind, McpServer, Probe, ProbeResult, Provenance};
-use crate::registry::{self, McpFormat};
+use crate::registry::{self, McpDbKind, McpFormat};
 use std::fs;
 
 pub struct McpReadout {
     pub servers: Vec<McpServer>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
+    /// Agents with at least one source that could not be read. Their own count
+    /// is unknown, not zero, so the caller must not print a number for them.
+    pub unknown: Vec<String>,
+}
+
+impl McpReadout {
+    /// The count of servers an agent declares itself, or `None` when a source
+    /// that could declare them could not be read.
+    pub fn own_count(&self, agent: &str) -> Option<usize> {
+        if self.unknown.iter().any(|id| id == agent) {
+            return None;
+        }
+        Some(
+            self.servers
+                .iter()
+                .filter(|server| server.agent == agent && !server.shared)
+                .count(),
+        )
+    }
 }
 
 pub fn read_all() -> McpReadout {
@@ -28,6 +49,7 @@ pub fn read_all() -> McpReadout {
         servers: Vec::new(),
         findings: Vec::new(),
         probes: Vec::new(),
+        unknown: Vec::new(),
     };
 
     let tables = registry::tables();
@@ -70,6 +92,7 @@ pub fn read_all() -> McpReadout {
                     )
                     .about(source.owners.iter().copied()),
                 );
+                note_unknown(&mut out, source.owners);
                 continue;
             }
         };
@@ -105,6 +128,7 @@ pub fn read_all() -> McpReadout {
                     out.probes[probe_at].detail = Some(detail);
                     out.findings
                         .push(finding.about(source.owners.iter().copied()));
+                    note_unknown(&mut out, source.owners);
                 }
                 publish(
                     &mut out,
@@ -127,6 +151,7 @@ pub fn read_all() -> McpReadout {
                     )
                     .about(source.owners.iter().copied()),
                 );
+                note_unknown(&mut out, source.owners);
             }
         }
     }
@@ -151,34 +176,12 @@ pub fn read_all() -> McpReadout {
             continue;
         }
 
-        match read_db(&path, source.table) {
-            Ok(servers) => {
-                out.probes.push(Probe {
-                    path: display.clone(),
-                    label: source.label.to_string(),
-                    result: ProbeResult::Found,
-                    detail: Some(format!("`{}` table in the app database", source.table)),
-                });
-                publish(&mut out, servers, source.owners, &[], &display, "", None);
-            }
-            Err(detail) => {
-                out.probes.push(Probe {
-                    path: display.clone(),
-                    label: source.label.to_string(),
-                    result: ProbeResult::Unreadable,
-                    detail: Some(detail.clone()),
-                });
-                out.findings.push(
-                    Finding::new(
-                        FindingKind::ConfigUnreadable,
-                        format!("{} database cannot be read", source.label),
-                        format!("{display}: {detail}. Its servers are unknown, not zero."),
-                        Provenance::new(display.clone(), None),
-                        None,
-                    )
-                    .about(source.owners.iter().copied()),
-                );
-            }
+        match source.kind {
+            McpDbKind::Sqlite => match read_db(&path, source.table) {
+                Ok(servers) => found(&mut out, source, &display, servers),
+                Err(detail) => unreadable(&mut out, source, &display, detail, true),
+            },
+            McpDbKind::Postgres => publish_nod(&mut out, source, &display, read_nod(&path)),
         }
     }
 
@@ -186,6 +189,80 @@ pub fn read_all() -> McpReadout {
     out.servers
         .sort_by(|a, b| a.name.cmp(&b.name).then(a.agent.cmp(&b.agent)));
     out
+}
+
+/// A source that answered: a found probe, then its rows.
+fn found(
+    out: &mut McpReadout,
+    source: &registry::McpDbSource,
+    display: &str,
+    servers: Vec<(String, Entry)>,
+) {
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Found,
+        detail: Some(format!("`{}` table in the app database", source.table)),
+    });
+    publish(out, servers, source.owners, &[], display, "", None);
+}
+
+/// A source that could not be read: its owners' counts become unknown. A file
+/// the user owns raises a blocker; a schema the vendor owns does not.
+fn unreadable(
+    out: &mut McpReadout,
+    source: &registry::McpDbSource,
+    display: &str,
+    detail: String,
+    finding: bool,
+) {
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Unreadable,
+        detail: Some(detail.clone()),
+    });
+    note_unknown(out, source.owners);
+    if finding {
+        out.findings.push(
+            Finding::new(
+                FindingKind::ConfigUnreadable,
+                format!("{} database cannot be read", source.label),
+                format!("{display}: {detail}. Its servers are unknown, not zero."),
+                Provenance::new(display.to_string(), None),
+                None,
+            )
+            .about(source.owners.iter().copied()),
+        );
+    }
+}
+
+/// Nod's answer: rows, a closed app, or a table this build does not understand.
+/// Only the last two leave the count unknown, and neither is the user's fault.
+fn publish_nod(out: &mut McpReadout, source: &registry::McpDbSource, display: &str, read: NodRead) {
+    match read {
+        NodRead::Servers(servers) => found(out, source, display, servers),
+        NodRead::NotRunning => {
+            note_unknown(out, source.owners);
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: Some(format!("`{}` table, database not running", source.table)),
+            });
+        }
+        NodRead::Unreadable(detail) => unreadable(out, source, display, detail, false),
+    }
+}
+
+/// Record that an agent's server list could not be known. The count is then
+/// `None`, so every surface shows `—` instead of a false zero.
+fn note_unknown(out: &mut McpReadout, owners: &[&str]) {
+    for owner in owners {
+        if !out.unknown.iter().any(|id| id == owner) {
+            out.unknown.push((*owner).to_string());
+        }
+    }
 }
 
 /// Turn one parsed server list into rows: a plaintext-secret finding, plus one
@@ -255,6 +332,7 @@ mod tests {
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut out,
@@ -266,6 +344,74 @@ mod tests {
             Some((McpFormat::Json, "mcpServers")),
         );
         out
+    }
+
+    fn nod_source() -> crate::registry::McpDbSource {
+        crate::registry::McpDbSource {
+            path: crate::platform::macos(
+                "~/Library/Application Support/nod/profiles/local/database/data",
+            ),
+            table: "discovered_connections",
+            kind: McpDbKind::Postgres,
+            owners: &["nod"],
+            label: "Nod",
+        }
+    }
+
+    fn empty_readout() -> McpReadout {
+        McpReadout {
+            servers: Vec::new(),
+            findings: Vec::new(),
+            probes: Vec::new(),
+            unknown: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_nod_schema_failure_is_unknown_and_raises_no_finding() {
+        let mut out = empty_readout();
+        publish_nod(
+            &mut out,
+            &nod_source(),
+            "~/nod/database/data",
+            NodRead::Unreadable("column \"display_name\" does not exist".into()),
+        );
+
+        assert!(out.findings.is_empty(), "Nod owns its schema: no finding");
+        assert_eq!(out.own_count("nod"), None);
+        assert!(matches!(out.probes[0].result, ProbeResult::Unreadable));
+        assert_eq!(
+            out.probes[0].detail.as_deref(),
+            Some("column \"display_name\" does not exist")
+        );
+    }
+
+    #[test]
+    fn a_nod_answer_with_no_rows_is_a_known_zero() {
+        let mut out = empty_readout();
+        publish_nod(
+            &mut out,
+            &nod_source(),
+            "~/nod/database/data",
+            NodRead::Servers(Vec::new()),
+        );
+
+        assert!(out.findings.is_empty());
+        assert_eq!(out.own_count("nod"), Some(0));
+        assert!(matches!(out.probes[0].result, ProbeResult::Found));
+    }
+
+    #[test]
+    fn an_unread_source_makes_the_agents_count_unknown() {
+        let mut out = read_one_json(r#"{"mcpServers":{"s":{"command":"run"}}}"#);
+        assert_eq!(out.own_count("x"), Some(1));
+        assert_eq!(out.own_count("other"), Some(0));
+
+        // One source could not be read, so this agent's own list is unknown,
+        // even though other rows are present.
+        note_unknown(&mut out, &["x"]);
+        assert_eq!(out.own_count("x"), None);
+        assert_eq!(out.own_count("other"), Some(0));
     }
 
     #[test]
@@ -341,6 +487,7 @@ mod tests {
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut out,
@@ -375,6 +522,7 @@ mod tests {
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut out,
@@ -418,6 +566,7 @@ mod tests {
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut out,
@@ -695,6 +844,7 @@ disabled = true
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut out,
@@ -712,6 +862,7 @@ disabled = true
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut nested,
@@ -728,6 +879,7 @@ disabled = true
             servers: Vec::new(),
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         publish(
             &mut database,

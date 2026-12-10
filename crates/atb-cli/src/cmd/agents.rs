@@ -40,7 +40,9 @@ pub(crate) fn run(state: StateFilter, json: bool, p: &Paint) -> i32 {
                 },
                 state_word(a.state).to_string(),
                 surface_label(a),
-                count_cell(a.mcp_servers, a.mcp_shared),
+                a.mcp_servers
+                    .map(|own| count_cell(own, a.mcp_shared))
+                    .unwrap_or_else(|| "—".into()),
                 count_cell(a.skills, a.skills_shared),
                 a.sessions
                     .map(|s| s.to_string())

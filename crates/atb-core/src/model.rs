@@ -172,8 +172,9 @@ pub struct Agent {
     pub roots: Vec<RootInfo>,
     /// Per-surface detection: cli, desktop, ide. Empty never happens once detect runs.
     pub surfaces: Vec<SurfaceState>,
-    /// Servers and skills declared in the agent's own configuration.
-    pub mcp_servers: usize,
+    /// Servers the agent declares in its own configuration. `None` when a
+    /// source that could declare them could not be read: unknown, never zero.
+    pub mcp_servers: Option<usize>,
     pub skills: usize,
     /// Entries the agent also loads from another vendor's file or a shared hub.
     pub mcp_shared: usize,

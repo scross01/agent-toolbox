@@ -38,11 +38,7 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
     forget_readers_that_are_absent(&agents, &mut mcp_readout, &mut skills_readout);
 
     for agent in agents.iter_mut() {
-        agent.mcp_servers = mcp_readout
-            .servers
-            .iter()
-            .filter(|s| s.agent == agent.id && !s.shared)
-            .count();
+        agent.mcp_servers = mcp_readout.own_count(&agent.id);
         agent.mcp_shared = mcp_readout
             .servers
             .iter()
@@ -268,7 +264,7 @@ mod tests {
             binary: None,
             roots: Vec::new(),
             surfaces: Vec::new(),
-            mcp_servers: 0,
+            mcp_servers: Some(0),
             skills: 0,
             mcp_shared: 0,
             skills_shared: 0,
@@ -345,6 +341,7 @@ mod tests {
             ],
             findings: Vec::new(),
             probes: Vec::new(),
+            unknown: Vec::new(),
         };
         let mut skills = SkillsReadout {
             skills: vec![skill(&["reader", "gone"])],

@@ -510,8 +510,10 @@ pub const AGENTS: &[AgentDef] = &[
         app: "Muse",
         linux_app: "",
     },
-    // Nod runs a local VM (Lima) per install and keeps everything inside it, so
-    // there is no file on this side to point at either.
+    // Nod runs a local VM (Lima) per install and keeps its settings and skills
+    // inside it, so there is no config file on this side. Its MCP connections
+    // are the exception: the profile's PostgreSQL database holds them, and
+    // `MCP_DB_SOURCES` reads that table.
     AgentDef {
         id: "nod",
         name: "Nod",

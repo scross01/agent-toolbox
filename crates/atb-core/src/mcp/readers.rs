@@ -105,6 +105,133 @@ pub(super) fn read_db(path: &std::path::Path, table: &str) -> Result<Vec<(String
     Ok(out)
 }
 
+/// One Nod connection's `paths` value, as an MCP entry. Nod stores one path per
+/// account and marks it `kind: "mcp"`; other kinds are API or CLI connections,
+/// which are not MCP servers. A connection that needs a new sign-in, or one that
+/// a later connection replaced, stays a disabled port.
+pub(super) fn nod_entry(paths: &serde_json::Value, enabled: bool) -> Option<Entry> {
+    let url = paths
+        .as_array()?
+        .iter()
+        .find(|path| path.get("kind").and_then(serde_json::Value::as_str) == Some("mcp"))?
+        .get("endpoint")
+        .and_then(serde_json::Value::as_str)?;
+    let mut e = Entry::new();
+    e.url = Some(url.to_string());
+    e.transport = Some(Transport::Http);
+    e.enabled = enabled;
+    Some(e)
+}
+
+/// What one read of Nod's database found.
+pub(super) enum NodRead {
+    /// The rows the table holds. An empty list is a real zero.
+    Servers(Vec<(String, Entry)>),
+    /// The app's server is not listening: a closed app, not a fault.
+    NotRunning,
+    /// The server answered, but the table could not be read. Nod owns this
+    /// schema and promises no compatibility, so this is unknown, not a fault of
+    /// the user's configuration.
+    Unreadable(String),
+}
+
+/// Read Nod's connections from the PostgreSQL server of its local profile. The
+/// app owns that server and its schema, so this reader only asks: it starts
+/// nothing, writes nothing, and a schema it does not understand is `Unreadable`
+/// rather than an error the caller must report as a finding.
+pub(super) fn read_nod(data_dir: &std::path::Path) -> NodRead {
+    let pid_file = data_dir.join("postmaster.pid");
+    let Ok(pid) = std::fs::read_to_string(&pid_file) else {
+        return NodRead::NotRunning;
+    };
+    let Some(port) = pid
+        .lines()
+        .nth(3)
+        .and_then(|line| line.trim().parse::<u16>().ok())
+    else {
+        return NodRead::Unreadable(format!("{} names no port", pid_file.display()));
+    };
+
+    let Some(database) = data_dir.parent() else {
+        return NodRead::Unreadable("the Nod database directory has no parent".into());
+    };
+    let state_file = database.join("state.json");
+    let state: serde_json::Value = match std::fs::read_to_string(&state_file)
+        .map_err(|error| error.to_string())
+        .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
+    {
+        Ok(state) => state,
+        Err(error) => return NodRead::Unreadable(format!("{}: {error}", state_file.display())),
+    };
+    let Some(password) = state.get("password").and_then(serde_json::Value::as_str) else {
+        return NodRead::Unreadable(format!(
+            "{} holds no database password",
+            state_file.display()
+        ));
+    };
+
+    let mut config = postgres::Config::new();
+    config
+        .host("127.0.0.1")
+        .port(port)
+        .user("nod")
+        .dbname("nod")
+        .password(password)
+        .connect_timeout(std::time::Duration::from_millis(400));
+    let mut client = match config.connect(postgres::NoTls) {
+        Ok(client) => client,
+        Err(error) if server_is_down(&error) => return NodRead::NotRunning,
+        Err(error) => return NodRead::Unreadable(error.to_string()),
+    };
+
+    let rows = match client.query(
+        "select coalesce(display_name, name) as label, paths::text as paths, \
+         reconnect_required, replaced_at is not null as replaced \
+         from discovered_connections",
+        &[],
+    ) {
+        Ok(rows) => rows,
+        Err(error) => return NodRead::Unreadable(error.to_string()),
+    };
+
+    let mut out = Vec::new();
+    for row in rows {
+        let (Ok(label), Ok(paths), Ok(reconnect), Ok(replaced)) = (
+            row.try_get::<_, String>(0),
+            row.try_get::<_, String>(1),
+            row.try_get::<_, bool>(2),
+            row.try_get::<_, bool>(3),
+        ) else {
+            return NodRead::Unreadable("the connection table has an unexpected shape".into());
+        };
+        let Ok(paths) = serde_json::from_str::<serde_json::Value>(&paths) else {
+            continue;
+        };
+        if let Some(entry) = nod_entry(&paths, !reconnect && !replaced) {
+            out.push((label, entry));
+        }
+    }
+    NodRead::Servers(out)
+}
+
+/// A refused or timed-out connection means the app's server is not up. Any other
+/// error is the app's own database telling us something is wrong with it.
+fn server_is_down(error: &postgres::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
+    while let Some(current) = source {
+        if let Some(io) = current.downcast_ref::<std::io::Error>() {
+            return matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionRefused
+                    | std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::NotFound
+            );
+        }
+        source = current.source();
+    }
+    false
+}
+
 /// The database columns are JSON text; anything that does not parse is treated
 /// as empty rather than failing the whole table.
 pub(super) fn entry_from_db(
@@ -762,4 +889,77 @@ fn normalised_text(
     let mut root = Map::new();
     root.insert(name.to_string(), Value::Object(body));
     serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nod_paths(kind: &str) -> serde_json::Value {
+        serde_json::json!([{
+            "id": "5ec1366b-54aa-4fb5-b948-2278356866fb",
+            "auth": "x-api-key",
+            "kind": kind,
+            "endpoint": "https://mcp.exa.ai/mcp"
+        }])
+    }
+
+    #[test]
+    fn a_nod_mcp_path_becomes_a_remote_entry() {
+        let entry = nod_entry(&nod_paths("mcp"), true).expect("an entry");
+        assert_eq!(entry.url.as_deref(), Some("https://mcp.exa.ai/mcp"));
+        assert_eq!(entry.transport, Some(Transport::Http));
+        assert!(entry.enabled);
+    }
+
+    #[test]
+    fn other_nod_path_kinds_are_not_mcp() {
+        assert!(nod_entry(&nod_paths("http"), true).is_none());
+        assert!(nod_entry(&serde_json::json!([]), true).is_none());
+    }
+
+    #[test]
+    fn a_nod_connection_that_needs_signing_in_is_disabled() {
+        let entry = nod_entry(&nod_paths("mcp"), false).expect("an entry");
+        assert!(!entry.enabled);
+    }
+
+    #[test]
+    fn a_stopped_nod_database_reads_as_not_running() {
+        // A port that was just free: bind a socket, learn its number, drop it.
+        // Nothing listens there, so the connect is refused the way a closed app's
+        // database refuses it.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("a free port")
+            .local_addr()
+            .expect("an address")
+            .port();
+
+        let root = std::env::temp_dir().join(format!("atb-nod-stopped-{}", std::process::id()));
+        let data = root.join("database/data");
+        std::fs::create_dir_all(&data).expect("the scratch directory");
+        std::fs::write(
+            root.join("database/state.json"),
+            format!(
+                r#"{{"version":1,"password":"{}","ready":true}}"#,
+                "a".repeat(64)
+            ),
+        )
+        .expect("the app's database settings");
+        std::fs::write(
+            data.join("postmaster.pid"),
+            format!("99999\n{}\n0\n{port}\n", data.display()),
+        )
+        .expect("a lock file");
+
+        let read = read_nod(&data);
+        std::fs::remove_dir_all(&root).ok();
+        match read {
+            NodRead::NotRunning => {}
+            NodRead::Servers(_) => panic!("a stopped database must not yield rows"),
+            NodRead::Unreadable(error) => {
+                panic!("a stopped database is not unreadable: {error}")
+            }
+        }
+    }
 }

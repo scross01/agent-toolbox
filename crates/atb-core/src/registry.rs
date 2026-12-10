@@ -84,13 +84,24 @@ pub struct McpSource {
     pub label: &'static str,
 }
 
-/// Vendors that keep their server list in a SQLite database instead of a file.
-/// One row per server, with env/args/headers as JSON text columns.
+/// How an application database is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpDbKind {
+    /// A SQLite file, opened read-only. One row per server.
+    Sqlite,
+    /// A PostgreSQL data directory. The app's own server listens on a loopback
+    /// port while the app runs; the reader queries it and starts nothing.
+    Postgres,
+}
+
+/// Vendors that keep their server list in a database instead of a file.
 #[derive(Debug)]
 pub struct McpDbSource {
+    /// The SQLite file, or the PostgreSQL data directory.
     pub path: ScanPath,
-    /// Table holding one row per server; see `mcp::read_db` for the columns.
+    /// Table holding one row per server; see `mcp::read_db` and `mcp::read_nod`.
     pub table: &'static str,
+    pub kind: McpDbKind,
     pub owners: &'static [&'static str],
     pub label: &'static str,
 }
@@ -120,6 +131,7 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // the modules behind them stay private to this one.
 pub use agents::AGENTS;
 pub use mcp_sources::{MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
+
 pub use overlay::Merged;
 pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
@@ -789,6 +801,32 @@ mod tests {
     }
 
     /// Grok Build and MiniMax Code each keep their server list and skill links
+    /// Nod has one local profile, always named `local`; the id under
+    /// `~/.nod-desktop` names its VM, not another profile. This pins the three
+    /// documented locations, including Linux, where the app is a Flatpak.
+    #[test]
+    fn nod_declares_one_local_profile_on_each_platform() {
+        let nod: Vec<_> = super::MCP_DB_SOURCES
+            .iter()
+            .filter(|source| source.owners.contains(&"nod"))
+            .collect();
+        assert_eq!(nod.len(), 3, "one database per platform");
+        for source in &nod {
+            assert_eq!(source.table, "discovered_connections");
+            assert!(matches!(source.kind, super::McpDbKind::Postgres));
+            assert_eq!(source.owners, ["nod"]);
+            assert!(
+                source.path.raw.ends_with("/profiles/local/database/data"),
+                "{}",
+                source.path.raw
+            );
+        }
+        let raws: Vec<&str> = nod.iter().map(|source| source.path.raw).collect();
+        assert!(raws.contains(&"~/Library/Application Support/nod/profiles/local/database/data"));
+        assert!(raws.contains(&"~/.var/app/io.n8n.Nod/config/nod/profiles/local/database/data"));
+        assert!(raws.contains(&"AppData/Roaming/nod/profiles/local/database/data"));
+    }
+
     /// in one data directory, and neither vendor documents a Windows location
     /// for them, so both are home-relative on every platform.
     #[test]

@@ -49,7 +49,8 @@ export interface Agent {
   binary?: string;
   roots: RootInfo[];
   surfaces: SurfaceState[];
-  mcp_servers: number;
+  /** `null` when a source that could declare servers could not be read. */
+  mcp_servers: number | null;
   skills: number;
   mcp_shared: number;
   skills_shared: number;

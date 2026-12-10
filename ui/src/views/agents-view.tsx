@@ -45,6 +45,13 @@ export function AgentTable({
     copy.sort((a, b) => {
       const av = a[sort.key as keyof Agent];
       const bv = b[sort.key as keyof Agent];
+      // An unknown MCP count is not a small number: it sorts after every known
+      // count, in either direction.
+      if (sort.key === "mcp_servers") {
+        if (av === null && bv === null) return 0;
+        if (av === null) return 1;
+        if (bv === null) return -1;
+      }
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * sort.dir;
       return String(av ?? "").localeCompare(String(bv ?? "")) * sort.dir;
     });
@@ -126,9 +133,24 @@ export function AgentTable({
                 <td>
                   <SurfaceChips agent={agent} />
                 </td>
-                <td className="num" title={`${agent.mcp_shared} read in from other agents`}>
-                  {agent.mcp_servers}
-                  {agent.mcp_shared > 0 ? <span className="micro"> +{agent.mcp_shared}</span> : null}
+                <td
+                  className="num"
+                  title={
+                    agent.mcp_servers === null
+                      ? "Unknown: a source that lists these servers could not be read"
+                      : `${agent.mcp_shared} read in from other agents`
+                  }
+                >
+                  {agent.mcp_servers === null ? (
+                    <span aria-label="unknown">—</span>
+                  ) : (
+                    <>
+                      {agent.mcp_servers}
+                      {agent.mcp_shared > 0 ? (
+                        <span className="micro"> +{agent.mcp_shared}</span>
+                      ) : null}
+                    </>
+                  )}
                 </td>
                 <td
                   className="num"

@@ -111,7 +111,11 @@ state of *installed*, *config only*, or *not found*.
 **MCP.** A matrix of servers by agent over a unified shape: `command`/`args`/
 `env`, `url`/`headers`, and transport, normalised from each vendor's format.
 Secrets are detected and redacted by default, and the finding says which file
-holds the plaintext.
+holds the plaintext. Most vendors declare servers in a config file; Cherry
+Studio and Nod keep them in an application database, so those rows are read-only.
+Nod's servers come from the PostgreSQL database of its local profile. The scan
+queries that database while Nod runs and never starts it; with Nod closed, the
+agent's MCP count is unknown, not zero.
 
 **Skills.** Installed skills per agent, per-skill reach across agents, the
 symlink and copy relationships between them, duplicate and drift findings,

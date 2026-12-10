@@ -1,7 +1,7 @@
 //! MCP sources: the files an agent declares its servers in, and the application
 //! databases that hold them instead.
 
-use super::{McpDbSource, McpFormat, McpSource};
+use super::{McpDbKind, McpDbSource, McpFormat, McpSource};
 use crate::platform::{common, linux, macos, unix, windows};
 
 pub const MCP_SOURCES: &[McpSource] = &[
@@ -500,19 +500,55 @@ pub const MCP_DB_SOURCES: &[McpDbSource] = &[
     McpDbSource {
         path: macos("~/Library/Application Support/CherryStudio/Data/cherrystudio.sqlite"),
         table: "mcp_server",
+        kind: McpDbKind::Sqlite,
         owners: &["cherry"],
         label: "Cherry Studio",
     },
     McpDbSource {
         path: linux("~/.config/CherryStudio/Data/cherrystudio.sqlite"),
         table: "mcp_server",
+        kind: McpDbKind::Sqlite,
         owners: &["cherry"],
         label: "Cherry Studio",
     },
     McpDbSource {
         path: windows("AppData/Roaming/CherryStudio/Data/cherrystudio.sqlite"),
         table: "mcp_server",
+        kind: McpDbKind::Sqlite,
         owners: &["cherry"],
         label: "Cherry Studio",
+    },
+    // Nod keeps its MCP connections in the PostgreSQL database of its local
+    // profile: one `discovered_connections` row per account, with `paths`
+    // entries of `kind: "mcp"` holding the endpoint. The app's own server reads
+    // the table, so this row is read-only. No profile is created here; the
+    // reader queries the running server and starts nothing.
+    //
+    // Nod has one local profile, always named `local`; the id under
+    // `~/.nod-desktop` names its private VM, not a second profile. A desktop app
+    // connected to a self-hosted server keeps only the server address and an
+    // encrypted token, and the connections stay on that server, so there is no
+    // second local profile to declare. On Linux the app is a Flatpak, so the
+    // profile sits under the sandbox path, not `~/.config`.
+    McpDbSource {
+        path: macos("~/Library/Application Support/nod/profiles/local/database/data"),
+        table: "discovered_connections",
+        kind: McpDbKind::Postgres,
+        owners: &["nod"],
+        label: "Nod",
+    },
+    McpDbSource {
+        path: linux("~/.var/app/io.n8n.Nod/config/nod/profiles/local/database/data"),
+        table: "discovered_connections",
+        kind: McpDbKind::Postgres,
+        owners: &["nod"],
+        label: "Nod",
+    },
+    McpDbSource {
+        path: windows("AppData/Roaming/nod/profiles/local/database/data"),
+        table: "discovered_connections",
+        kind: McpDbKind::Postgres,
+        owners: &["nod"],
+        label: "Nod",
     },
 ];
