@@ -11,7 +11,7 @@ import {
   sortedAgents,
 } from "../skill-parts";
 import type { Selection, Skill, Snapshot, View } from "../types";
-import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
+import { FileActions } from "../file-actions";
 
 /// One skill: where its files are, who reads them, and what the install record
 /// says about them.
@@ -53,10 +53,6 @@ export function SkillPanel({
   );
   // One block per file, with the links that reach it nested under it.
   const skillGroups = groupCopies(skill.copies ?? [], agentName);
-  // The first file group with content: a broken link has no SKILL.md to show.
-  const viewGroup = skillGroups.find((group) => !group.broken);
-  // A group names its directory; the editor opens the file inside it.
-  const viewFile = viewGroup ? `${viewGroup.file}/SKILL.md` : null;
   // The copy the upstream check compares against the tree: the hub copy first,
   // else the first copy. Keying the check by it remounts it per skill, so
   // switching skills clears a previous check's result.
@@ -80,48 +76,6 @@ export function SkillPanel({
           <span className="value plain">{skill.description}</span>
         </div>
       ) : null}
-      {/* Under the description, where a reader decides what to do next:
-          the file itself is the first answer, not the last. */}
-      <div className="actions">
-        {desktopInvoke ? (
-          <>
-            <button
-              className="btn"
-              disabled={!viewGroup}
-              title={
-                viewGroup
-                  ? `Show ${viewGroup.file} in the file manager`
-                  : "No copy of this skill is on disk."
-              }
-              onClick={() => viewGroup && openOnDisk("reveal", viewGroup.file)}
-            >
-              {REVEAL_LABEL}
-            </button>
-            <button
-              className="btn"
-              disabled={!viewFile}
-              title={viewFile ? `Open ${viewFile}` : "No copy of this skill is on disk."}
-              onClick={() => viewFile && openOnDisk("edit", viewFile)}
-            >
-              Edit in file
-            </button>
-          </>
-        ) : null}
-        <button
-          className="btn"
-          disabled={!viewGroup}
-          title={
-            viewGroup
-              ? `Read ${viewGroup.file}/SKILL.md`
-              : "Every copy of this skill is a broken link, so there is no file to read."
-          }
-          onClick={() => {
-            if (viewGroup) onViewManifest(viewGroup.file);
-          }}
-        >
-          View SKILL.md
-        </button>
-      </div>
       <div
         className="field"
         title={
@@ -206,6 +160,12 @@ export function SkillPanel({
                   {group.file}
                 </span>
                 <CopyPath text={group.file} label="file path" />
+                {!group.broken ? (
+                  <FileActions
+                    file={group.file}
+                    onShow={() => onViewManifest(group.file)}
+                  />
+                ) : null}
                 <button
                   className="copybtn danger"
                   disabled={!canDelete}

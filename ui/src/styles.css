@@ -1161,6 +1161,74 @@ table.jack tbody tr.rowsel:hover td.name {
   opacity: 0.3;
   cursor: not-allowed;
 }
+/* ---------- per-file actions ---------- */
+
+.fileactions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fileactions-main {
+  border-radius: 3px 0 0 3px;
+}
+
+.fileactions-caret {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  width: 24px;
+  margin-left: -1px;
+  border: 1px solid var(--rule-strong);
+  border-left: 0;
+  border-radius: 0 3px 3px 0;
+  color: var(--ink-muted);
+  background: transparent;
+}
+
+.fileactions-caret:hover,
+.fileactions-caret[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--panel-raised);
+}
+
+.filemenu {
+  position: fixed;
+  z-index: 40;
+  min-width: 176px;
+  padding: 4px;
+  background: var(--panel-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.filemenu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+}
+
+.filemenu-item:hover,
+.filemenu-item:focus-visible {
+  background: var(--panel-inset);
+}
+
+.filemenu-item:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
 
 .copyblock {
   display: flex;
