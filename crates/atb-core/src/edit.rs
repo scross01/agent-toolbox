@@ -77,6 +77,12 @@ fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<
         ));
     }
 
+    if server.managed {
+        return Err(format!(
+            "`{name}` is a bundle its app launches; enable or disable it inside the app."
+        ));
+    }
+
     // The capability is the core's fact, not a guess from the file extension:
     // a YAML source is readable but its write would have nothing to edit.
     if !server.writable {
@@ -597,6 +603,7 @@ mod tests {
             redacted: Vec::new(),
             read_only: false,
             writable: true,
+            managed: false,
         }
     }
 

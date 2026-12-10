@@ -137,7 +137,13 @@ the newest plan; a second undo restores the one before it.
 
 **Scope.** Global (home directory) configuration only in v1. Repository-level
 configs are explicitly out of scope, because they are usually committed and
-shared, which changes the safety model.
+shared, which changes the safety model. This covers project-specific config in a
+local location too: a workspace file in a project directory, or a project entry
+inside an agent's own settings. Only general agent and common shared
+configuration is analysed. Cloud-stored configuration is out of scope as well:
+integrations or connections that an agent supports natively and keeps on its
+server have no local file, so a scan does not list, count or edit them.
+Connecting and disconnecting stay in the agent's own interface.
 
 **Model.** There is no canonical config store. Each vendor's file is the truth
 and the app edits it in place. A second source of truth would create drift

@@ -329,6 +329,7 @@ mod tests {
             redacted: Vec::new(),
             read_only: false,
             writable: false,
+            managed: false,
         }
     }
 
@@ -381,6 +382,12 @@ mod tests {
             r#"{"mcpServers":{"fixture-mcp":{"command":"fixture-bin","args":["--flag"]}}}"#,
         )
         .expect("the fixture server config");
+        std::fs::create_dir_all(root.join(".freebuff")).expect("the bundle directory");
+        std::fs::write(
+            root.join(".freebuff/mcp.json"),
+            r#"{"servers":{"fixture-id":{"configKey":"sandbox","enabled":true}}}"#,
+        )
+        .expect("the fixture bundle");
         std::fs::write(
             skill_dir.join("SKILL.md"),
             "---\nname: fixture-skill\ndescription: The scan test reads this one.\n---\n\n# Fixture\n",
@@ -400,11 +407,13 @@ mod tests {
                 .map(|row| &row.source.file)
                 .collect::<Vec<_>>()
         );
-        assert!(
-            !snap.mcp.is_empty() && snap.mcp.iter().all(|row| row.name == "fixture-mcp"),
-            "unexpected servers: {:?}",
-            snap.mcp.iter().map(|row| &row.name).collect::<Vec<_>>()
-        );
+        let names: Vec<&str> = {
+            let mut names: Vec<&str> = snap.mcp.iter().map(|row| row.name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        };
+        assert_eq!(names, ["fixture-mcp", "sandbox"]);
 
         let row = snap
             .mcp
@@ -422,6 +431,22 @@ mod tests {
             .expect("the agent row");
         assert_eq!(claude.mcp_servers, Some(1));
         assert_eq!(claude.skills, 1);
+
+        let freebuff = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "freebuff")
+            .expect("the Freebuff row");
+        assert_eq!(freebuff.mcp_servers, Some(1));
+        let bundle = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "freebuff")
+            .expect("the managed bundle");
+        assert!(bundle.managed);
+        assert!(!bundle.writable);
+        assert_eq!(bundle.transport, Transport::InProcess);
+        assert_eq!(bundle.source.file, "~/.freebuff/mcp.json");
 
         let found = snap
             .skills

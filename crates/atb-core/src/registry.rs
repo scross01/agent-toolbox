@@ -86,6 +86,17 @@ pub struct McpSource {
     pub label: &'static str,
 }
 
+/// An application that installs MCP servers as bundles and keeps them in a
+/// wrapper file. A bundle names its server through `configKey`; it has no
+/// command or endpoint of its own because the app launches it. The row is
+/// managed: shown in full, and never toggled from here.
+#[derive(Clone)]
+pub struct McpBundleSource {
+    pub path: ScanPath,
+    pub owners: &'static [&'static str],
+    pub label: &'static str,
+}
+
 /// How an application database is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpDbKind {
@@ -132,7 +143,7 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
 pub use agents::AGENTS;
-pub use mcp_sources::{MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
+pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
 
 pub use overlay::Merged;
 pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
@@ -1212,6 +1223,7 @@ mod tests {
             .iter()
             .map(|source| source.owners)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.owners))
+            .chain(super::MCP_BUNDLE_SOURCES.iter().map(|source| source.owners))
             .chain(super::SKILL_SOURCES.iter().map(|source| source.owners))
             // Every arm, not only the paths some source happens to declare.
             .chain(super::SHARED_READERS.iter().map(|(_, readers)| *readers));
@@ -1324,6 +1336,11 @@ mod tests {
             .iter()
             .map(|source| source.path.raw)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path.raw))
+            .chain(
+                super::MCP_BUNDLE_SOURCES
+                    .iter()
+                    .map(|source| source.path.raw),
+            )
             .chain(super::SKILL_SOURCES.iter().map(|source| source.path.raw))
             .collect();
 

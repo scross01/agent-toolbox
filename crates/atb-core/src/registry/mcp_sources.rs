@@ -1,7 +1,7 @@
 //! MCP sources: the files an agent declares its servers in, and the application
 //! databases that hold them instead.
 
-use super::{McpDbKind, McpDbSource, McpFormat, McpSource};
+use super::{McpBundleSource, McpDbKind, McpDbSource, McpFormat, McpSource};
 use crate::platform::{common, linux, macos, unix, windows};
 
 pub const MCP_SOURCES: &[McpSource] = &[
@@ -552,3 +552,12 @@ pub const MCP_DB_SOURCES: &[McpDbSource] = &[
         label: "Nod",
     },
 ];
+
+/// Servers an application installs as bundles, in a wrapper file rather than a
+/// plain server map. `configKey` names the server; the app's orchestrator runs
+/// it, so the row has no command or endpoint and cannot be toggled here.
+pub const MCP_BUNDLE_SOURCES: &[McpBundleSource] = &[McpBundleSource {
+    path: unix("~/.freebuff/mcp.json"),
+    owners: &["freebuff"],
+    label: "Freebuff Desktop",
+}];

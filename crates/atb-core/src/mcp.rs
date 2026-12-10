@@ -12,7 +12,8 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    normalise, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list, Entry, NodRead,
+    normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list,
+    Entry, NodRead,
 };
 
 use crate::model::{Finding, FindingKind, McpServer, Probe, ProbeResult, Provenance};
@@ -62,49 +63,11 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
-        let display = crate::paths::display(&path);
-
-        if !crate::paths::exists(&path) {
-            out.probes.push(Probe {
-                path: display,
-                label: source.label.to_string(),
-                result: ProbeResult::Absent,
-                detail: None,
-            });
+        let Some((raw, display, probe_at)) =
+            read_file(&mut out, source.label, &path, source.owners)
+        else {
             continue;
-        }
-
-        let raw = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) => {
-                out.probes.push(Probe {
-                    path: display.clone(),
-                    label: source.label.to_string(),
-                    result: ProbeResult::Unreadable,
-                    detail: Some(err.to_string()),
-                });
-                out.findings.push(
-                    Finding::new(
-                        FindingKind::ConfigUnreadable,
-                        format!("{} config cannot be read", source.label),
-                        format!("{}: {err}", display),
-                        Provenance::new(display.clone(), None),
-                        None,
-                    )
-                    .about(source.owners.iter().copied()),
-                );
-                note_unknown(&mut out, source.owners);
-                continue;
-            }
         };
-
-        let probe_at = out.probes.len();
-        out.probes.push(Probe {
-            path: display.clone(),
-            label: source.label.to_string(),
-            result: ProbeResult::Found,
-            detail: None,
-        });
 
         let parsed = match source.format {
             McpFormat::Json | McpFormat::Jsonc => read_json(&raw, source.key),
@@ -138,7 +101,10 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
                     registry::shared_readers(source.path.raw),
                     &display,
                     &raw,
-                    Some((source.format, source.key)),
+                    Origin::File {
+                        format: source.format,
+                        key: source.key,
+                    },
                 )
             }
             Err(detail) => {
@@ -148,6 +114,61 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
                         format!("{} config does not parse", source.label),
                         format!("{display}: {detail}. Its servers are unknown, not zero."),
                         Provenance::new(display.clone(), None),
+                        None,
+                    )
+                    .about(source.owners.iter().copied()),
+                );
+                note_unknown(&mut out, source.owners);
+            }
+        }
+    }
+
+    // Applications that install MCP servers as bundles: the file names them,
+    // but the app launches them, so each row is managed.
+    for source in registry::MCP_BUNDLE_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
+        let Some((raw, display, probe_at)) =
+            read_file(&mut out, source.label, &path, source.owners)
+        else {
+            continue;
+        };
+        match read_bundles(&raw) {
+            Ok(read) => {
+                if !read.unrecognised.is_empty() {
+                    let (result, detail, finding) = unrecognised_shape(
+                        &display,
+                        source.label,
+                        &read.unrecognised,
+                        !read.rows.is_empty(),
+                    );
+                    out.probes[probe_at].result = result;
+                    out.probes[probe_at].detail = Some(detail);
+                    out.findings
+                        .push(finding.about(source.owners.iter().copied()));
+                    note_unknown(&mut out, source.owners);
+                }
+                publish(
+                    &mut out,
+                    read.rows,
+                    source.owners,
+                    &[],
+                    &display,
+                    &raw,
+                    Origin::Bundle,
+                );
+            }
+            Err(detail) => {
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::ConfigUnparseable,
+                        format!("{} config does not parse", source.label),
+                        format!("{display}: {detail}. Its servers are unknown, not zero."),
+                        Provenance::new(display, None),
                         None,
                     )
                     .about(source.owners.iter().copied()),
@@ -198,8 +219,12 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
     let (diverged, labels) = divergence(&out.servers);
     out.findings.extend(diverged);
     for server in &mut out.servers {
-        if let Some(fields) = labels.get(&server.name) {
-            server.divergent = fields.clone();
+        // A managed bundle was not part of the comparison, so it takes no
+        // marker from the declarations that were.
+        if !server.managed {
+            if let Some(fields) = labels.get(&server.name) {
+                server.divergent = fields.clone();
+            }
         }
     }
     out.servers
@@ -221,7 +246,15 @@ fn found(
         detail: Some(format!("`{}` table in the app database", source.table)),
     });
     let before = out.servers.len();
-    publish(out, servers, source.owners, &[], display, "", None);
+    publish(
+        out,
+        servers,
+        source.owners,
+        &[],
+        display,
+        "",
+        Origin::Database,
+    );
     // The rows name the app that owns them, so the panel can say where the
     // change belongs without looking the source up again.
     for row in out.servers.iter_mut().skip(before) {
@@ -294,6 +327,73 @@ fn note_unknown(out: &mut McpReadout, owners: &[&str]) {
     }
 }
 
+/// Resolve one file source and read it, with the probes and findings every
+/// reader shares. `None` means nothing to parse: absent, or unreadable (which
+/// makes the owners' counts unknown).
+fn read_file(
+    out: &mut McpReadout,
+    label: &str,
+    path: &std::path::Path,
+    owners: &[&str],
+) -> Option<(String, String, usize)> {
+    let display = crate::paths::display(path);
+    if !crate::paths::exists(path) {
+        out.probes.push(Probe {
+            path: display,
+            label: label.to_string(),
+            result: ProbeResult::Absent,
+            detail: None,
+        });
+        return None;
+    }
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let probe_at = out.probes.len();
+            out.probes.push(Probe {
+                path: display.clone(),
+                label: label.to_string(),
+                result: ProbeResult::Found,
+                detail: None,
+            });
+            Some((raw, display, probe_at))
+        }
+        Err(err) => {
+            out.probes.push(Probe {
+                path: display.clone(),
+                label: label.to_string(),
+                result: ProbeResult::Unreadable,
+                detail: Some(err.to_string()),
+            });
+            out.findings.push(
+                Finding::new(
+                    FindingKind::ConfigUnreadable,
+                    format!("{label} config cannot be read"),
+                    format!("{display}: {err}"),
+                    Provenance::new(display, None),
+                    None,
+                )
+                .about(owners.iter().copied()),
+            );
+            note_unknown(out, owners);
+            None
+        }
+    }
+}
+
+/// Where a row came from, which decides what the user can do with it.
+#[derive(Clone, Copy)]
+enum Origin {
+    /// A config file, named by its format and key; it may be editable.
+    File {
+        format: McpFormat,
+        key: &'static str,
+    },
+    /// An application database: the app owns the write.
+    Database,
+    /// A bundle the app launches: there is no declaration to edit here.
+    Bundle,
+}
+
 /// Turn one parsed server list into rows: a plaintext-secret finding, plus one
 /// entry per agent that loads the source. A disabled server is a port state,
 /// never a finding.
@@ -304,18 +404,18 @@ fn publish(
     readers: &[&str],
     display: &str,
     raw: &str,
-    // The source's format and its key, or `None` for an application database:
-    // the app owns that write, so the row is neither a config file nor writable
-    // here. A bare map cannot be written either; `writable_under` decides the
-    // rest.
-    file: Option<(McpFormat, &str)>,
+    origin: Origin,
 ) {
-    let read_only = file.is_none();
-    let writable = file.is_some_and(|(format, key)| format.writable_under(key));
+    let read_only = matches!(origin, Origin::Database);
+    let writable = match origin {
+        Origin::File { format, key } => format.writable_under(key),
+        Origin::Database | Origin::Bundle => false,
+    };
     for (name, entry) in parsed {
         let mut base = normalise(&name, entry, owners, readers, display, raw);
         base.read_only = read_only;
         base.writable = writable && !read_only;
+        base.managed = matches!(origin, Origin::Bundle);
         // A shared row is another agent's declaration; only its owner can
         // plan the edit, so the reader's copy is not writable either.
         if let Some(finding) = secret_finding(&base, display, raw) {
@@ -370,7 +470,10 @@ mod tests {
             &[],
             "~/.x.json",
             raw,
-            Some((McpFormat::Json, "mcpServers")),
+            Origin::File {
+                format: McpFormat::Json,
+                key: "mcpServers",
+            },
         );
         out
     }
@@ -529,6 +632,74 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_freebuff_bundle_is_a_managed_row() {
+        let raw = r#"{"servers":{"257be9930f888":{"configKey":"solidcraft","enabled":false,"allowedTools":["find_commands"]}}}"#;
+        let read = read_bundles(raw).expect("the file parses");
+        assert!(read.unrecognised.is_empty());
+
+        let source = crate::registry::MCP_BUNDLE_SOURCES
+            .iter()
+            .find(|source| source.owners.contains(&"freebuff"))
+            .expect("a Freebuff bundle source");
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read.rows,
+            source.owners,
+            &[],
+            "~/.freebuff/mcp.json",
+            raw,
+            Origin::Bundle,
+        );
+
+        let row = &out.servers[0];
+        assert_eq!(row.name, "solidcraft");
+        assert_eq!(row.agent, "freebuff");
+        assert_eq!(row.transport, Transport::InProcess);
+        assert!(row.managed, "the app launches the bundle");
+        assert!(!row.read_only, "the source is a file, not a database");
+        assert!(!row.writable, "there is no declaration to toggle here");
+        assert!(!row.enabled);
+        assert!(row.command.is_none() && row.url.is_none());
+        assert_eq!(row.source.file, "~/.freebuff/mcp.json");
+    }
+
+    #[test]
+    fn a_managed_bundle_is_not_compared_as_a_declaration() {
+        let raw = r#"{"servers":{"257be":{"configKey":"same-name","enabled":true}}}"#;
+        let read = read_bundles(raw).expect("the file parses");
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read.rows,
+            &["freebuff"],
+            &[],
+            "~/.freebuff/mcp.json",
+            raw,
+            Origin::Bundle,
+        );
+        // A config entry for the same name, with a command the bundle lacks.
+        let mut declared = out.servers[0].clone();
+        declared.agent = "claude".into();
+        declared.managed = false;
+        declared.transport = Transport::Stdio;
+        declared.command = Some("npx".into());
+        out.servers.push(declared);
+
+        let (findings, labels) = divergence(&out.servers);
+        assert!(findings.is_empty(), "a bundle has nothing to compare");
+        assert!(labels.is_empty());
+    }
+
+    #[test]
+    fn a_bundle_without_a_config_key_is_unrecognised() {
+        let read = read_bundles(r#"{"servers":{"257be9930f888":{"enabled":true}}}"#)
+            .expect("the file parses");
+        assert!(read.rows.is_empty());
+        assert_eq!(read.unrecognised.len(), 1, "unknown, not zero");
+    }
+
     /// A name mentioned earlier in the file must not move the reported line: the
     /// TOML reader hands over the entry's own span.
     #[test]
@@ -547,7 +718,10 @@ mod tests {
             &[],
             "~/.codex/config.toml",
             raw,
-            Some((McpFormat::Toml, "mcp_servers")),
+            Origin::File {
+                format: McpFormat::Toml,
+                key: "mcp_servers",
+            },
         );
         let row = out
             .servers
@@ -582,7 +756,10 @@ mod tests {
             &[],
             "~/.x.jsonc",
             &text,
-            Some((McpFormat::Jsonc, "mcpServers")),
+            Origin::File {
+                format: McpFormat::Jsonc,
+                key: "mcpServers",
+            },
         );
         let row = &out.servers[0];
         assert!(
@@ -626,7 +803,7 @@ mod tests {
             &[],
             "~/.cherry/x.db",
             "",
-            None,
+            Origin::Database,
         );
         let row = &out.servers[0];
         assert!(row.snippet.contains("\"db\""), "{}", row.snippet);
@@ -904,7 +1081,10 @@ disabled = true
             &[],
             "~/.config/goose/config.yaml",
             "",
-            Some((McpFormat::Yaml, "extensions")),
+            Origin::File {
+                format: McpFormat::Yaml,
+                key: "extensions",
+            },
         );
         assert!(!out.servers[0].writable, "a YAML row is not editable here");
 
@@ -922,7 +1102,10 @@ disabled = true
             &[],
             "~/.openclaw/openclaw.json",
             "",
-            Some((McpFormat::Jsonc, "mcp.servers")),
+            Origin::File {
+                format: McpFormat::Jsonc,
+                key: "mcp.servers",
+            },
         );
         assert!(nested.servers[0].writable, "a JSON dotted key is editable");
 
@@ -939,7 +1122,7 @@ disabled = true
             &[],
             "~/Zed/db",
             "",
-            None,
+            Origin::Database,
         );
         assert!(database.servers[0].read_only);
         assert!(!database.servers[0].writable);

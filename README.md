@@ -17,6 +17,22 @@ Windows support is best effort. The registry carries documented Windows location
 and resolves `.exe`, `.cmd` and `.bat` binaries there, but no Windows host is part
 of the test suite, and the packaged desktop app is still built for macOS and Linux.
 
+## Scope
+
+A scan reads personal configuration under `$HOME`: agent config files, the shared
+`~/.agents` files, and the local databases of apps that keep their servers there.
+Two kinds of configuration are out of scope.
+
+- **Project-specific config.** A repository's `.mcp.json`, a project
+  `.claude/skills`, or a project entry inside an agent's own settings. Only the
+  general agent and common shared configuration is analysed. Project files are
+  often committed and shared, so they need a different safety model.
+- **Cloud-stored connections.** Integrations or connections that an agent
+  supports natively and keeps on its server instead of a local file (for
+  example, Freebuff Desktop's Exa and Firecrawl integrations). A scan does not
+  list, count or edit them. Connect and disconnect them in the agent's own
+  interface.
+
 ## Requirements
 
 `atb` needs nothing beyond the binary. The one exception is `atb skills --verify`

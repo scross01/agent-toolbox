@@ -367,6 +367,51 @@ fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::Table
     }
 }
 
+/// An application's installed MCP bundles. The file is a wrapper one level
+/// deeper than a server map: a bundle id maps to metadata, and `configKey` names
+/// the server the app runs. Freebuff Desktop is the first case. A bundle has no
+/// command or endpoint of its own, so the row is managed, not editable.
+pub(super) fn read_bundles(raw: &str) -> Result<Read, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    let Some(found) = json_key(&value, "servers") else {
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(
+            "`servers` is present but not a mapping of bundles".into(),
+        ));
+    };
+    let mut read = Read::default();
+    for (id, entry) in map {
+        let Some(obj) = entry.as_object() else {
+            read.unrecognised
+                .push(format!("`{id}` is not a mapping of bundle settings"));
+            continue;
+        };
+        let Some(name) = obj
+            .get("configKey")
+            .and_then(serde_json::Value::as_str)
+            .filter(|name| !name.is_empty())
+        else {
+            read.unrecognised
+                .push(format!("`{id}` names no `configKey`"));
+            continue;
+        };
+        let mut e = Entry::new();
+        e.enabled = obj
+            .get("enabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        // No command line: the app's runtime hosts the bundle.
+        e.transport = Some(Transport::InProcess);
+        read.rows.push((name.to_string(), e));
+    }
+    Ok(read)
+}
+
 pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
     // An empty key means the file is the server map itself (AiderDesk), so the
@@ -830,6 +875,8 @@ pub(super) fn normalise(
         read_only: false,
         // Stamped by `publish`, which knows the source format.
         writable: false,
+        // Stamped by `publish`, which knows a bundle from a declaration.
+        managed: false,
         // Stamped by `read_all`, which sees every declaration of the name.
         divergent: Vec::new(),
         // Set for a row read from an application's own database.

@@ -40,7 +40,10 @@ pub(super) fn unrecognised_shape(
 /// comparison, so the two can never disagree.
 pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<String, Vec<String>>) {
     let mut by_name: BTreeMap<&str, Vec<&McpServer>> = BTreeMap::new();
-    for server in servers {
+    // A managed bundle is not a declaration: it has no command or endpoint to
+    // compare, and its app owns the launch. Comparing it with a config entry
+    // would report a difference that neither side can act on.
+    for server in servers.iter().filter(|server| !server.managed) {
         by_name
             .entry(server.name.as_str())
             .or_default()

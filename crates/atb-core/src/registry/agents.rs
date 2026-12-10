@@ -530,7 +530,9 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Freebuff Desktop",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[],
+        // Its installed bundles live here; the folder is also the config-only
+        // signal when the app bundle is missing.
+        roots: &[unix(".freebuff")],
         app: "Freebuff",
         linux_app: "Freebuff",
     },

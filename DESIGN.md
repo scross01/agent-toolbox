@@ -374,12 +374,15 @@ core decides and the surfaces only read the answer.
 | `shared` | muted ink | read in from another agent's file: only that owner can toggle it |
 | `read` | `--lamp-attention` | a file Agent Toolbox reads but cannot edit: YAML, or a server map at the root or under a nested key |
 | `app` | `--lamp-attention` | stored in the application's own database (Cherry Studio, Nod): change it inside the app |
+| `managed` | `--lamp-attention` | installed by the app as a bundle (Freebuff Desktop): the app launches it, so it is read-only here |
 
 Double-click toggles only a `file` row. The inspector shows the toggle for those
-and states the reason for the other three. `read` is not `app`: the first is a
-limit of this editor that may close, the second is a write another product owns. A row that
-is not writable here is still listed in full — with its port state, provenance and
-secret marks — because the inventory is the fact, not the affordance.
+and states the reason for the others. `read` is not `app`: the first is a limit
+of this editor that may close, the second is a write another product owns.
+`managed` is not `app` either: the row points at a file, but the app owns the
+launch. A row that is not writable here is still listed in full — with its port
+state, provenance and secret marks — because the inventory is the fact, not the
+affordance.
 
 Nod is the one source that comes and goes: its database listens only while Nod
 runs, so the scan queries it then and starts nothing. With Nod closed no rows are

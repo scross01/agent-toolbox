@@ -222,6 +222,10 @@ pub struct McpServer {
     /// states need different copy in the UI.
     #[serde(default = "is_true")]
     pub writable: bool,
+    /// The app installed this server as a bundle and launches it itself. The
+    /// row is shown in full, but it has no declaration to edit here.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub managed: bool,
     /// Config fields on which another agent declares this server differently.
     /// The core does the comparison; a client prints these names, so two
     /// implementations of the same rule cannot disagree. Empty when the name is

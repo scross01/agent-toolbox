@@ -74,6 +74,7 @@ describe("the snapshot fixture", () => {
     expect(snapshot.agents[0].surfaces[0].state).toBe("installed");
     expect(snapshot.mcp[0].divergent).toContain("command");
     expect(snapshot.mcp[0].app).toBe("Contract App");
+    expect(snapshot.mcp[0].managed).toBe(true);
     expect(snapshot.usage?.total_sessions).toBe(4);
   });
 });

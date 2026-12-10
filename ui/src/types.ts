@@ -81,6 +81,8 @@ export interface McpServer {
   divergent?: string[];
   /** The app whose own database holds this row, when that is its source. */
   app?: string;
+  /** Installed and launched by the app as a bundle; there is no edit here. */
+  managed?: boolean;
   source: Provenance;
   redacted: string[];
   /** Stored in the owning app's database: enable/disable happens inside that app. */
