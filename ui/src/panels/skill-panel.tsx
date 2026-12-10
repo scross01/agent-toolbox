@@ -57,6 +57,13 @@ export function SkillPanel({
   const viewGroup = skillGroups.find((group) => !group.broken);
   // A group names its directory; the editor opens the file inside it.
   const viewFile = viewGroup ? `${viewGroup.file}/SKILL.md` : null;
+  // The copy the upstream check compares against the tree: the hub copy first,
+  // else the first copy. Keying the check by it remounts it per skill, so
+  // switching skills clears a previous check's result.
+  const upstreamPath =
+    (skill.copies ?? []).find(
+      (copy) => copy.place === "hub" && !copy.is_symlink,
+    )?.dir ?? skill.copies?.[0]?.dir ?? "";
 
   return (
     <>
@@ -150,13 +157,7 @@ export function SkillPanel({
         {/* Either verdict can be checked against the source tree: the
             record's own hash cannot say which files moved. */}
         {skill.install_check === "unverified" || skill.install_check === "changed" ? (
-          <UpstreamCheck
-            path={
-              (skill.copies ?? []).find(
-                (copy) => copy.place === "hub" && !copy.is_symlink,
-              )?.dir ?? skill.copies?.[0]?.dir ?? ""
-            }
-          />
+          <UpstreamCheck key={upstreamPath} path={upstreamPath} />
         ) : null}
       </div>
       <div className="field">
