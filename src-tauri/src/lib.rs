@@ -140,10 +140,12 @@ async fn edit(path: String) -> Result<(), ShellError> {
     open_target(&path, false)
 }
 
-/// One opener for both actions. No shell expansion: the path is passed as one
-/// argument, and only the platform's own file manager or opener is run.
+/// One opener for both actions. The panel sends the label form (`~/…`) it
+/// displays; the `~` is expanded here, where the filesystem is owned. Nothing
+/// still relative or missing reaches a shell.
 fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
-    let target = Path::new(path);
+    let expanded = atb_core::paths::expand(path);
+    let target = Path::new(&expanded);
     if !target.is_absolute() {
         return Err(ShellError::from_message(format!(
             "{path} is not an absolute path"
@@ -166,7 +168,7 @@ fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
     let mut command = {
         let mut command = Command::new("explorer");
         if reveal {
-            command.arg(format!("/select,{path}"));
+            command.arg(format!("/select,{}", target.display()));
         } else {
             command.arg(target);
         }
