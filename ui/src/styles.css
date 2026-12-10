@@ -721,6 +721,45 @@ table.data tbody tr.muted td.mono {
   padding-bottom: 4px;
 }
 
+/* The port preview, fixed to the window so the matrix's scroll box cannot clip
+   it. It is anchored beside the port and raised 6px above the canvas. */
+.port-preview {
+  position: fixed;
+  z-index: 60;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  max-height: 240px;
+  overflow: hidden;
+  padding: 8px 10px;
+  background: var(--panel-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.port-preview .micro {
+  display: block;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.port-preview .micro.also {
+  margin-top: 2px;
+}
+
+.port-preview pre {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--font-code);
+  line-height: 15px;
+  color: var(--ink);
+  white-space: pre;
+  overflow: hidden;
+}
+
 table.jack {
   border-collapse: separate;
   border-spacing: 0;

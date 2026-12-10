@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { Lamp } from "../lamps";
@@ -68,6 +69,102 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   const rowSelected = (name: string) =>
     selection?.kind === "server_overview" && selection.name === name;
 
+  /// The snippet a port previews. It is fixed to the window: the matrix scrolls
+  /// inside its own box, and a tooltip inside that box would be clipped.
+  const [preview, setPreview] = useState<{
+    server: McpServer;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const showPreview = (server: McpServer, port: HTMLElement) => {
+    const rect = port.getBoundingClientRect();
+    const width = 360;
+    const margin = 8;
+    const beside = rect.right + margin;
+    const left =
+      beside + width <= window.innerWidth - margin
+        ? beside
+        : Math.max(margin, rect.left - width - margin);
+    const top = Math.max(margin, Math.min(rect.top - 6, window.innerHeight - 240));
+    setPreview({ server, left, top });
+  };
+
+  // A wheel scroll moves the port from under the pointer; the preview follows
+  // nothing. A scroll from focusing a port is not a wheel, so it keeps its
+  // preview.
+  useEffect(() => {
+    if (!preview) return;
+    const clear = () => setPreview(null);
+    window.addEventListener("wheel", clear, { capture: true, passive: true });
+    return () => window.removeEventListener("wheel", clear, true);
+  }, [preview]);
+
+  const agentName = (id: string) =>
+    snapshot.agents.find((agent) => agent.id === id)?.name ?? id;
+
+  // The same agent may declare the name in another file. The port stands for
+  // one of them; the preview names the rest so two declarations are not read
+  // as one.
+  const previewOthers = preview
+    ? declaredIn(preview.server.name, preview.server.agent).filter(
+        (row) => row.source.file !== preview.server.source.file,
+      )
+    : [];
+
+  /// Arrow keys move focus across the declared ports, skipping a cell with no
+  /// server. Enter then opens the port, as on any button. The table is the
+  /// reference so a query never reaches another matrix.
+  const tableRef = useRef<HTMLTableElement>(null);
+
+  const movePortFocus = (
+    name: string,
+    agentId: string,
+    nameStep: number,
+    agentStep: number,
+  ) => {
+    let row = visibleNames.indexOf(name);
+    let column = visibleAgents.findIndex((agent) => agent.id === agentId);
+    for (;;) {
+      row += nameStep;
+      column += agentStep;
+      if (
+        row < 0 ||
+        column < 0 ||
+        row >= visibleNames.length ||
+        column >= visibleAgents.length
+      ) {
+        return;
+      }
+      if (!lookup(visibleNames[row], visibleAgents[column].id)) continue;
+      const port = Array.from(
+        tableRef.current?.querySelectorAll<HTMLButtonElement>(".port") ?? [],
+      ).find(
+        (button) =>
+          button.dataset.name === visibleNames[row] &&
+          button.dataset.agent === visibleAgents[column].id,
+      );
+      port?.focus();
+      return;
+    }
+  };
+
+  const onPortKey = (event: React.KeyboardEvent<HTMLTableElement>) => {
+    const port = (event.target as HTMLElement).closest<HTMLButtonElement>(".port");
+    const { name, agent } = port?.dataset ?? {};
+    if (!port || port.disabled || !name || !agent) return;
+    const step: Record<string, [number, number]> = {
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+    };
+    const delta = step[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    movePortFocus(name, agent, delta[0], delta[1]);
+  };
+
   if (snapshot.mcp.length === 0) {
     return (
       <div className="canvas-inner">
@@ -106,7 +203,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
 
       <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <div className="matrix-wrap">
-          <table className="jack">
+          <table className="jack" ref={tableRef} onKeyDown={onPortKey}>
             <thead>
               <tr>
                 <th className="corner" scope="col">
@@ -162,7 +259,6 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                   </td>
                   {visibleAgents.map((agent) => {
                     const server = lookup(name, agent.id);
-                    const declared = declaredIn(name, agent.id);
                     const state: PortState = portState(server, divergent.has(name));
                     const word =
                       state === "wired"
@@ -180,30 +276,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       >
                         <button
                           className={`port ${state} ${isSelected(server) ? "selected" : ""}`}
-                          aria-label={`${name}, ${agent.name}, ${word}`}
-                          title={
-                            server
-                              ? `${agent.name} · ${
-                                  declared.length > 1
-                                    ? `${declared.length} files: ${declared
-                                        .map((row) => row.source.file)
-                                        .join(", ")}`
-                                    : server.source.file
-                                }${
-                                  server.read_only
-                                    ? " · manage inside the app"
-                                    : server.writable
-                                      ? ""
-                                      : server.shared
-                                        ? " · owned by another agent"
-                                        : " · read-only file"
-                                }${
-                                  divergent.has(name)
-                                    ? ` · differs in ${divergent.get(name)!.join(", ")}`
-                                    : ""
-                                }`
-                              : `${agent.name} · not declared`
-                          }
+                          data-name={name}
+                          data-agent={agent.id}
+                          aria-label={`${name}, ${agent.name}, ${word}${
+                            server ? `, ${server.source.file}` : ""
+                          }`}
                           disabled={!server}
                           onClick={() => {
                             if (!server) return;
@@ -217,6 +294,14 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                           onDoubleClick={() => {
                             if (server?.writable) onToggleServer(server, !server.enabled);
                           }}
+                          onMouseEnter={(event) => {
+                            if (server) showPreview(server, event.currentTarget);
+                          }}
+                          onMouseLeave={() => setPreview(null)}
+                          onFocus={(event) => {
+                            if (server) showPreview(server, event.currentTarget);
+                          }}
+                          onBlur={() => setPreview(null)}
                         >
                           <span className="hole" />
                         </button>
@@ -248,6 +333,27 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
           behind a diff.
         </p>
       </div>
+      {preview
+        ? createPortal(
+            <div
+              className="port-preview"
+              style={{ left: preview.left, top: preview.top }}
+              aria-hidden="true"
+            >
+              <span className="micro">
+                {agentName(preview.server.agent)} · {preview.server.source.file}
+                {preview.server.source.line ? "" : " · normalised form"}
+              </span>
+              {previewOthers.length ? (
+                <span className="micro also">
+                  Also declared in {previewOthers.map((row) => row.source.file).join(", ")}
+                </span>
+              ) : null}
+              <pre>{preview.server.snippet}</pre>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
