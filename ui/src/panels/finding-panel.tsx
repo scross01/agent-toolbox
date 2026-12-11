@@ -1,5 +1,6 @@
 import { AgentMark } from "../agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "../format";
+import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
 import { copyText } from "../mono";
 import type { Finding, Snapshot } from "../types";
@@ -51,7 +52,7 @@ export function FindingPanel({ snapshot, finding }: { snapshot: Snapshot; findin
           <span className="micro">Agents</span>
           <div className="finding-agentlist">
             {finding.agents.map((id) => {
-              const name = snapshot.agents.find((entry) => entry.id === id)?.name ?? id;
+              const name = agentName(snapshot.agents, id);
               return (
                 <span className="finding-agent" key={id}>
                   <AgentMark id={id} size={12} title={name} />

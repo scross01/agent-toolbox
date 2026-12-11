@@ -10,7 +10,7 @@ import { ProvenancePanel } from "./panels/provenance-panel";
 import { ServerPanel } from "./panels/server-panel";
 import { SkillPanel } from "./panels/skill-panel";
 import type { McpServer, Selection, Snapshot, View } from "./types";
-import { providerKey } from "./view-shared";
+import { agentName, providerKey } from "./view-shared";
 
 /// The evidence plane. It resolves the selection once, then hands each kind of
 /// row to its own panel; the head and the file viewer stay here.
@@ -73,9 +73,7 @@ export function Inspector({
       ? (snapshot.providers ?? []).find((p) => providerKey(p) === selection.key)
       : undefined;
   const finding = selection.kind === "finding" ? snapshot.findings[selection.index] : undefined;
-  const serverOwner = server
-    ? (snapshot.agents.find((entry) => entry.id === server.agent)?.name ?? server.agent)
-    : "";
+  const serverOwner = server ? agentName(snapshot.agents, server.agent) : "";
 
   return (
     <aside className="inspector" aria-label="Inspector">

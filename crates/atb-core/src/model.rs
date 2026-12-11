@@ -349,6 +349,10 @@ pub struct ProviderDeclaration {
 /// invented.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelProvider {
+    /// The group's identity, computed once here: the normalised endpoint, or
+    /// `builtin:<squashed name>` when no endpoint is known. Every surface keys
+    /// its rows and selections by this string.
+    pub key: String,
     /// Normalised endpoint, the unique identifier; absent when none of the
     /// declarations name one and no canonical endpoint is known.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NAV } from "./destinations";
 import { useFocusTrap } from "./focus";
 import type { Selection, Snapshot, View } from "./types";
 import { providerKey } from "./view-shared";
@@ -34,16 +35,8 @@ export function CommandPalette({
   }, []);
 
   const entries = useMemo<PaletteEntry[]>(() => {
-    const destinations: Array<[View, string]> = [
-      ["overview", "Overview"],
-      ["agents", "Agents"],
-      ["mcp", "MCP"],
-      ["providers", "Providers"],
-      ["skills", "Skills"],
-      ["usage", "Usage"],
-      ["findings", "Findings"],
-    ];
-    const list: PaletteEntry[] = destinations.map(([view, label]) => ({
+    // The same destinations the rail shows, in the same order.
+    const list: PaletteEntry[] = NAV.map(({ view, label }) => ({
       id: `view-${view}`,
       label,
       kind: "Destination",

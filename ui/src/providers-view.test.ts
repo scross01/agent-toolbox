@@ -4,8 +4,9 @@ import { providerKey } from "./view-shared";
 import type { ModelProvider, ProviderAuth } from "./types";
 
 describe("providerKey", () => {
-  it("keys a provider by its normalised endpoint", () => {
+  it("reads the key the core computed for the group", () => {
     const provider: ModelProvider = {
+      key: "https://api.openai.com",
       endpoint: "https://api.openai.com",
       name: "openai",
       agents: ["codex"],
@@ -13,20 +14,18 @@ describe("providerKey", () => {
     expect(providerKey(provider)).toBe("https://api.openai.com");
   });
 
-  it("falls back to the declared name when no endpoint is known", () => {
-    const provider: ModelProvider = { name: "Mistral", agents: ["vibe"] };
-    expect(providerKey(provider)).toBe("builtin:mistral");
-  });
-
-  it("squashes the display name the way the core keys the group", () => {
-    const provider: ModelProvider = { name: "Xiaomi MiMo", agents: ["pi"] };
+  it("keeps the builtin key for a provider with no endpoint", () => {
+    const provider: ModelProvider = {
+      key: "builtin:xiaomimimo",
+      name: "Xiaomi MiMo",
+      agents: ["pi"],
+    };
     expect(providerKey(provider)).toBe("builtin:xiaomimimo");
-    const dotted: ModelProvider = { name: "Z.ai", agents: ["goose"] };
-    expect(providerKey(dotted)).toBe("builtin:zai");
   });
 });
 
 const provider = (name: string, endpoint?: string, auth?: string): ModelProvider => ({
+  key: endpoint ?? `builtin:${name.toLowerCase().replace(/[^a-z0-9]/g, "")}`,
   name,
   endpoint,
   agents: ["codex"],

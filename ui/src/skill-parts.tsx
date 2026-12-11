@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { AgentMark } from "./agent-mark";
 import { shortPath } from "./format";
+import { agentName } from "./view-shared";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "./icons";
 import type { Agent, InstallCheck, Skill, SkillCopy } from "./types";
 
@@ -417,7 +418,7 @@ function ReachCapsule({
   allAgents: Agent[];
   switchedOff: number;
 }) {
-  const names = agents.map((id) => allAgents.find((a) => a.id === id)?.name ?? id);
+  const names = agents.map((id) => agentName(allAgents, id));
   const note = copy.broken
     ? " · broken link"
     : !copy.valid
@@ -460,7 +461,7 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
   const grouped = hubIds.filter((id) => !off.includes(id));
   const capsule = hub && grouped.length > 1 ? { copy: hub, agents: grouped } : null;
   const inCapsule = new Set(capsule?.agents ?? []);
-  const nameOf = (id: string) => allAgents.find((a) => a.id === id)?.name ?? id;
+  const nameOf = (id: string) => agentName(allAgents, id);
   // Marks read in agent-name order, and the group comes last: the capsule is the
   // remainder of the strip, not the first agent in it.
   const marks = ids

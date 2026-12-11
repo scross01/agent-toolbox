@@ -98,6 +98,7 @@
   ],
   "providers": [
     {
+      "key": "https://api.example.invalid",
       "endpoint": "https://api.example.invalid",
       "name": "Contract Gateway",
       "agents": [

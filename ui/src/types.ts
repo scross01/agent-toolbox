@@ -144,6 +144,8 @@ export interface ProviderDeclaration {
  * its declared name and carries no `endpoint`.
  */
 export interface ModelProvider {
+  /** The group identity the core computed: the endpoint, or its builtin slug. */
+  key: string;
   endpoint?: string;
   name: string;
   agents: string[];

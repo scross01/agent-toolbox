@@ -3,7 +3,8 @@ import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
 import { PathLine } from "../mono";
-import { ProviderMark, providerAuthWord } from "../provider-mark";
+import { ProviderMark } from "../provider-mark";
+import { authWord } from "../provider-auth";
 import { SkillList } from "../skill-parts";
 import type { Agent, McpServer, Selection, Snapshot, View } from "../types";
 import { providerKey } from "../view-shared";
@@ -178,7 +179,7 @@ export function AgentPanel({
                   </span>
                 ) : null}
                 <span className="micro dim">
-                  {providerAuthWord(decl.auth)}
+                  {authWord(decl.auth)}
                   {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}
                 </span>
               </span>

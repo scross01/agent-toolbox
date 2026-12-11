@@ -10,6 +10,7 @@ import {
   type Loaded,
 } from "./api";
 import type { McpServer, Plan, Selection, View } from "./types";
+import { NAV } from "./destinations";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
 import { escapeAction, followView, jumpTo } from "./navigation";
@@ -23,16 +24,6 @@ import { ProvidersView } from "./views/providers-view";
 import { Overview } from "./views/overview";
 import { SkillsView } from "./views/skills-view";
 import { UsageView } from "./views/usage-view";
-
-const NAV: Array<{ view: View; label: string }> = [
-  { view: "overview", label: "Overview" },
-  { view: "agents", label: "Agents" },
-  { view: "mcp", label: "MCP" },
-  { view: "providers", label: "Providers" },
-  { view: "skills", label: "Skills" },
-  { view: "usage", label: "Usage" },
-  { view: "findings", label: "Findings" },
-];
 
 /// A render error in one region must not blank the panel: the shell, the rail
 /// and every other destination stay usable.

@@ -55,6 +55,7 @@ const snapshot: Snapshot = {
   ],
   providers: [
     {
+      key: "https://api.example.com",
       endpoint: "https://api.example.com",
       name: "Example",
       agents: ["claude"],

@@ -1,22 +1,25 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
-import { ProviderMark, providerAuthWord } from "../provider-mark";
+import { ProviderMark } from "../provider-mark";
+import { AUTH_WORD, PROVIDER_AUTHS, authWord } from "../provider-auth";
 import { reveal } from "../reveal";
 import type { ModelProvider, ProviderAuth } from "../types";
-import { FilterBar, providerKey, FilterChips, ViewProps, useRowKeys } from "../view-shared";
+import {
+  FilterBar,
+  providerKey,
+  FilterChips,
+  ViewProps,
+  agentName as agentNameIn,
+  useRowKeys,
+} from "../view-shared";
 
 export type ProviderSortKey = "endpoint" | "name";
 export type ProviderAuthFilter = "all" | ProviderAuth;
 
 const AUTH_FILTERS: Array<{ id: ProviderAuthFilter; word: string }> = [
   { id: "all", word: "All auth" },
-  { id: "oauth", word: "OAuth" },
-  { id: "api_key", word: "API key" },
-  { id: "env_key", word: "Env key" },
-  { id: "command", word: "Command" },
-  { id: "none", word: "No auth" },
-  { id: "unknown", word: "Unknown" },
+  ...PROVIDER_AUTHS.map((id) => ({ id, word: AUTH_WORD[id] })),
 ];
 
 /// Whether a provider carries the filtered kind of auth in any of its
@@ -53,7 +56,7 @@ export function sortProviders(
 function authWords(provider: ModelProvider): string {
   const words: string[] = [];
   for (const decl of provider.declarations ?? []) {
-    const word = providerAuthWord(decl.auth);
+    const word = authWord(decl.auth);
     if (!words.includes(word)) words.push(word);
   }
   return words.join(", ") || "Unknown";
@@ -89,8 +92,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
     dir: 1,
   });
   const all = snapshot.providers ?? [];
-  const agentName = (id: string) =>
-    snapshot.agents.find((agent) => agent.id === id)?.name ?? id;
+  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -173,7 +175,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
           {authFilter !== "all" ? (
             <>
               {" "}
-              on <b>{providerAuthWord(authFilter)}</b>
+              on <b>{authWord(authFilter)}</b>
             </>
           ) : null}
           {query.trim() ? (

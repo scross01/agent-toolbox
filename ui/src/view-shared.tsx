@@ -1,14 +1,17 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { moveIndex } from "./navigation";
-import type { McpServer, ModelProvider, Selection, Snapshot, View } from "./types";
+import type { Agent, McpServer, ModelProvider, Selection, Snapshot, View } from "./types";
 
-/// The key a provider row is selected by: its normalised endpoint, which is
-/// its unique identifier, or its declared name when no endpoint is known.
+/// The key a provider row is selected by. The core computes it with the group
+/// (`endpoint`, or `builtin:<slug>`); the interface only reads it.
 export function providerKey(provider: ModelProvider): string {
-  return (
-    provider.endpoint ??
-    `builtin:${provider.name.toLowerCase().replace(/[^a-z0-9]/g, "")}`
-  );
+  return provider.key;
+}
+
+/// One agent's display name, or its id when no row carries it. Every surface
+/// that lists an agent by id reads the name through here.
+export function agentName(agents: Agent[], id: string): string {
+  return agents.find((agent) => agent.id === id)?.name ?? id;
 }
 
 /// `j` and `k` move the selection one row, from anywhere on the page except a

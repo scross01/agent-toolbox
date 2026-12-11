@@ -74,17 +74,9 @@ pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
                 format!("{}, +{} more", models[..3].join(", "), models.len() - 3)
             };
             vec![
-                provider.endpoint.clone().unwrap_or_else(|| {
-                    format!(
-                        "builtin:{}",
-                        provider
-                            .name
-                            .to_lowercase()
-                            .chars()
-                            .filter(|c| c.is_ascii_alphanumeric())
-                            .collect::<String>()
-                    )
-                }),
+                // The core computed the group key; the table prints it rather
+                // than deriving a second copy that could drift.
+                provider.key.clone(),
                 provider.name.clone(),
                 agents,
                 auths.join(", "),

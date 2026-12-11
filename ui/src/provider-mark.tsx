@@ -152,20 +152,6 @@ export const PROVIDER_MARKS: string[] = [
   ...new Set([...MARK_BY_HOST.map(([, mark]) => mark), ...Object.values(MARK_BY_NAME)]),
 ];
 
-const AUTH_WORD: Record<string, string> = {
-  oauth: "OAuth",
-  api_key: "API key",
-  env_key: "Env key",
-  command: "Command",
-  none: "No auth",
-  unknown: "Unknown",
-};
-
-/// The one auth vocabulary every provider surface uses.
-export function providerAuthWord(auth: string): string {
-  return AUTH_WORD[auth] ?? auth;
-}
-
 /// A model provider's mark, drawn exactly as the agent marks are: the
 /// vendor's own monochrome glyph where one exists, else a generated grid
 /// seeded by the endpoint (or name), so an unnamed gateway still has a

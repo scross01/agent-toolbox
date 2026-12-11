@@ -4,7 +4,7 @@ import { SkillStateLamp } from "../lamps";
 import { reveal } from "../reveal";
 import { InstallMark, NameMismatch, Reach } from "../skill-parts";
 import type { Skill } from "../types";
-import { FilterBar, FilterChips, ViewProps, useRowKeys } from "../view-shared";
+import { FilterBar, FilterChips, ViewProps, agentName, useRowKeys } from "../view-shared";
 
 type SkillFilter = "all" | Skill["state"];
 
@@ -37,7 +37,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
       return true;
     }
     return (skill.agents ?? []).some((id) =>
-      (snapshot.agents.find((agent) => agent.id === id)?.name ?? id).toLowerCase().includes(q),
+      agentName(snapshot.agents, id).toLowerCase().includes(q),
     );
   });
 

@@ -755,6 +755,16 @@ mod tests {
         assert!(!query_has_token("token=u", "t"));
     }
 
+    /// The window and the server serve one policy: the constant below and the
+    /// Tauri config are two copies, and this is what makes them fail loudly.
+    #[test]
+    fn the_window_and_the_server_serve_one_csp() {
+        let config: serde_json::Value =
+            serde_json::from_str(&read("../../src-tauri/tauri.conf.json"))
+                .expect("the Tauri config parses");
+        assert_eq!(config["app"]["security"]["csp"], super::CSP);
+    }
+
     /// A link in the UI folder cannot read a file outside it.
     #[cfg(unix)]
     #[test]

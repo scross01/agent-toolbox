@@ -6,7 +6,7 @@ import { Lamp } from "../lamps";
 import { divergenceFields, portState, type PortState } from "../mcp-parts";
 import { reveal } from "../reveal";
 import type { McpServer } from "../types";
-import type { ViewProps } from "../view-shared";
+import { agentName as agentNameIn, type ViewProps } from "../view-shared";
 
 export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavigate }: ViewProps) {
   const [filter, setFilter] = useState<string | null>(null);
@@ -100,8 +100,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     return () => window.removeEventListener("wheel", clear, true);
   }, [preview]);
 
-  const agentName = (id: string) =>
-    snapshot.agents.find((agent) => agent.id === id)?.name ?? id;
+  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
 
   // The same agent may declare the name in another file. The port stands for
   // one of them; the preview names the rest so two declarations are not read

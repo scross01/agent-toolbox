@@ -1,18 +1,10 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { CopyPath, MonoBlock } from "../mono";
-import { providerAuthWord } from "../provider-mark";
+import { AUTH_DETAIL } from "../provider-auth";
 import type { ModelProvider, Selection, Snapshot, View } from "../types";
+import { agentName as agentNameIn } from "../view-shared";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
-
-const AUTH_DETAIL: Record<string, string> = {
-  oauth: "OAuth sign-in",
-  api_key: "API key in the file",
-  env_key: "Key from an environment variable",
-  command: "Key minted by a command",
-  none: "No auth",
-  unknown: "Auth not stated",
-};
 
 /// One provider as a whole: every agent's own declaration behind it, each
 /// with its file and the snippet the core read there. Credentials arrive
@@ -29,8 +21,7 @@ export function ProviderPanel({
   onNavigate: (view: View) => void;
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
-  const agentName = (id: string) =>
-    snapshot.agents.find((agent) => agent.id === id)?.name ?? id;
+  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
   const open = (path: string) => {
     setOpenError(null);
     openOnDisk("reveal", path).catch((error) => {
@@ -104,7 +95,7 @@ export function ProviderPanel({
             <span className="value">
               {decl.from_database && decl.auth === "api_key"
                 ? "API key in database"
-                : (AUTH_DETAIL[decl.auth] ?? providerAuthWord(decl.auth))}
+                : AUTH_DETAIL[decl.auth]}
               {decl.auth_ref ? (
                 <>
                   {" "}

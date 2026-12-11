@@ -13,6 +13,7 @@ import {
   sortedAgents,
 } from "../skill-parts";
 import type { Selection, Skill, Snapshot, View } from "../types";
+import { agentName as agentNameIn } from "../view-shared";
 import { FileActions } from "../file-actions";
 
 /// One skill: where its files are, who reads them, and what the install record
@@ -34,7 +35,7 @@ export function SkillPanel({
   onNavigate: (view: View) => void;
   onViewManifest: (dir: string) => void;
 }) {
-  const agentName = (id: string) => snapshot.agents.find((entry) => entry.id === id)?.name ?? id;
+  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
   const open = (next: Selection, view: View) => {

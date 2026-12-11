@@ -370,7 +370,8 @@ fn group(declarations: Vec<ProviderDeclaration>) -> Vec<ModelProvider> {
     let mut by_key: BTreeMap<String, ModelProvider> = BTreeMap::new();
     for decl in declarations {
         let key = group_key(&decl);
-        let entry = by_key.entry(key).or_insert_with(|| ModelProvider {
+        let entry = by_key.entry(key.clone()).or_insert_with(|| ModelProvider {
+            key: key.clone(),
             endpoint: decl.endpoint.clone(),
             name: decl.name.clone(),
             agents: Vec::new(),

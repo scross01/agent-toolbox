@@ -1,4 +1,4 @@
-import type { Agent, DifferenceKind, InstallState, Severity, Transport } from "./types";
+import type { Agent, DifferenceKind, InstallState, Severity, Surface, Transport } from "./types";
 
 /// The words for one way a file differs, as DESIGN.md names them. The CLI prints
 /// the same phrases from its own copy of this table, so the two surfaces read
@@ -17,7 +17,7 @@ export const TRANSPORT_WORD: Record<Transport, string> = {
   in_process: "in-process",
 };
 
-export const SURFACE_WORD: Record<"cli" | "desktop" | "ide", string> = {
+export const SURFACE_WORD: Record<Surface, string> = {
   cli: "CLI",
   desktop: "Desktop",
   ide: "IDE",

@@ -66,6 +66,7 @@ export function demoSnapshot(): Snapshot {
     ],
     providers: [
       {
+        key: "https://api.openai.com",
         endpoint: "https://api.openai.com",
         name: "OpenAI",
         agents: ["codex"],
@@ -74,6 +75,7 @@ export function demoSnapshot(): Snapshot {
         ],
       },
       {
+        key: "https://api.anthropic.com",
         endpoint: "https://api.anthropic.com",
         name: "Anthropic",
         agents: ["claude"],
@@ -82,6 +84,7 @@ export function demoSnapshot(): Snapshot {
         ],
       },
       {
+        key: "https://llm.corp.example",
         endpoint: "https://llm.corp.example",
         name: "Corp",
         agents: ["codex", "opencode"],
@@ -91,6 +94,7 @@ export function demoSnapshot(): Snapshot {
         ],
       },
       {
+        key: "http://127.0.0.1:11434",
         endpoint: "http://127.0.0.1:11434",
         name: "Ollama",
         agents: ["opencode"],
@@ -99,6 +103,7 @@ export function demoSnapshot(): Snapshot {
         ],
       },
       {
+        key: "http://127.0.0.1:8080",
         endpoint: "http://127.0.0.1:8080",
         name: "llama.cpp",
         agents: ["vibe"],

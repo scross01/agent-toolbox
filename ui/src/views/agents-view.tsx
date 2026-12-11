@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
-import { shortBinary } from "../format";
+import { SURFACE_WORD, shortBinary } from "../format";
 import { Stamp } from "../lamps";
 import { reveal } from "../reveal";
 import type { Agent, Selection, Surface } from "../types";
@@ -21,7 +21,7 @@ function SurfaceChips({ agent }: { agent: Agent }) {
           key={surface.surface}
           className={`stamp ${installed.length ? "installed" : "config_only"}`}
         >
-          {surface.surface === "cli" ? "CLI" : surface.surface === "desktop" ? "Desktop" : "IDE"}
+          {SURFACE_WORD[surface.surface]}
         </span>
       ))}
     </span>
@@ -211,11 +211,7 @@ export function AgentTable({
 /// Surfaces an agent can be present on. A registry entry detects all three and
 /// marks the ones it is not on as `not_found`, so a filter only counts a
 /// surface that is actually installed or configured.
-const SURFACE_FILTERS: { id: Surface; word: string }[] = [
-  { id: "desktop", word: "Desktop" },
-  { id: "cli", word: "CLI" },
-  { id: "ide", word: "IDE" },
-];
+const SURFACE_FILTERS: Surface[] = ["desktop", "cli", "ide"];
 
 export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<"all" | "installed" | "config_only" | "not_found">("all");
@@ -281,12 +277,12 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         </span>
         {SURFACE_FILTERS.map((surface) => (
           <button
-            key={surface.id}
-            className={`chip ${surfaces.includes(surface.id) ? "on" : ""}`}
-            onClick={() => toggleSurface(surface.id)}
-            aria-pressed={surfaces.includes(surface.id)}
+            key={surface}
+            className={`chip ${surfaces.includes(surface) ? "on" : ""}`}
+            onClick={() => toggleSurface(surface)}
+            aria-pressed={surfaces.includes(surface)}
           >
-            {surface.word}
+            {SURFACE_WORD[surface]}
           </button>
         ))}
       </FilterChips>
@@ -297,7 +293,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
           {surfaces.length > 0 ? (
             <>
               {" "}
-              on <b>{surfaces.map((surface) => SURFACE_FILTERS.find((f) => f.id === surface)!.word).join(" or ")}</b>
+              on <b>{surfaces.map((surface) => SURFACE_WORD[surface]).join(" or ")}</b>
             </>
           ) : null}
           {query.trim() ? (

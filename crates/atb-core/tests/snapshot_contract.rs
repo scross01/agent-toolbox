@@ -92,6 +92,7 @@ fn shape() -> Snapshot {
             snippet: "{\n  \"contract-server\": {}\n}".into(),
         }],
         providers: vec![ModelProvider {
+            key: "https://api.example.invalid".into(),
             endpoint: Some("https://api.example.invalid".into()),
             name: "Contract Gateway".into(),
             agents: vec!["contract-agent".into()],

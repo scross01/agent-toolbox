@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AgentMark } from "./agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./format";
+import { agentName } from "./view-shared";
 import { desktopInvoke, openOnDisk } from "./panels/desktop";
 import type { Agent, Finding, Selection, Severity, Skill, View } from "./types";
 
@@ -54,7 +55,7 @@ export function FindingRow({
   showSeverityWord?: boolean;
 }) {
   const agentNames = (finding.agents ?? [])
-    .map((id) => agents?.find((agent) => agent.id === id)?.name ?? id)
+    .map((id) => (agents ? agentName(agents, id) : id))
     .join(", ");
   // Only the desktop shell can open a file, so the secret row's button is
   // "Open file" there and an honest copy action in the browser build. The
@@ -107,7 +108,7 @@ export function FindingRow({
                 key={id}
                 id={id}
                 size={12}
-                title={agents?.find((agent) => agent.id === id)?.name ?? id}
+                title={agents ? agentName(agents, id) : id}
               />
             ))}
             {finding.agents.length > 6 ? (
