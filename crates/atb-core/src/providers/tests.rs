@@ -1,0 +1,620 @@
+use super::pipeline::{dedupe, group};
+use super::*;
+
+#[test]
+fn provider_names_read_consistently() {
+    // The spellings files actually use, and the one name each reads as
+    // everywhere: poolside is Poolside, ollama is Ollama, in every agent.
+    for (declared, expected) in [
+        ("openai", "OpenAI"),
+        ("anthropic", "Anthropic"),
+        ("gemini", "Google Gemini"),
+        ("google", "Google"),
+        ("ollama", "Ollama"),
+        ("llamacpp", "llama.cpp"),
+        ("llama.cpp", "llama.cpp"),
+        ("poolside", "Poolside"),
+        ("zhipu", "Z.ai"),
+        ("zai-coding-plan", "Z.ai"),
+        ("deepseek", "DeepSeek"),
+        ("moonshot-ai", "Moonshot AI"),
+        ("aihubmix.com", "AIHubMix"),
+        ("hyper", "Charm Hyper"),
+        ("cherry-gateway", "Cherry Gateway"),
+        ("ossington", "Ossington"),
+    ] {
+        assert_eq!(display_name(declared, None), expected, "{declared}");
+    }
+    // An endpoint host names its provider for an id-like declared name…
+    assert_eq!(
+        display_name("ollama.home.lan", Some("http://ollama.home.lan:11434/v1")),
+        "Ollama"
+    );
+    assert_eq!(
+        display_name("custom-gateway", Some("https://api.deepseek.com/v1")),
+        "DeepSeek"
+    );
+    // …but a proper multi-word name is already a display name and stays.
+    assert_eq!(
+        display_name(
+            "Z.ai GLM Coding Plan",
+            Some("https://api.z.ai/api/coding/paas/v4")
+        ),
+        "Z.ai GLM Coding Plan"
+    );
+    assert_eq!(display_name("Corp", None), "Corp");
+    assert_eq!(display_name("Contract Gateway", None), "Contract Gateway");
+}
+
+#[test]
+fn canonical_defaults_are_already_normalised() {
+    // Every documented default, in normalised form: an implicit sign-in
+    // and a declared `…/v1` base URL must land on the same endpoint.
+    for (id, expected) in [
+        ("openai", "https://api.openai.com"),
+        ("anthropic", "https://api.anthropic.com"),
+        ("google", "https://generativelanguage.googleapis.com"),
+        ("github-copilot", "https://api.githubcopilot.com"),
+        ("openrouter", "https://openrouter.ai/api"),
+        ("mistral", "https://api.mistral.ai"),
+        ("ollama", "http://127.0.0.1:11434"),
+        ("groq", "https://api.groq.com/openai"),
+        ("deepseek", "https://api.deepseek.com"),
+        ("moonshot-ai", "https://api.moonshot.ai"),
+        ("zai", "https://api.z.ai/api/paas"),
+        ("xai", "https://api.x.ai"),
+        ("hyper", "https://hyper.charm.land"),
+        ("hanzo", "https://api.hanzo.ai"),
+        ("opencode", "https://opencode.ai/inference/openai"),
+        ("inception", "https://api.inceptionlabs.ai"),
+        ("infron", "https://llm.onerouter.pro"),
+        ("cline", "https://api.cline.bot/api"),
+        ("commandcode", "https://api.commandcode.ai/provider"),
+        ("aihubmix", "https://aihubmix.com"),
+        ("cherryai", "https://api.cherry-ai.com"),
+        ("cherryin", "https://open.cherryin.net"),
+        ("siliconflow", "https://api.siliconflow.com"),
+        ("together", "https://api.together.ai"),
+        ("zai-coding-plan", "https://api.z.ai/api/coding/paas"),
+        (
+            "zhipuai-coding-plan",
+            "https://open.bigmodel.cn/api/coding/paas",
+        ),
+        (
+            "xiaomi-token-plan-sgp",
+            "https://token-plan-sgp.xiaomimimo.com",
+        ),
+        ("lmstudio", "http://localhost:1234"),
+        ("metaai", "https://api.meta.ai"),
+        ("freebuff", "https://www.codebuff.com/api"),
+    ] {
+        assert_eq!(canonical_endpoint(id), Some(expected), "{id}");
+        assert_eq!(
+            normalize_endpoint(expected),
+            Some(expected.to_string()),
+            "{id} default is not in normalised form"
+        );
+    }
+    // No single default exists for these: tenant-, region- or
+    // customer-specific endpoints stay unclaimed rather than guessed.
+    for id in ["augment", "tabnine", "rovodev", "kiro", "devin", "bedrock"] {
+        assert_eq!(canonical_endpoint(id), None, "{id}");
+    }
+}
+
+#[test]
+fn endpoints_normalise_to_one_identifier() {
+    let expected = Some("https://api.openai.com".to_string());
+    assert_eq!(normalize_endpoint("https://api.openai.com/v1"), expected);
+    assert_eq!(
+        normalize_endpoint("https://API.OpenAI.com:443/v1/"),
+        expected
+    );
+    assert_eq!(
+        normalize_endpoint("https://api.openai.com/v1/chat/completions"),
+        expected
+    );
+    assert_eq!(
+        normalize_endpoint("https://api.openai.com/v1/responses"),
+        expected
+    );
+    assert_eq!(
+        normalize_endpoint("https://user:token@api.openai.com/v1?sig=abc"),
+        expected,
+        "userinfo and query never reach an identifier"
+    );
+    assert_eq!(
+        normalize_endpoint("http://127.0.0.1:11434/v1"),
+        Some("http://127.0.0.1:11434".to_string()),
+        "the version goes, a non-default port stays"
+    );
+    assert_eq!(
+        normalize_endpoint("http://127.0.0.1:11434/v1"),
+        normalize_endpoint("http://127.0.0.1:11434")
+    );
+    assert_eq!(normalize_endpoint("{env:BASE}/v1"), None);
+    assert_eq!(normalize_endpoint("api.openai.com/v1"), None);
+    assert_eq!(
+            normalize_endpoint("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"),
+            Some("https://generativelanguage.googleapis.com".to_string())
+        );
+    // The version is stripped wherever it trails the path prefix, and
+    // only there: Z.ai's coding plan spells its base both ways and is
+    // one provider, while the regular API keeps a different prefix
+    // before its version and stays a different one.
+    assert_eq!(
+        normalize_endpoint("https://api.z.ai/api/coding/paas/v4"),
+        normalize_endpoint("https://api.z.ai/api/coding/paas")
+    );
+    assert_eq!(
+        normalize_endpoint("https://api.z.ai/api/paas/v4"),
+        Some("https://api.z.ai/api/paas".to_string())
+    );
+    assert_ne!(
+        normalize_endpoint("https://api.z.ai/api/coding/paas/v4"),
+        normalize_endpoint("https://api.z.ai/api/paas/v4")
+    );
+    assert_eq!(
+        normalize_endpoint("https://openrouter.ai/api/v1/chat/completions"),
+        Some("https://openrouter.ai/api".to_string())
+    );
+    // A segment that merely starts with v is not a version.
+    assert_eq!(
+        normalize_endpoint("https://example.com/vibe/v1"),
+        Some("https://example.com/vibe".to_string())
+    );
+    assert_eq!(
+        normalize_endpoint("https://example.com/vibe"),
+        Some("https://example.com/vibe".to_string())
+    );
+}
+
+#[test]
+fn two_agents_one_endpoint_group_together() {
+    let make = |agent: &str, endpoint: &str| Raw {
+        inline_secret: None,
+        decl: ProviderDeclaration {
+            agent: agent.into(),
+            name: "gateway".into(),
+            endpoint: normalize_endpoint(endpoint),
+            auth: ProviderAuth::ApiKey,
+            auth_ref: None,
+            models: vec!["m1".into()],
+            active: true,
+            configured: true,
+            from_database: false,
+            source: Provenance::new("~/.x", None),
+            redacted: Vec::new(),
+            snippet: String::new(),
+        },
+    };
+    let mut findings = Vec::new();
+    let decls = dedupe(
+        vec![
+            make("codex", "https://llm.example.com/v1"),
+            make(
+                "opencode",
+                "https://LLM.example.com:443/v1/chat/completions",
+            ),
+        ],
+        &mut findings,
+    );
+    let providers = group(decls);
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].agents, ["codex", "opencode"]);
+    assert_eq!(
+        providers[0].endpoint.as_deref(),
+        Some("https://llm.example.com")
+    );
+}
+
+#[test]
+fn a_credential_template_is_not_a_plaintext_secret() {
+    assert_eq!(
+        classify_credential("{env:OPENAI_API_KEY}"),
+        (ProviderAuth::EnvKey, Some("OPENAI_API_KEY".into()), false)
+    );
+    assert_eq!(
+        classify_credential("${OPENAI_API_KEY}"),
+        (ProviderAuth::EnvKey, Some("OPENAI_API_KEY".into()), false)
+    );
+    assert_eq!(
+        classify_credential("sk-live-1234567890"),
+        (ProviderAuth::ApiKey, None, true)
+    );
+}
+
+/// The redaction invariant: a fixture token appears nowhere in what a
+/// reader publishes — not the snippet, not a field, not a finding.
+#[test]
+fn an_inline_provider_key_never_reaches_output() {
+    let raw = r#"{"provider":{"gw":{"name":"GW","options":{"baseURL":"https://gw.example.com/v1","apiKey":"sk-fixture-token-99887766"},"models":{"m1":{}}}}}"#;
+    let doc = jsonc::parse_jsonc(raw).unwrap();
+    let decls = read_opencode_map(
+        "opencode",
+        &doc,
+        raw,
+        std::path::Path::new("/x/opencode.json"),
+        "~/opencode.json",
+        &BTreeMap::new(),
+        None,
+    )
+    .unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-fixture-token-99887766"), "{text}");
+    assert!(text.contains(secrets::REDACTED));
+    assert!(findings
+        .iter()
+        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+}
+
+/// An auth-store-only provider (no entry in the config's `provider` map)
+/// is sourced from the auth store: provenance names auth.json, and the
+/// snippet is the entry with every value redacted — never a `model` line
+/// of the config. A provider present in both keeps its config declaration.
+#[test]
+fn opencode_auth_store_declarations_point_at_the_auth_store() {
+    let auth_path = std::env::temp_dir().join(format!(
+        "atb-opencode-auth-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or_default()
+    ));
+    std::fs::write(
+            &auth_path,
+            "{\n  \"hyper\": {\n    \"type\": \"api\",\n    \"key\": \"sk-hyper-fixture-secret-777\"\n  }\n}\n",
+        )
+        .unwrap();
+    let raw = r#"{"provider":{"infron":{"name":"Infron","options":{"baseURL":"https://llm.onerouter.pro/v1"}}},"model":"infron/m1"}"#;
+    let doc = jsonc::parse_jsonc(raw).unwrap();
+    let auth_types = auth_store_types(Some(&auth_path));
+    let decls = read_opencode_map(
+        "opencode",
+        &doc,
+        raw,
+        std::path::Path::new("/x/opencode.json"),
+        "~/opencode.json",
+        &auth_types,
+        Some(&auth_path),
+    )
+    .unwrap();
+    let infron = decls
+        .iter()
+        .find(|d| d.decl.name == "Infron")
+        .expect("infron from the config map");
+    // Declared in the config, so the auth store must not clone it.
+    assert_eq!(decls.len(), 2);
+    assert_eq!(infron.decl.source.line, Some(1));
+    assert!(infron.decl.snippet.contains("\"infron\""));
+    assert!(infron.decl.configured);
+    let hyper = decls
+        .iter()
+        .find(|d| d.decl.name == "Charm Hyper")
+        .expect("hyper from the auth store only");
+    assert_eq!(
+        hyper.decl.endpoint.as_deref(),
+        Some("https://hyper.charm.land")
+    );
+    // The source is the auth store, not the config.
+    assert_eq!(
+        hyper.decl.source.file,
+        crate::paths::display(&auth_path),
+        "source file"
+    );
+    assert_eq!(hyper.decl.source.line, Some(2));
+    // Auth-store only: present but not configured, and never active.
+    assert!(!hyper.decl.configured);
+    assert!(!hyper.decl.active);
+    // The value is redacted; the type survives.
+    assert!(hyper.decl.snippet.contains(secrets::REDACTED));
+    assert!(!hyper.decl.snippet.contains("sk-hyper-fixture-secret-777"));
+    assert!(hyper.decl.snippet.contains("\"api\""));
+    std::fs::remove_file(&auth_path).ok();
+}
+#[test]
+fn codex_custom_provider_and_selection_read() {
+    let raw = "model_provider = \"corp\"\nmodel = \"corp-1\"\n\n[model_providers.corp]\nname = \"Corp\"\nbase_url = \"https://llm.corp.example/v1/\"\nwire_api = \"chat\"\nenv_key = \"CORP_KEY\"\n";
+    let decls = read_codex(
+        "codex",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/config.toml",
+        None,
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.endpoint.as_deref(), Some("https://llm.corp.example"));
+    assert_eq!(decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(decl.auth_ref.as_deref(), Some("CORP_KEY"));
+    assert!(decl.active);
+    assert_eq!(decl.models, ["corp-1"]);
+}
+
+#[test]
+fn vibe_providers_link_their_models() {
+    let raw = "active_model = \"m1\"\n\n[[providers]]\nname = \"mistral\"\napi_base = \"https://api.mistral.ai/v1\"\napi_key_env_var = \"MISTRAL_API_KEY\"\napi_style = \"openai\"\n\n[[models]]\nname = \"m1\"\nprovider = \"mistral\"\n";
+    let decls = read_vibe(
+        "vibe",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://api.mistral.ai")
+    );
+    assert_eq!(decls[0].decl.auth_ref.as_deref(), Some("MISTRAL_API_KEY"));
+    assert_eq!(decls[0].decl.models, ["m1"]);
+    assert!(decls[0].decl.active);
+}
+
+fn scratch_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "atb-providers-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    dir
+}
+
+#[test]
+fn crush_json_declares_charm_hyper_and_redacts_its_key() {
+    let raw = "{\n  \"providers\": {\n    \"hyper\": {\n      \"api_key\": \"sk-hyper-fixture-token-1234567890\",\n      \"oauth\": {\"access_token\": \"eyJ-fixture-oauth-token-1234567890\", \"refresh_token\": \"r1\"}\n    }\n  },\n  \"models\": {\n    \"large\": {\"provider\": \"hyper\", \"model\": \"glm-5.3-flash\"},\n    \"small\": {\"provider\": \"hyper\", \"model\": \"prism-flash\"}\n  }\n}";
+    let doc = jsonc::parse_jsonc(raw).expect("fixture parses");
+    let decls = read_crush_json(
+        "crush",
+        &doc,
+        raw,
+        std::path::Path::new("/x/crush.json"),
+        "~/.local/share/crush/crush.json",
+    )
+    .expect("crush json reads");
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "Charm Hyper");
+    assert_eq!(decl.endpoint.as_deref(), Some("https://hyper.charm.land"));
+    assert_eq!(decl.auth, ProviderAuth::Oauth);
+    assert!(decl.active);
+    assert_eq!(decl.models, ["glm-5.3-flash", "prism-flash"]);
+    let text = serde_json::to_string(decl).expect("serialise");
+    assert!(
+        !text.contains("sk-hyper-fixture-token-1234567890"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("eyJ-fixture-oauth-token-1234567890"),
+        "{text}"
+    );
+    assert!(decls[0].inline_secret.is_some());
+}
+
+#[test]
+fn crush_reads_providers_from_its_session_database() {
+    let dir = scratch_dir("crush");
+    let db = dir.join("crush.db");
+    let conn = rusqlite::Connection::open(&db).expect("fixture db");
+    conn.execute("create table messages (provider text, model text)", [])
+        .expect("fixture table");
+    conn.execute(
+            "insert into messages values ('openrouter', 'acme/model'), ('openrouter', 'acme/model'), ('zai', 'glm-5')",
+            [],
+        )
+        .expect("fixture rows");
+    drop(conn);
+    let decls = read_crush_db("crush", &db, "~/crush.db").expect("crush reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(decls.len(), 2);
+    let openrouter = decls
+        .iter()
+        .find(|d| d.decl.name == "OpenRouter")
+        .expect("openrouter row");
+    assert_eq!(
+        openrouter.decl.endpoint.as_deref(),
+        Some("https://openrouter.ai/api")
+    );
+    assert_eq!(openrouter.decl.models, ["acme/model"]);
+}
+
+#[test]
+fn cherry_current_schema_reads_configured_providers_only() {
+    let dir = scratch_dir("cherry");
+    let db = dir.join("cherrystudio.sqlite");
+    let conn = rusqlite::Connection::open(&db).expect("fixture db");
+    conn.execute(
+        "create table user_provider (provider_id text, preset_provider_id text, \
+             name text, endpoint_configs text, api_keys text, is_enabled integer, \
+             default_chat_endpoint text)",
+        [],
+    )
+    .expect("provider table");
+    conn.execute(
+        "create table user_model (provider_id text, model_id text)",
+        [],
+    )
+    .expect("model table");
+    conn.execute(
+            "insert into user_provider values \
+             ('custom1', 'openai', 'Mine', \
+              '{\"openai-chat-completions\":{\"baseUrl\":\"https://llm.example.com/v1\"}}', \
+              '[{\"id\":\"k1\",\"key\":\"sk-fixture-1234567890\",\"isEnabled\":1}]', 1, 'openai-chat-completions'), \
+             ('presetoff', 'anthropic', 'Anthropic', '{}', '[]', 0, null), \
+             ('local1', '', 'Local', \
+              '{\"openai-chat-completions\":{\"baseUrl\":\"http://127.0.0.1:8080/v1\"}}', '[]', 1, null)",
+            [],
+        )
+        .expect("provider rows");
+    conn.execute("insert into user_model values ('custom1', 'm1')", [])
+        .expect("model row");
+    drop(conn);
+    let decls = read_cherry_db("cherry", &db, "~/cherrystudio.sqlite").expect("cherry reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    let names: Vec<&str> = decls.iter().map(|d| d.decl.name.as_str()).collect();
+    assert_eq!(names, ["Mine", "Local"], "preset rows stay out");
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(
+        !text.contains("sk-fixture-1234567890"),
+        "the stored key never reaches output: {text}"
+    );
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://llm.example.com")
+    );
+}
+
+#[test]
+fn warp_custom_endpoints_read_from_settings_toml() {
+    let raw = "[agents.custom_endpoints.doubleword]\nname = \"Doubleword\"\nbase_url = \"https://api.doubleword.ai/v1\"\nschema = \"openai_chat_completions\"\n\n[[agents.custom_endpoints.doubleword.models]]\nname = \"moonshotai/kimi-k3\"\n";
+    let decls = read_warp(
+        "warp",
+        raw,
+        std::path::Path::new("/x/settings.toml"),
+        "~/settings.toml",
+    )
+    .expect("warp reads");
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "Doubleword");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://api.doubleword.ai")
+    );
+    assert_eq!(decls[0].decl.models, ["moonshotai/kimi-k3"]);
+}
+
+#[test]
+fn implicit_and_managed_readers_name_their_service() {
+    let path = std::path::Path::new("/x/auth.json");
+    let chatgpt = read_implicit_auth(
+        "chatgpt",
+        &serde_json::json!({"tokens": {"access_token": "x"}}),
+        "{\"tokens\": {}}",
+        path,
+        "~/auth.json",
+    );
+    assert_eq!(chatgpt[0].decl.name, "OpenAI");
+    assert_eq!(chatgpt[0].decl.auth, ProviderAuth::Oauth);
+
+    let freebuff = read_freebuff(
+        "freebuff",
+        &serde_json::json!({"default": {"authToken": "tok-fixture"}}),
+        "{\"default\": {\"authToken\": \"tok-fixture\"}}",
+        path,
+        "~/credentials.json",
+    );
+    assert_eq!(freebuff[0].decl.name, "Freebuff");
+    assert_eq!(freebuff[0].decl.auth, ProviderAuth::Oauth);
+    assert_eq!(
+        freebuff[0].decl.endpoint.as_deref(),
+        Some("https://www.codebuff.com/api")
+    );
+    let text = serde_json::to_string(&freebuff[0].decl).expect("serialise");
+    assert!(!text.contains("tok-fixture"), "{text}");
+
+    let ollama = read_ollama(
+        "ollama",
+        &serde_json::json!({"last_model": "gemma4:e2b"}),
+        "{}",
+        path,
+        "~/config.json",
+    );
+    assert_eq!(ollama[0].decl.name, "Ollama");
+    assert_eq!(ollama[0].decl.auth, ProviderAuth::None);
+    assert_eq!(
+        ollama[0].decl.endpoint.as_deref(),
+        Some("http://127.0.0.1:11434")
+    );
+
+    let hanzo = read_managed(
+        "hanzo",
+        &serde_json::json!({"model": "enso-auto"}),
+        "{}",
+        path,
+        "~/settings.json",
+    );
+    assert_eq!(hanzo[0].decl.name, "Hanzo");
+    assert_eq!(hanzo[0].decl.models, ["enso-auto"]);
+
+    let muse = read_muse(
+        "muse",
+        &serde_json::json!({"secret": "fixture-secret-value", "socket": "/tmp/x"}),
+        path,
+        "~/config.json",
+    );
+    assert_eq!(muse[0].decl.name, "Meta AI");
+    assert_eq!(
+        muse[0].decl.endpoint.as_deref(),
+        Some("https://api.meta.ai")
+    );
+    let muse_text = serde_json::to_string(&muse[0].decl).expect("serialise");
+    assert!(
+        !muse_text.contains("fixture-secret-value"),
+        "the bridge secret never reaches output: {muse_text}"
+    );
+
+    let byok = read_freebuff_byok(
+        "freebuff-cli",
+        &serde_json::json!([{
+            "name": "Mine",
+            "provider": "openai-compatible",
+            "model": "m1",
+            "baseUrl": "https://llm.example.com/v1",
+            "credentialRef": "env:MY_KEY"
+        }]),
+        "[]",
+        path,
+        "~/connections.json",
+    )
+    .expect("byok reads");
+    assert_eq!(byok[0].decl.name, "Mine");
+    assert_eq!(byok[0].decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(byok[0].decl.auth_ref.as_deref(), Some("MY_KEY"));
+    assert_eq!(
+        byok[0].decl.endpoint.as_deref(),
+        Some("https://llm.example.com")
+    );
+}
+
+#[test]
+fn openworker_secret_store_never_leaks_its_key() {
+    let dir = scratch_dir("openworker");
+    std::fs::write(dir.join("prefs.json"), r#"{"default_model": "zai:glm-5"}"#)
+        .expect("prefs fixture");
+    let secrets = dir.join("secrets.json");
+    let doc = serde_json::json!({
+        "provider:zai": {
+            "api_key": "sk-fixture-openworker-key-1",
+            "base_url": "https://api.z.ai/api/paas/v4",
+            "key_set_at": 1
+        }
+    });
+    let decls = read_openworker(
+        "openworker",
+        &doc,
+        "{}",
+        &secrets,
+        "~/.config/coworker/secrets.json",
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(decls.len(), 1);
+    let text = serde_json::to_string(&decls[0].decl).expect("serialise");
+    assert!(
+        !text.contains("sk-fixture-openworker-key-1"),
+        "the secret-store key never reaches output: {text}"
+    );
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://api.z.ai/api/paas")
+    );
+    assert!(decls[0].decl.active);
+}
