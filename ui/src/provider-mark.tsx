@@ -28,6 +28,19 @@ const MARK_BY_HOST: Array<[hostSuffix: string, mark: string]> = [
   ["api.meta.ai", "meta"],
   ["codebuff.com", "codebuff"],
   ["opencode.ai", "opencode"],
+  ["inference.poolside.ai", "poolside"],
+  ["api.together.ai", "together"],
+  ["api.together.xyz", "together"],
+  ["api.inceptionlabs.ai", "inception"],
+  ["llm.onerouter.pro", "infron"],
+  ["aihubmix.com", "aihubmix"],
+  ["api.cherry-ai.com", "cherrystudio"],
+  ["models.inference.ai.azure.com", "github"],
+  ["api.subq.ai", "subq"],
+  ["open.bigmodel.cn", "zai"],
+  ["open.cherryin.net", "cherryin"],
+  ["oraclecloud.com", "oracle"],
+  ["api.augureai.ca", "augure"],
 ];
 
 /// Name spellings agents use for one provider, matched on the name with
@@ -67,6 +80,32 @@ const MARK_BY_NAME: Record<string, string> = {
   hyper: "crush",
   charmhyper: "crush",
   openrouter: "openrouter",
+  poolside: "poolside",
+  together: "together",
+  togetherai: "together",
+  inception: "inception",
+  inceptionlabs: "inception",
+  infron: "infron",
+  aihubmix: "aihubmix",
+  commandcode: "commandcode",
+  cline: "cline",
+  hanzo: "hanzo",
+  hanzoai: "hanzo",
+  augment: "augment",
+  devin: "devin",
+  tabnine: "tabnine",
+  rovodev: "atlassian",
+  githubmodels: "github",
+  subq: "subq",
+  cherryai: "cherrystudio",
+  cherry: "cherrystudio",
+  cherrygateway: "cherrystudio",
+  cherryin: "cherryin",
+  oracle: "oracle",
+  oci: "oracle",
+  augure: "augure",
+  augureai: "augure",
+  glm: "zai",
 };
 
 function squashed(name: string): string {
@@ -103,6 +142,9 @@ export function providerMarkKey(endpoint: string | undefined, name: string): str
     if ((needle.length >= 4 || needle === "zai") && key.includes(needle)) return mark;
   }
   if (endpoint && /:11434(\/|$)/.test(endpoint)) return "ollama";
+  // Cherry Studio's local API server (the Echo gateway CherryIN/CherryAI
+  // rows point at) listens on 23333 by default.
+  if (endpoint && /:23333(\/|$)/.test(endpoint)) return "cherrystudio";
   return null;
 }
 

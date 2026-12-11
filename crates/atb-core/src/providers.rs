@@ -751,6 +751,7 @@ fn host_display_name(endpoint: &str) -> Option<&'static str> {
         "api.meta.ai" => "Meta AI",
         "www.codebuff.com" => "Freebuff",
         "opencode.ai" => "OpenCode",
+        "api.augureai.ca" => "Augure",
         _ if host == "openrouter.ai" || host.ends_with(".openrouter.ai") => "OpenRouter",
         _ if host.contains("minimax") => "MiniMax",
         _ if host.ends_with("xiaomimimo.com") => "Xiaomi MiMo",

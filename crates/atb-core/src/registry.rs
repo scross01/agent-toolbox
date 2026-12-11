@@ -1362,6 +1362,15 @@ mod tests {
 
         let pairs = brand_mark_pairs(&map);
         assert!(!pairs.is_empty(), "BRAND_FOR_AGENT parsed as empty");
+        // Completeness: every registry agent wears a real mark now, so a
+        // missing entry is a gap to fill, not a fallback to accept silently.
+        for def in AGENTS {
+            assert!(
+                pairs.iter().any(|(id, _)| id == def.id),
+                "agent {:?} has no brand mark in BRAND_FOR_AGENT",
+                def.id
+            );
+        }
         for (id, mark) in pairs {
             assert!(
                 agent(&id).is_some(),

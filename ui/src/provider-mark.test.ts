@@ -19,6 +19,33 @@ describe("providerMarkKey", () => {
     expect(providerMarkKey(undefined, "llamacpp")).toBe("llamacpp");
   });
 
+  it("resolves the audited providers by name and host", () => {
+    expect(providerMarkKey("https://inference.poolside.ai", "Poolside")).toBe("poolside");
+    expect(providerMarkKey(undefined, "Poolside")).toBe("poolside");
+    expect(providerMarkKey("https://api.together.ai", "Together AI")).toBe("together");
+    expect(providerMarkKey("https://api.together.xyz", "together")).toBe("together");
+    expect(providerMarkKey("https://api.inceptionlabs.ai", "Inception")).toBe("inception");
+    expect(providerMarkKey("https://llm.onerouter.pro", "Infron")).toBe("infron");
+    expect(providerMarkKey("https://aihubmix.com", "AIHubMix")).toBe("aihubmix");
+    expect(providerMarkKey("https://api.subq.ai", "SubQ")).toBe("subq");
+    expect(providerMarkKey("https://api.hanzo.ai", "Hanzo")).toBe("hanzo");
+    expect(providerMarkKey("https://models.inference.ai.azure.com", "Github Models")).toBe("github");
+    expect(providerMarkKey(undefined, "CherryAI")).toBe("cherrystudio");
+    expect(providerMarkKey("http://127.0.0.1:23333/v1", "cherry-gateway")).toBe("cherrystudio");
+    expect(providerMarkKey(undefined, "Cherry Gateway")).toBe("cherrystudio");
+    expect(providerMarkKey("https://api.augureai.ca", "Augure")).toBe("augure");
+    expect(providerMarkKey(undefined, "Augure")).toBe("augure");
+    expect(providerMarkKey(undefined, "Devin")).toBe("devin");
+    expect(providerMarkKey(undefined, "Rovo Dev")).toBe("atlassian");
+    expect(providerMarkKey("https://open.cherryin.net", "CherryIN")).toBe("cherryin");
+    expect(providerMarkKey(undefined, "CherryIN")).toBe("cherryin");
+    expect(providerMarkKey("https://xx.us-chicago-1.oraclecloud.com", "OCI Generative AI")).toBe("oracle");
+    expect(providerMarkKey(undefined, "OCI")).toBe("oracle");
+    expect(providerMarkKey(undefined, "Augment")).toBe("augment");
+    expect(providerMarkKey(undefined, "Tabnine")).toBe("tabnine");
+    expect(providerMarkKey(undefined, "Cline")).toBe("cline");
+  });
+
   it("resolves declared names and embedded provider ids", () => {
     expect(providerMarkKey(undefined, "openai")).toBe("openai");
     expect(providerMarkKey(undefined, "anthropic")).toBe("anthropic");
@@ -26,7 +53,7 @@ describe("providerMarkKey", () => {
     expect(providerMarkKey(undefined, "groq")).toBe("groq");
     expect(providerMarkKey(undefined, "zai-coding-plan")).toBe("zai");
     expect(providerMarkKey(undefined, "custom_z_ai_glm_coding_plan")).toBe("zai");
-    expect(providerMarkKey("https://llm.onerouter.pro/v1", "infron")).toBeNull();
+    expect(providerMarkKey("https://llm.onerouter.pro/v1", "infron")).toBe("infron");
   });
 
   it("every resolvable mark exists in the brand sets", () => {

@@ -2,11 +2,13 @@ import { createElement } from "react";
 import { BRAND_PATHS, BRAND_SHAPES } from "./agent-marks";
 
 /// Only marks that belong to the product itself. "amp", "pi" and "hermes" exist
-/// in Simple Icons as an amplifier, a maths symbol and a fashion house, and
-/// Tabnine, AiderDesk and Open Interpreter have no mark in either icon set or
-/// their own repositories, so those agents get a generated mark instead of a
-/// borrowed or wrong logo. Rovo Dev wears its parent brand, Atlassian.
-const BRAND_FOR_AGENT: Record<string, string> = {
+/// in Simple Icons as an amplifier, a maths symbol and a fashion house, so
+/// those agents get a generated mark instead of a borrowed or wrong logo.
+/// The 2026 audit added the remaining agents from the same sets, from vendor
+/// favicon glyphs (Hanzo, JCode), and — where neither exists — marks authored
+/// from each product's branding (see `agent-marks.ts`). Rovo Dev and Nod wear
+/// their parent brands, Atlassian and n8n; DeepSeek Harness wears DeepSeek.
+export const BRAND_FOR_AGENT: Record<string, string> = {
   claude: "claude",
   codex: "codex",
   codebuff: "codebuff",
@@ -60,6 +62,22 @@ const BRAND_FOR_AGENT: Record<string, string> = {
   rovodev: "atlassian",
   openclaw: "openclaw",
   gptme: "gptme",
+  zot: "zot",
+  continue: "continue",
+  augment: "augment",
+  factory: "factory",
+  forge: "forge",
+  nanocoder: "nanocoder",
+  jan: "jan",
+  openworker: "openworker",
+  nod: "n8n",
+  jcode: "jcode",
+  smallcode: "smallcode",
+  hanzo: "hanzo",
+  "deepseek-harness": "deepseek",
+  tabnine: "tabnine",
+  "aider-desk": "aiderdesk",
+  openinterpreter: "openinterpreter",
 };
 
 function hash(text: string): number {
