@@ -179,6 +179,20 @@ fn shape() -> Snapshot {
                     tokens: Some(1200),
                     cost_usd: Some(0.25),
                     last_used: Some("2026-12-09T10:00:00Z".into()),
+                    windows: Some(UsageWindows {
+                        d7: Some(UsageWindow {
+                            tokens: Some(40),
+                            cost_usd: Some(0.02),
+                        }),
+                        d30: Some(UsageWindow {
+                            tokens: Some(400),
+                            cost_usd: Some(0.08),
+                        }),
+                        d365: Some(UsageWindow {
+                            tokens: Some(1100),
+                            cost_usd: Some(0.22),
+                        }),
+                    }),
                 },
             )]),
             unmapped: vec![UnmappedHarness {

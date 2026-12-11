@@ -622,6 +622,31 @@ pub struct UnmappedHarness {
     pub tokens: Option<u64>,
 }
 
+/// One agent's output tokens and cost over one trailing window, summed in
+/// the core from the summary's daily breakdowns. Absent fields are unknown,
+/// never zero: an agent active in the window whose breakdowns carry no
+/// token figure reports presence here with the figure still missing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UsageWindow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+/// Trailing-window usage per agent. A window is present only when the agent
+/// appears in that window's daily breakdowns, so presence is also the
+/// activity record a period filter narrows by.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UsageWindows {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d7: Option<UsageWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d30: Option<UsageWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d365: Option<UsageWindow>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentUsage {
     /// Sessions Agents View counted. `None` when the harness is known only from
@@ -637,6 +662,11 @@ pub struct AgentUsage {
     pub cost_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<String>,
+    /// Trailing 7/30/365-day token and cost sums from the daily breakdowns.
+    /// Absent when the daemon's summary carries none (the analytics
+    /// fallback), which the usage panel states rather than zeroing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<UsageWindows>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

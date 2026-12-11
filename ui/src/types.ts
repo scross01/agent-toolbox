@@ -300,12 +300,27 @@ export type UsageCause =
   | "api_version_not_understood"
   | "timeout";
 
+/** One agent's output tokens and cost over one trailing window. */
+export interface UsageWindow {
+  tokens?: number;
+  cost_usd?: number;
+}
+
+/** Trailing-window usage summed in the core from the daily breakdowns. */
+export interface UsageWindows {
+  d7?: UsageWindow;
+  d30?: UsageWindow;
+  d365?: UsageWindow;
+}
+
 export interface AgentUsage {
   /** Absent when only the usage summary named the agent: the count is unknown. */
   sessions?: number;
   tokens?: number;
   cost_usd?: number;
   last_used?: string;
+  /** Absent when the daemon's summary carries no daily breakdowns. */
+  windows?: UsageWindows;
 }
 
 /** A harness Agents View names that matches no registry row. */

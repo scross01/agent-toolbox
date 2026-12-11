@@ -546,7 +546,13 @@ colour-only status.
   and its result count sits above the content it narrowed, and is the only place
   a narrowed number may appear.
 - Usage and Agents View counts are exempt from filtering entirely; they belong to
-  another product's truth.
+  another product's truth. The one exception is the usage page's own period
+  selector (All time / Last year / Last 30 days / Last 7 days): it re-windows
+  the table's tokens and cost from the daily breakdowns the scan already
+  carried, computed once in the core, and drops agents with no activity in
+  the period. Sessions stay archive totals (the API exposes no per-period
+  session count, and the panel says so), and no counter, rail count or exit
+  code moves.
 
 ## State language
 
@@ -611,7 +617,11 @@ the window makes no second probe. The probe is bounded, so an unreachable daemon
 delays the window once and then reports its own cause. `atb scan` stays a
 filesystem read; `atb doctor` calls the same scan, and `atb usage` reads only
 usage. Harnesses Agents View names that match no registry row are listed as
-unmapped rather than silently dropped.
+unmapped rather than silently dropped. The table sorts by agent, sessions,
+output tokens, cost and last used (unknowns last in either direction), and
+its period selector (all time, last year, last 30 days, last 7 days)
+re-windows tokens and cost from the same daily breakdowns; sessions remain
+archive totals throughout, because the API exposes no per-period count.
 
 `registry::USAGE_ALIASES` maps Agents View's harness names onto registry ids and
 is matched before an id, so an alias can redirect a harness that shares one; a
