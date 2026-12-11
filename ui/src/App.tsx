@@ -253,6 +253,27 @@ export default function App() {
     };
   }, [loaded]);
 
+  // A rail or palette jump is a fresh destination, not a place to come back
+  // to; a name click in the panel is, and records the view it leaves. The
+  // decision lives here alone, so the inspector only asks for a view.
+  //
+  // These two hooks sit above the early returns: the first render has no
+  // snapshot, so a hook after them would run in a later render only and React
+  // would refuse to render the app at all.
+  const goTo = useCallback((next: View) => {
+    const step = jumpTo(next);
+    setView(step.view);
+    setReturnView(step.returnView);
+  }, []);
+  const followFromPanel = useCallback(
+    (next: View) => {
+      const step = followView(view, next, returnView);
+      setView(step.view);
+      setReturnView(step.returnView);
+    },
+    [view, returnView],
+  );
+
   // Before the first snapshot (and when no source answers), the rail and its
   // destinations stay: an empty shell with one Retry button hides where the app
   // can go, and a failed retry has no toast to appear in.
@@ -323,23 +344,6 @@ export default function App() {
 
   const { snapshot } = loaded;
   const { word, note } = SOURCE[loaded.source];
-
-  // A rail or palette jump is a fresh destination, not a place to come back
-  // to; a name click in the panel is, and records the view it leaves. The
-  // decision lives here alone, so the inspector only asks for a view.
-  const goTo = useCallback((next: View) => {
-    const step = jumpTo(next);
-    setView(step.view);
-    setReturnView(step.returnView);
-  }, []);
-  const followFromPanel = useCallback(
-    (next: View) => {
-      const step = followView(view, next, returnView);
-      setView(step.view);
-      setReturnView(step.returnView);
-    },
-    [view, returnView],
-  );
 
   const shared = {
     snapshot,
