@@ -2,6 +2,57 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { moveIndex } from "./navigation";
 import type { Agent, McpServer, ModelProvider, Selection, Snapshot, View } from "./types";
 
+/// One sort order for every inventory table: unknown (`null`/`undefined`) after
+/// every known value in either direction, strings locale-compare, numbers
+/// subtract. A dash is not a small number.
+export function compareRows<T>(
+  a: T,
+  b: T,
+  value: (row: T) => string | number | null | undefined,
+  dir: 1 | -1,
+  tie?: (a: T, b: T) => number,
+): number {
+  const av = value(a);
+  const bv = value(b);
+  const aUnknown = av === undefined || av === null;
+  const bUnknown = bv === undefined || bv === null;
+  if (aUnknown && bUnknown) return tie ? tie(a, b) : 0;
+  if (aUnknown) return 1;
+  if (bUnknown) return -1;
+  if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+  return String(av).localeCompare(String(bv)) * dir;
+}
+
+/// One column header: the sortable label, its arrow (hidden from the accessible
+/// name, because `aria-sort` already carries it) and the button that is the only
+/// hit target.
+export function SortHeader({
+  label,
+  active,
+  dir,
+  numeric,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  dir: 1 | -1;
+  numeric?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <th
+      scope="col"
+      className={numeric ? "num" : undefined}
+      aria-sort={active ? (dir === 1 ? "ascending" : "descending") : "none"}
+    >
+      <button type="button" className="th-sort" onClick={onClick}>
+        {label}
+        {active ? <span aria-hidden="true">{dir === 1 ? " ↑" : " ↓"}</span> : null}
+      </button>
+    </th>
+  );
+}
+
 /// The key a provider row is selected by. The core computes it with the group
 /// (`endpoint`, or `builtin:<slug>`); the interface only reads it.
 export function providerKey(provider: ModelProvider): string {

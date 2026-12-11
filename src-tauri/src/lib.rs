@@ -129,6 +129,13 @@ async fn mcp_apply(
 /// Show a path in the desktop's file manager. The path comes from a scan row,
 /// so it is trusted, but a relative or missing one is refused rather than
 /// handed to a shell.
+/// Start the Agents View daemon. A deliberate click, never a scan side effect;
+/// the core owns the command line so this cannot drift from the CLI.
+#[tauri::command]
+async fn start_agents_view() -> Result<(), ShellError> {
+    blocking(|| atb_core::usage::start_daemon().map_err(ShellError::from_message)).await
+}
+
 #[tauri::command]
 async fn reveal(path: String) -> Result<(), ShellError> {
     open_target(&path, true)
@@ -228,6 +235,7 @@ pub fn run() {
             mcp_apply,
             config,
             save_config,
+            start_agents_view,
             reveal,
             edit
         ])

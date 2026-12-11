@@ -34,6 +34,35 @@ pub fn fetch() -> UsageState {
     state
 }
 
+/// Start the Agents View daemon: the same program and arguments the CLI uses,
+/// so the terminal and the two interfaces cannot diverge. Only an explicit user
+/// action reaches this; a scan never starts a process.
+pub fn start_daemon() -> Result<(), String> {
+    match std::process::Command::new("agentsview")
+        .args(["serve", "--background"])
+        .status()
+    {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("agentsview exited {}", status.code().unwrap_or(-1))),
+        Err(error) => Err(format!("cannot run agentsview: {error}")),
+    }
+}
+
+/// Poll after a start: a fixed delay is either longer than needed or shorter
+/// than the start takes, and the daemon answers when it is ready.
+pub fn fetch_when_ready() -> UsageState {
+    const STEP: std::time::Duration = std::time::Duration::from_millis(200);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+    let start = std::time::Instant::now();
+    loop {
+        let usage = fetch();
+        if usage.available || start.elapsed() >= LIMIT {
+            return usage;
+        }
+        std::thread::sleep(STEP);
+    }
+}
+
 /// Fleet sessions, summed only when every reported agent has a count. Unmapped
 /// harnesses are sessions too, and the UI says they are included. An unknown
 /// added as zero would be a wrong number, not a small one; the UI shows the

@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "../format";
 import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
 import { copyText } from "../mono";
-import type { Finding, Snapshot } from "../types";
+import type { Finding, Selection, Snapshot, View } from "../types";
+import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
 /// The vendor whose own database holds a finding's evidence, if any: those rows
 /// cannot be edited from here, so the panel says where the change belongs. The
@@ -13,8 +15,24 @@ function appDatabaseFor(snapshot: Snapshot, file: string): string | null {
 }
 
 /// One finding: what it is, where the evidence is, and what to do about it.
-export function FindingPanel({ snapshot, finding }: { snapshot: Snapshot; finding: Finding }) {
+export function FindingPanel({
+  snapshot,
+  finding,
+  onSelect,
+  onNavigate,
+}: {
+  snapshot: Snapshot;
+  finding: Finding;
+  onSelect: (selection: Selection) => void;
+  onNavigate: (view: View) => void;
+}) {
   const appDatabase = appDatabaseFor(snapshot, finding.evidence.file);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const open = (action: "reveal" | "edit") => {
+    openOnDisk(action, finding.evidence.file).catch((error) =>
+      setOpenError(error instanceof Error ? error.message : String(error)),
+    );
+  };
 
   return (
     <>
@@ -54,10 +72,19 @@ export function FindingPanel({ snapshot, finding }: { snapshot: Snapshot; findin
             {finding.agents.map((id) => {
               const name = agentName(snapshot.agents, id);
               return (
-                <span className="finding-agent" key={id}>
+                <button
+                  type="button"
+                  className="finding-agent"
+                  key={id}
+                  title={`Open ${name}`}
+                  onClick={() => {
+                    onSelect({ kind: "agent", id });
+                    onNavigate("agents");
+                  }}
+                >
                   <AgentMark id={id} size={12} title={name} />
                   <span className="value">{name}</span>
-                </span>
+                </button>
               );
             })}
           </div>
@@ -69,6 +96,11 @@ export function FindingPanel({ snapshot, finding }: { snapshot: Snapshot; findin
           <span className="value plain">{finding.remediation}</span>
         </div>
       ) : null}
+      {openError ? (
+        <p role="alert" className="mono" style={{ color: "var(--lamp-broken)" }}>
+          {openError}
+        </p>
+      ) : null}
       <div className="actions">
         <button
           className="btn"
@@ -76,6 +108,15 @@ export function FindingPanel({ snapshot, finding }: { snapshot: Snapshot; findin
         >
           {finding.remediation ? "Copy fix" : "Copy path"}
         </button>
+        {desktopInvoke ? (
+          <button
+            className="btn"
+            title={`Show ${finding.evidence.file} in the file manager`}
+            onClick={() => open("reveal")}
+          >
+            {REVEAL_LABEL}
+          </button>
+        ) : null}
       </div>
     </>
   );

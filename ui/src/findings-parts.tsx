@@ -16,9 +16,10 @@ export function skillForFinding(skills: Skill[], finding: Finding): Skill | unde
   );
 }
 
-/// "Compare" on a drift/duplicate finding: open that skill's panel, where
-/// every copy is listed, as the palette opens a skill. A finding whose skill
-/// is no longer scanned falls back to copying its path.
+/// "Open copies" on a drift/duplicate finding: open that skill's panel, where
+/// every copy is listed, as the palette opens a skill. A byte-level comparison
+/// is deferred; the button names what it does. A finding whose skill is no
+/// longer scanned falls back to copying its path.
 export function openComparedSkill(
   skills: Skill[],
   finding: Finding,
@@ -73,7 +74,7 @@ export function FindingRow({
         ? "Copy fix"
         : finding.kind === "skill_drift" || finding.kind === "skill_duplicate"
           ? compares
-            ? "Compare"
+            ? "Open copies"
             : "Copy path"
           : finding.remediation
             ? "Copy fix"

@@ -239,6 +239,16 @@ export async function loadConfig(): Promise<AppConfig | null> {
   return getJson<AppConfig>("/api/config");
 }
 
+/// Start the Agents View daemon. Only the Usage panel's explicit button calls
+/// this; the core owns the command line on both shells.
+export async function startAgentsView(): Promise<void> {
+  if (tauri()) {
+    await invokeShell<void>("start_agents_view");
+    return;
+  }
+  await postJson<{ started: boolean }>("/api/usage/start", {});
+}
+
 export async function saveConfig(agentsviewUrl: string | null): Promise<AppConfig> {
   if (tauri()) {
     return invokeShell<AppConfig>("save_config", {

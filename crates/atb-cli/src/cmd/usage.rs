@@ -5,18 +5,12 @@ use atb_core::registry;
 
 pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
     if start_daemon {
-        // Explicit, never a side effect of a scan.
-        match std::process::Command::new("agentsview")
-            .args(["serve", "--background"])
-            .status()
-        {
-            Ok(s) if s.success() => println!("{}", p.dim("started agentsview serve --background")),
-            Ok(s) => {
-                eprintln!("atb: agentsview exited {}", s.code().unwrap_or(-1));
-                return 3;
-            }
-            Err(e) => {
-                eprintln!("atb: cannot run agentsview: {e}");
+        // Explicit, never a side effect of a scan. The core owns the command
+        // line, so the desktop button runs exactly this.
+        match atb_core::usage::start_daemon() {
+            Ok(()) => println!("{}", p.dim("started agentsview serve --background")),
+            Err(error) => {
+                eprintln!("atb: {error}");
                 return 3;
             }
         }
@@ -24,7 +18,7 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
 
     // The daemon answers when it is ready, not when its parent returns.
     let usage = if start_daemon {
-        wait_for_usage()
+        atb_core::usage::fetch_when_ready()
     } else {
         atb_core::usage::fetch()
     };
@@ -116,19 +110,4 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
         );
     }
     0
-}
-
-/// Poll for a daemon this run just started: a fixed delay is either longer than
-/// needed or shorter than the start takes.
-fn wait_for_usage() -> atb_core::model::UsageState {
-    const STEP: std::time::Duration = std::time::Duration::from_millis(200);
-    const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
-    let start = std::time::Instant::now();
-    loop {
-        let usage = atb_core::usage::fetch();
-        if usage.available || start.elapsed() >= LIMIT {
-            return usage;
-        }
-        std::thread::sleep(STEP);
-    }
 }

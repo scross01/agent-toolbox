@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DIFFERENCE_WORD } from "./format";
 import { verifySkill } from "./api";
+import { copyText } from "./mono";
 import type { InstallVerification } from "./types";
 
 /// A read-only check of one installed skill against the upstream GitHub tree its
@@ -33,9 +34,14 @@ export function UpstreamCheck({ path }: { path: string }) {
         {busy ? "Checking…" : "Check upstream"}
       </button>
       {error ? (
-        <span className="checkresult" role="alert" style={{ color: "var(--lamp-broken)" }}>
-          {error}
-        </span>
+        <>
+          <span className="checkresult" role="alert" style={{ color: "var(--lamp-broken)" }}>
+            {error}
+          </span>
+          <button className="btn" onClick={() => copyText(error)}>
+            Copy report
+          </button>
+        </>
       ) : null}
       {result ? (
         <span role="status">

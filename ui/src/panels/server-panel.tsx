@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { TRANSPORT_WORD } from "../format";
 import { Lamp } from "../lamps";
-import { CopyPath, MonoBlock } from "../mono";
+import { CopyPath, MonoBlock, RedactionChip } from "../mono";
 import type { McpServer } from "../types";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
@@ -75,7 +75,7 @@ export function ServerPanel({
           {Object.entries(server.env ?? {}).map(([key, value]) => (
             <span className="value" key={key}>
               {key}=
-              {value === "⟨redacted⟩" ? <span className="redaction">redacted value</span> : value}
+              {value === "⟨redacted⟩" ? <RedactionChip field={key} /> : value}
             </span>
           ))}
         </div>
@@ -86,13 +86,7 @@ export function ServerPanel({
           {Object.entries(server.headers ?? {}).map(([key, value]) => (
             <span className="value" key={key}>
               {key}:{" "}
-              {value === "⟨redacted⟩" ? (
-                <span className="redaction" aria-label="redacted value">
-                  ⟨redacted⟩
-                </span>
-              ) : (
-                value
-              )}
+              {value === "⟨redacted⟩" ? <RedactionChip field={key} /> : value}
             </span>
           ))}
         </div>
@@ -105,7 +99,7 @@ export function ServerPanel({
             ? "Native snippet · values redacted"
             : "Normalised form · values redacted"}
         </span>
-        <MonoBlock text={server.snippet} />
+        <MonoBlock text={server.snippet} lines={server.source.line ?? undefined} />
       </div>
       <div className="actions">
         {desktopInvoke ? (

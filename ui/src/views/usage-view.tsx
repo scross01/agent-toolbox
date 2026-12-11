@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { loadConfig, saveConfig } from "../api";
+import { loadConfig, saveConfig, startAgentsView } from "../api";
 import type { AppConfig } from "../api";
 import { copyText } from "../mono";
 import type { Agent, AgentUsage, UsageCause } from "../types";
-import type { ViewProps } from "../view-shared";
+import { compareRows, SortHeader, type ViewProps } from "../view-shared";
 
 export type UsageSortKey = "agent" | "sessions" | "tokens" | "cost" | "last_used";
 export type UsagePeriod = "all" | "d365" | "d30" | "d7";
@@ -54,17 +54,11 @@ export function sortUsageAgents(
   period: UsagePeriod,
 ): Agent[] {
   const copy = [...agents];
-  copy.sort((a, b) => {
-    const av = sortValue(a, byAgent, key, period);
-    const bv = sortValue(b, byAgent, key, period);
-    const aUnknown = av === undefined || av === null;
-    const bUnknown = bv === undefined || bv === null;
-    if (aUnknown && bUnknown) return a.name.localeCompare(b.name);
-    if (aUnknown) return 1;
-    if (bUnknown) return -1;
-    if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
-    return String(av).localeCompare(String(bv)) * dir;
-  });
+  copy.sort((a, b) =>
+    compareRows(a, b, (agent) => sortValue(agent, byAgent, key, period), dir, (x, y) =>
+      x.name.localeCompare(y.name),
+    ),
+  );
   return copy;
 }
 
@@ -229,7 +223,23 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
     dir: -1,
   });
   const [period, setPeriod] = useState<UsagePeriod>("all");
+  // Starting the daemon is a deliberate click: this is the only caller of the
+  // core start, and nothing here runs on mount.
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const usage = snapshot.usage;
+  const startIt = async () => {
+    setStarting(true);
+    setStartError(null);
+    try {
+      await startAgentsView();
+      onRescan();
+    } catch (failure) {
+      setStartError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setStarting(false);
+    }
+  };
 
   if (!usage) {
     return (
@@ -295,15 +305,31 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             ) : null}
           </dl>
           <div className="usage-actions">
-            {"commands" in copy ? (
-              <button className="btn" onClick={() => copyText(copy.commands[0])}>
-                Copy command
+            {usage.cause === "daemon_not_running" ? (
+              <button
+                className="btn primary"
+                onClick={() => void startIt()}
+                disabled={starting}
+              >
+                {starting ? "Starting…" : "Start Agents View"}
               </button>
             ) : null}
-            <button className="btn" onClick={onRescan}>
-              Recheck
-            </button>
+            {usage.cause === "not_installed" ? null : (
+              <button className="btn" onClick={onRescan}>
+                Recheck
+              </button>
+            )}
+            {"commands" in copy ? (
+              <button className="btn" onClick={() => copyText(copy.commands[0])}>
+                {usage.cause === "not_installed" ? "Copy install command" : "Copy command"}
+              </button>
+            ) : null}
           </div>
+          {startError ? (
+            <p role="alert" className="faint" style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}>
+              {startError}
+            </p>
+          ) : null}
           <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-4)" }}>
             {"note" in copy ? `${copy.note} ` : ""}Every other destination stays intact, and no
             count on this panel reads zero because of it.
@@ -351,22 +377,13 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   const totalTokens: number | null = usage.total_tokens ?? summedTokens;
 
   const header = (key: UsageSortKey, label: string, numeric = false) => (
-    <th
-      scope="col"
-      className={numeric ? "num" : undefined}
-      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-    >
-      <button
-        type="button"
-        className="th-sort"
-        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
-      >
-        {label}
-        {sort.key === key ? (
-          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
-        ) : null}
-      </button>
-    </th>
+    <SortHeader
+      label={label}
+      numeric={numeric}
+      active={sort.key === key}
+      dir={sort.dir}
+      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+    />
   );
 
   return (

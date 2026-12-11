@@ -6,9 +6,11 @@ import { AUTH_WORD, PROVIDER_AUTHS, authWord } from "../provider-auth";
 import { reveal } from "../reveal";
 import type { ModelProvider, ProviderAuth } from "../types";
 import {
+  compareRows,
   FilterBar,
   providerKey,
   FilterChips,
+  SortHeader,
   ViewProps,
   useRowKeys,
 } from "../view-shared";
@@ -37,18 +39,15 @@ export function sortProviders(
   dir: 1 | -1,
 ): ModelProvider[] {
   const copy = [...providers];
-  copy.sort((a, b) => {
-    if (key === "endpoint") {
-      if (!a.endpoint && !b.endpoint) return a.name.localeCompare(b.name) * dir;
-      if (!a.endpoint) return 1;
-      if (!b.endpoint) return -1;
-      return a.endpoint.localeCompare(b.endpoint) * dir;
-    }
-    return (
-      a.name.localeCompare(b.name) * dir ||
-      (a.endpoint ?? "").localeCompare(b.endpoint ?? "")
-    );
-  });
+  copy.sort((a, b) =>
+    compareRows(
+      a,
+      b,
+      (row) => (key === "endpoint" ? row.endpoint : row.name),
+      dir,
+      (x, y) => x.name.localeCompare(y.name) || (x.endpoint ?? "").localeCompare(y.endpoint ?? ""),
+    ),
+  );
   return copy;
 }
 
@@ -128,21 +127,12 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
   const narrowed = query.trim().length > 0 || authFilter !== "all";
 
   const header = (key: ProviderSortKey, label: string) => (
-    <th
-      scope="col"
-      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-    >
-      <button
-        type="button"
-        className="th-sort"
-        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
-      >
-        {label}
-        {sort.key === key ? (
-          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
-        ) : null}
-      </button>
-    </th>
+    <SortHeader
+      label={label}
+      active={sort.key === key}
+      dir={sort.dir}
+      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+    />
   );
 
   return (

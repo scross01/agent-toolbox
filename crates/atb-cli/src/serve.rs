@@ -336,6 +336,15 @@ fn route(
     }
 
     match path {
+        // A deliberate start, never part of a scan. The core runs the same
+        // command the CLI does, so the two shells cannot diverge.
+        "/api/usage/start" => match atb_core::usage::start_daemon() {
+            Ok(()) => (200, Response::json(&serde_json::json!({ "started": true }))),
+            Err(error) => (
+                500,
+                Response::error(&atb_core::secrets::redact_text(&error)),
+            ),
+        },
         "/api/config" => {
             let Ok(request) = decode::<atb_core::config::SaveConfigRequest>(body) else {
                 return (400, Response::error("body is not a config request"));
@@ -659,6 +668,11 @@ mod tests {
             name: "skill verify",
             commands: &["skill_verify"],
             routes: &["/api/skills/verify"],
+        },
+        Capability {
+            name: "usage start",
+            commands: &["start_agents_view"],
+            routes: &["/api/usage/start"],
         },
     ];
 

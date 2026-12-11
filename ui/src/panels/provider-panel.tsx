@@ -120,7 +120,7 @@ export function ProviderPanel({
                 ? "Native snippet · values redacted"
                 : "Normalised form · values redacted"}
             </span>
-            <MonoBlock text={decl.snippet} />
+            <MonoBlock text={decl.snippet} lines={decl.source.line ?? undefined} />
           </div>
 
           {desktopInvoke ? (

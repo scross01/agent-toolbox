@@ -633,8 +633,12 @@ table.data th {
   text-transform: uppercase;
   color: var(--ink-muted);
   white-space: nowrap;
-  cursor: pointer;
   user-select: none;
+}
+
+/* Only the sortable label is a target; a plain header is not clickable. */
+.th-sort {
+  cursor: pointer;
 }
 
 table.data th.num,

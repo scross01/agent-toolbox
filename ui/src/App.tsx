@@ -253,41 +253,71 @@ export default function App() {
     };
   }, [loaded]);
 
+  // Before the first snapshot (and when no source answers), the rail and its
+  // destinations stay: an empty shell with one Retry button hides where the app
+  // can go, and a failed retry has no toast to appear in.
+  const firstRunChrome = (main: React.ReactNode) => (
+    <div className="app inspector-closed">
+      <div className="topstrip" />
+      <aside className="rail" aria-label="Navigation rail">
+        <div className="rail-brand">
+          <span className="name">Agent Toolbox</span>
+          <span className="ver">atb 0.1.0</span>
+        </div>
+        <nav className="rail-nav" aria-label="Destinations">
+          {NAV.map((item) => (
+            <button
+              key={item.view}
+              className={`rail-item ${view === item.view ? "active" : ""}`}
+              aria-current={view === item.view ? "page" : undefined}
+              onClick={() => setView(item.view)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-foot">
+          <span>{scanning ? "Scanning…" : "No scan yet"}</span>
+          <button className="iconbtn" onClick={refresh} disabled={scanning}>
+            {scanning ? "Scanning…" : "Retry"}
+          </button>
+        </div>
+      </aside>
+      <main className="canvas">{main}</main>
+      {toast ? (
+        <div className="toast" role={toast.error ? "alert" : "status"}>
+          <span>{toast.text}</span>
+          <button className="iconbtn" onClick={() => setToast(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+
   if (!loaded) {
-    return (
-      <div className="app inspector-closed">
-        <div className="topstrip" />
-        <aside className="rail" />
-        <main className="canvas">
-          <div className="canvas-inner">
-            <h1 className="page-title">Inventorying this machine…</h1>
-            <p className="dim">Probing registry paths and reading configuration on disk.</p>
-          </div>
-        </main>
-      </div>
+    return firstRunChrome(
+      <div className="canvas-inner">
+        <h1 className="page-title">Inventorying this machine…</h1>
+        <p className="dim">Probing registry paths and reading configuration on disk.</p>
+      </div>,
     );
   }
 
   // An empty snapshot is not a machine with zero agents and no findings. Say
   // that no source answered, and offer the one action that can change it.
   if (loaded.source === "empty") {
-    return (
-      <div className="app inspector-closed">
-        <div className="topstrip" />
-        <aside className="rail" />
-        <main className="canvas">
-          <div className="canvas-inner">
-            <h1 className="page-title">No data source</h1>
-            <p className="dim">
-              Agent Toolbox could not read this machine. Run <code>atb serve</code> or open
-              the desktop app, then retry.
-            </p>
-            <button className="btn primary" onClick={refresh} disabled={scanning}>
-              {scanning ? "Retrying…" : "Retry"}
-            </button>
-          </div>
-        </main>
-      </div>
+    return firstRunChrome(
+      <div className="canvas-inner">
+        <h1 className="page-title">No data source</h1>
+        <p className="dim">
+          Agent Toolbox could not read this machine. Run <code>atb serve</code> or open the
+          desktop app, then retry.
+        </p>
+        <button className="btn primary" onClick={refresh} disabled={scanning}>
+          {scanning ? "Retrying…" : "Retry"}
+        </button>
+      </div>,
     );
   }
 
@@ -411,10 +441,17 @@ export default function App() {
         </nav>
         <div className="rail-foot">
           <span>
-            Scanned {snapshot.probes.length} locations · {relativeTime(snapshot.generated_at)}
+            {scanning
+              ? "Scanning…"
+              : `Scanned ${snapshot.probes.length} locations · ${relativeTime(snapshot.generated_at)}`}
           </span>
-          <button className="iconbtn" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={refresh}>
-            Rescan
+          <button
+            className="iconbtn"
+            style={{ alignSelf: "flex-start", paddingLeft: 0 }}
+            onClick={refresh}
+            disabled={scanning}
+          >
+            {scanning ? "Scanning…" : "Rescan"}
           </button>
         </div>
       </aside>

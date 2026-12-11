@@ -5,7 +5,14 @@ import { SURFACE_WORD, shortBinary } from "../format";
 import { Stamp } from "../lamps";
 import { reveal } from "../reveal";
 import type { Agent, Selection, Surface } from "../types";
-import { FilterBar, FilterChips, ViewProps, useRowKeys } from "../view-shared";
+import {
+  compareRows,
+  FilterBar,
+  FilterChips,
+  SortHeader,
+  ViewProps,
+  useRowKeys,
+} from "../view-shared";
 
 /// Which surfaces are installed, side by side: `CLI`, `Desktop`, `CLI Desktop`.
 /// A vendor that ships both is the case this column exists for.
@@ -44,19 +51,15 @@ export function AgentTable({
 
   const rows = useMemo(() => {
     const copy = [...agents];
-    copy.sort((a, b) => {
-      const av = a[sort.key as keyof Agent];
-      const bv = b[sort.key as keyof Agent];
-      // An unknown MCP or provider count is not a small number: it sorts
-      // after every known count, in either direction.
-      if (sort.key === "mcp_servers" || sort.key === "model_providers") {
-        if (av === null && bv === null) return 0;
-        if (av === null) return 1;
-        if (bv === null) return -1;
-      }
-      if (typeof av === "number" && typeof bv === "number") return (av - bv) * sort.dir;
-      return String(av ?? "").localeCompare(String(bv ?? "")) * sort.dir;
-    });
+    copy.sort((a, b) =>
+      compareRows(
+        a,
+        b,
+        (row) => row[sort.key as keyof Agent] as string | number | null | undefined,
+        sort.dir,
+        (x, y) => x.name.localeCompare(y.name),
+      ),
+    );
     return copy;
   }, [agents, sort]);
 
@@ -70,22 +73,13 @@ export function AgentTable({
   );
 
   const header = (key: keyof Agent | "state", label: string, numeric = false) => (
-    <th
-      scope="col"
-      className={numeric ? "num" : ""}
-      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
-    >
-      <button
-        type="button"
-        className="th-sort"
-        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
-      >
-        {label}
-        {sort.key === key ? (
-          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
-        ) : null}
-      </button>
-    </th>
+    <SortHeader
+      label={label}
+      numeric={numeric}
+      active={sort.key === key}
+      dir={sort.dir}
+      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+    />
   );
 
   return (

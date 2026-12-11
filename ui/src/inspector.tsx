@@ -156,7 +156,14 @@ export function Inspector({
           />
         ) : null}
 
-        {finding ? <FindingPanel snapshot={snapshot} finding={finding} /> : null}
+        {finding ? (
+          <FindingPanel
+            snapshot={snapshot}
+            finding={finding}
+            onSelect={onSelect}
+            onNavigate={onNavigate}
+          />
+        ) : null}
       </div>
       {manifestPath ? (
         <SkillManifestSheet path={manifestPath} onClose={() => setManifestPath(null)} />

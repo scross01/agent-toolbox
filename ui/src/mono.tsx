@@ -69,7 +69,24 @@ export function PathLine({
   );
 }
 
-export function MonoBlock({ text, lines }: { text: string; lines?: boolean }) {
+/// A redacted value, stated the same way everywhere: the core sent the marker,
+/// and this only gives it a name. There is no reveal control: no reveal path
+/// exists in this build.
+export function RedactionChip({ field }: { field?: string }) {
+  return (
+    <span
+      className="redaction"
+      aria-label={field ? `${field}: redacted value` : "redacted value"}
+    >
+      ⟨redacted⟩
+    </span>
+  );
+}
+
+/// `lines` is true (number from 1) or the 1-based line the excerpt starts at, so
+/// a native snippet reads with the file's own numbers.
+export function MonoBlock({ text, lines }: { text: string; lines?: boolean | number }) {
+  const start = typeof lines === "number" ? lines : 1;
   const [copied, setCopied] = useState(false);
   const hide = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -93,7 +110,7 @@ export function MonoBlock({ text, lines }: { text: string; lines?: boolean }) {
       </button>
       {text.split("\n").map((line, index) => (
         <div key={index}>
-          {lines ? <span className="ln">{index + 1}</span> : null}
+          {lines ? <span className="ln">{start + index}</span> : null}
           {line || " "}
         </div>
       ))}
