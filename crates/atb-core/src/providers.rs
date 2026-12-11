@@ -536,21 +536,39 @@ pub fn normalize_endpoint(raw: &str) -> Option<String> {
 /// already in normalised form — version segment stripped — so an implicit
 /// sign-in and a declared `…/v1` base URL group together.
 pub fn canonical_endpoint(name: &str) -> Option<&'static str> {
-    Some(match name.to_ascii_lowercase().as_str() {
+    // Matched on the squashed id, so `command-code`, `freebuff-cli` and
+    // `zai-coding-plan` find the same entries as their compact spellings.
+    Some(match squash(name).as_str() {
         "openai" => "https://api.openai.com",
         "anthropic" => "https://api.anthropic.com",
-        "google" | "gemini" | "google-gemini" => "https://generativelanguage.googleapis.com",
-        "github-copilot" | "copilot" => "https://api.githubcopilot.com",
+        "google" | "gemini" | "googlegemini" => "https://generativelanguage.googleapis.com",
+        "githubcopilot" | "copilot" => "https://api.githubcopilot.com",
         "openrouter" => "https://openrouter.ai/api",
         "mistral" => "https://api.mistral.ai",
         "ollama" => "http://127.0.0.1:11434",
         "groq" => "https://api.groq.com/openai",
         "deepseek" => "https://api.deepseek.com",
-        "moonshot" | "moonshot-ai" => "https://api.moonshot.ai",
+        "moonshot" | "moonshotai" => "https://api.moonshot.ai",
         "zai" | "zhipu" => "https://api.z.ai/api/paas",
         "xai" => "https://api.x.ai",
-        "xiaomi-token-plan-sgp" => "https://token-plan-sgp.xiaomimimo.com",
+        "xiaomitokenplansgp" => "https://token-plan-sgp.xiaomimimo.com",
         "hyper" => "https://hyper.charm.land",
+        "hanzo" => "https://api.hanzo.ai",
+        "opencode" => "https://opencode.ai/inference/openai",
+        "inception" => "https://api.inceptionlabs.ai",
+        "infron" => "https://llm.onerouter.pro",
+        "cline" => "https://api.cline.bot/api",
+        "commandcode" => "https://api.commandcode.ai/provider",
+        "aihubmix" => "https://aihubmix.com",
+        "cherryai" => "https://api.cherry-ai.com",
+        "cherryin" => "https://open.cherryin.net",
+        "siliconflow" => "https://api.siliconflow.com",
+        "together" | "togetherai" => "https://api.together.ai",
+        "zaicodingplan" => "https://api.z.ai/api/coding/paas",
+        "zhipuaicodingplan" => "https://open.bigmodel.cn/api/coding/paas",
+        "lmstudio" => "http://localhost:1234",
+        "metaai" => "https://api.meta.ai",
+        "freebuff" | "manicode" | "codebuff" => "https://www.codebuff.com/api",
         _ => return None,
     })
 }
@@ -681,6 +699,10 @@ fn canonical_display_name(squashed: &str) -> Option<&'static str> {
         "meta" => "Meta",
         "metaai" => "Meta AI",
         "aihubmix" => "AIHubMix",
+        "siliconflow" => "SiliconFlow",
+        "cherryin" => "CherryIN",
+        "cherryai" => "CherryAI",
+        "commandcode" => "Command Code",
         "perplexity" => "Perplexity",
         "cohere" => "Cohere",
         "together" => "Together AI",
@@ -705,6 +727,9 @@ fn host_display_name(endpoint: &str) -> Option<&'static str> {
     if host.contains("ollama") {
         return Some("Ollama");
     }
+    if (host == "localhost" || host == "127.0.0.1") && endpoint.contains(":1234") {
+        return Some("LM Studio");
+    }
     Some(match host.as_str() {
         "api.openai.com" => "OpenAI",
         "api.anthropic.com" => "Anthropic",
@@ -716,6 +741,16 @@ fn host_display_name(endpoint: &str) -> Option<&'static str> {
         "api.x.ai" => "xAI",
         "api.z.ai" => "Z.ai",
         "api.moonshot.ai" => "Moonshot AI",
+        "api.inceptionlabs.ai" => "Inception",
+        "llm.onerouter.pro" => "Infron",
+        "api.cline.bot" => "Cline",
+        "api.commandcode.ai" => "Command Code",
+        "open.cherryin.net" => "CherryIN",
+        "api.siliconflow.com" | "api.siliconflow.cn" => "SiliconFlow",
+        "api.together.ai" => "Together AI",
+        "api.meta.ai" => "Meta AI",
+        "www.codebuff.com" => "Freebuff",
+        "opencode.ai" => "OpenCode",
         _ if host == "openrouter.ai" || host.ends_with(".openrouter.ai") => "OpenRouter",
         _ if host.contains("minimax") => "MiniMax",
         _ if host.ends_with("xiaomimimo.com") => "Xiaomi MiMo",
@@ -2007,8 +2042,16 @@ fn read_goose(
 
     for (id, model) in declared {
         let active = active_id.as_deref() == Some(id.as_str());
-        let endpoint = hosts
-            .get(&id)
+        // Goose spells the Z.ai env prefix ZHIPU while custom providers
+        // carry zai in their id; the alias joins the two spellings.
+        let host = hosts.get(&id).or_else(|| {
+            if squash(&id).contains("zai") {
+                hosts.get("zhipu")
+            } else {
+                None
+            }
+        });
+        let endpoint = host
             .and_then(|host| normalize_endpoint(host))
             .or_else(|| canonical_endpoint(&id).map(str::to_string));
         let mut models: Vec<String> = model.into_iter().collect();
@@ -2019,10 +2062,7 @@ fn read_goose(
                 }
             }
         }
-        let (snippet, line) = snippet_at(
-            raw,
-            &[hosts.get(&id).map(String::as_str).unwrap_or(""), &id],
-        );
+        let (snippet, line) = snippet_at(raw, &[host.map(String::as_str).unwrap_or(""), &id]);
         out.push(plain_decl(
             agent,
             id,
@@ -2885,7 +2925,7 @@ fn read_kiro(
     vec![plain_decl(
         agent,
         "kiro".to_string(),
-        None,
+        canonical_endpoint("kiro").map(str::to_string),
         ProviderAuth::Oauth,
         None,
         vec![model],
@@ -3801,7 +3841,7 @@ fn read_freebuff(
     vec![plain_decl(
         agent,
         "freebuff".to_string(),
-        None,
+        canonical_endpoint("freebuff").map(str::to_string),
         ProviderAuth::Oauth,
         None,
         Vec::new(),
@@ -3968,7 +4008,7 @@ fn read_managed(
     vec![plain_decl(
         agent,
         name.to_string(),
-        None,
+        canonical_endpoint(name).map(str::to_string),
         ProviderAuth::Unknown,
         None,
         models,
@@ -4568,7 +4608,7 @@ fn read_muse(agent: &str, doc: &Value, path: &std::path::Path, display: &str) ->
     vec![plain_decl(
         agent,
         "meta.ai".to_string(),
-        None,
+        canonical_endpoint("metaai").map(str::to_string),
         ProviderAuth::Unknown,
         None,
         Vec::new(),
@@ -4769,6 +4809,62 @@ mod tests {
         );
         assert_eq!(display_name("Corp", None), "Corp");
         assert_eq!(display_name("Contract Gateway", None), "Contract Gateway");
+    }
+
+    #[test]
+    fn canonical_defaults_are_already_normalised() {
+        // Every documented default, in normalised form: an implicit sign-in
+        // and a declared `…/v1` base URL must land on the same endpoint.
+        for (id, expected) in [
+            ("openai", "https://api.openai.com"),
+            ("anthropic", "https://api.anthropic.com"),
+            ("google", "https://generativelanguage.googleapis.com"),
+            ("github-copilot", "https://api.githubcopilot.com"),
+            ("openrouter", "https://openrouter.ai/api"),
+            ("mistral", "https://api.mistral.ai"),
+            ("ollama", "http://127.0.0.1:11434"),
+            ("groq", "https://api.groq.com/openai"),
+            ("deepseek", "https://api.deepseek.com"),
+            ("moonshot-ai", "https://api.moonshot.ai"),
+            ("zai", "https://api.z.ai/api/paas"),
+            ("xai", "https://api.x.ai"),
+            ("hyper", "https://hyper.charm.land"),
+            ("hanzo", "https://api.hanzo.ai"),
+            ("opencode", "https://opencode.ai/inference/openai"),
+            ("inception", "https://api.inceptionlabs.ai"),
+            ("infron", "https://llm.onerouter.pro"),
+            ("cline", "https://api.cline.bot/api"),
+            ("commandcode", "https://api.commandcode.ai/provider"),
+            ("aihubmix", "https://aihubmix.com"),
+            ("cherryai", "https://api.cherry-ai.com"),
+            ("cherryin", "https://open.cherryin.net"),
+            ("siliconflow", "https://api.siliconflow.com"),
+            ("together", "https://api.together.ai"),
+            ("zai-coding-plan", "https://api.z.ai/api/coding/paas"),
+            (
+                "zhipuai-coding-plan",
+                "https://open.bigmodel.cn/api/coding/paas",
+            ),
+            (
+                "xiaomi-token-plan-sgp",
+                "https://token-plan-sgp.xiaomimimo.com",
+            ),
+            ("lmstudio", "http://localhost:1234"),
+            ("metaai", "https://api.meta.ai"),
+            ("freebuff", "https://www.codebuff.com/api"),
+        ] {
+            assert_eq!(canonical_endpoint(id), Some(expected), "{id}");
+            assert_eq!(
+                normalize_endpoint(expected),
+                Some(expected.to_string()),
+                "{id} default is not in normalised form"
+            );
+        }
+        // No single default exists for these: tenant-, region- or
+        // customer-specific endpoints stay unclaimed rather than guessed.
+        for id in ["augment", "tabnine", "rovodev", "kiro", "devin", "bedrock"] {
+            assert_eq!(canonical_endpoint(id), None, "{id}");
+        }
     }
 
     #[test]
@@ -5116,7 +5212,10 @@ mod tests {
         );
         assert_eq!(freebuff[0].decl.name, "Freebuff");
         assert_eq!(freebuff[0].decl.auth, ProviderAuth::Oauth);
-        assert_eq!(freebuff[0].decl.endpoint, None);
+        assert_eq!(
+            freebuff[0].decl.endpoint.as_deref(),
+            Some("https://www.codebuff.com/api")
+        );
         let text = serde_json::to_string(&freebuff[0].decl).expect("serialise");
         assert!(!text.contains("tok-fixture"), "{text}");
 
@@ -5151,7 +5250,10 @@ mod tests {
             "~/config.json",
         );
         assert_eq!(muse[0].decl.name, "Meta AI");
-        assert_eq!(muse[0].decl.endpoint, None);
+        assert_eq!(
+            muse[0].decl.endpoint.as_deref(),
+            Some("https://api.meta.ai")
+        );
         let muse_text = serde_json::to_string(&muse[0].decl).expect("serialise");
         assert!(
             !muse_text.contains("fixture-secret-value"),

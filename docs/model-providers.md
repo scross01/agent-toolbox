@@ -24,9 +24,23 @@ is used, already in normalised form (`openai` → `https://api.openai.com`,
 `https://api.githubcopilot.com`, `openrouter` → `https://openrouter.ai/api`,
 `mistral` → `https://api.mistral.ai`, `ollama` → `http://127.0.0.1:11434`,
 `groq` → `https://api.groq.com/openai`, `deepseek`, `moonshot-ai`,
-`zai`/`zhipu` → `https://api.z.ai/api/paas`, `xai`). Anything else stays
-endpoint-less and groups under its declared name; unknown is shown as
-`—`, never invented.
+`zai`/`zhipu` → `https://api.z.ai/api/paas`, `xai`), plus the other
+documented defaults found in the same pass — `hyper` →
+`https://hyper.charm.land`, `hanzo`, `opencode` →
+`https://opencode.ai/inference/openai`, `inception`, `infron` →
+`https://llm.onerouter.pro`, `cline` → `https://api.cline.bot/api`,
+`commandcode` → `https://api.commandcode.ai/provider`, `aihubmix`,
+`cherryai`, `cherryin` → `https://open.cherryin.net`, `siliconflow`,
+`together` → `https://api.together.ai`, `zai-coding-plan` →
+`https://api.z.ai/api/coding/paas`, `zhipuai-coding-plan` →
+`https://open.bigmodel.cn/api/coding/paas`, `lmstudio` →
+`http://localhost:1234`, `metaai` → `https://api.meta.ai`, and
+`freebuff`/`manicode`/`codebuff` → `https://www.codebuff.com/api`. No
+single default exists for Augment (tenant-specific hosts), Kiro, Bedrock
+or Vertex AI (region-parameterised), Tabnine or Rovo Dev (no public
+inference base URL documented), or Devin (two unverified candidates), so
+those stay endpoint-less rather than guessed; unknown is shown as `—`,
+never invented.
 
 Display names are canonicalised in the core once, so every surface agrees:
 known providers read `OpenAI`, `Anthropic`, `Ollama`, `Poolside`,

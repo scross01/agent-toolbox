@@ -23,6 +23,11 @@ const MARK_BY_HOST: Array<[hostSuffix: string, mark: string]> = [
   ["agent.minimax.io", "minimax"],
   ["xiaomimimo.com", "xiaomimimo"],
   ["charm.land", "crush"],
+  ["api.cline.bot", "cline"],
+  ["api.commandcode.ai", "commandcode"],
+  ["api.meta.ai", "meta"],
+  ["codebuff.com", "codebuff"],
+  ["opencode.ai", "opencode"],
 ];
 
 /// Name spellings agents use for one provider, matched on the name with
