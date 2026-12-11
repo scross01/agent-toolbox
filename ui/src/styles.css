@@ -879,7 +879,9 @@ table.jack th,
 table.jack td {
   padding: 0;
   border-bottom: 1px solid var(--rule);
-  height: 40px;
+  /* The same row token as every other table, so the density toggle moves the
+     matrix too: compact 28px, comfortable 36px. */
+  height: var(--row);
 }
 
 table.jack thead th {
@@ -888,9 +890,11 @@ table.jack thead th {
   z-index: 2;
   background: var(--panel);
   border-bottom: 1px solid var(--rule-strong);
-  height: 52px;
+  /* The header keeps its own height: it stacks a 16px glyph over the short
+     name, which a 28px row cannot hold. */
+  height: 40px;
   vertical-align: bottom;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 
 table.jack th.corner {
@@ -908,13 +912,20 @@ table.jack th.agent-col {
   text-align: center;
 }
 
-/* 46px + the header's 6px bottom padding keeps the sticky header at 52px. */
+/* The glyph sits above its short name and both share the column's centre line,
+   so every glyph lines up with the dots it heads. Beside the name (the earlier
+   row layout) the glyph sat 22px left of its column. */
 table.jack th.agent-col .agent-head {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   width: 100%;
-  height: 46px;
+  height: 35px;
+  /* The shared .agent-head rule zeroes the line box for a mark-only button;
+     here the button carries the short name, so it keeps a real line. */
+  line-height: 11px;
   border-radius: 3px;
 }
 
@@ -951,9 +962,12 @@ table.jack th.agent-col .glyph {
 
 table.jack th.agent-col .short {
   display: block;
-  max-width: 76px;
-  margin: 2px auto 0;
+  /* The column is 40px wide: a name longer than that truncates here rather
+     than widening every port column. The full name stays in the tooltip. */
+  width: 100%;
+  max-width: 40px;
   overflow: hidden;
+  text-align: center;
   font-family: var(--mono);
   font-size: 9px;
   color: var(--ink-muted);
@@ -973,6 +987,9 @@ table.jack th.name {
   background: var(--panel);
   font-family: var(--mono);
   font-size: 11.5px;
+  /* The name starts at the column's padding edge, like the header above it. A
+     centred default floated the name button into the middle of a 240px cell. */
+  text-align: left;
   padding-left: 12px;
   min-width: 240px;
   width: 240px;
@@ -1001,7 +1018,9 @@ table.jack tbody tr.rowsel:hover th.name {
   align-items: center;
   justify-content: center;
   width: 32px;
-  height: 32px;
+  /* Fills a comfortable row; at compact density it is 28px, still the
+     design's floor for a target. */
+  height: min(32px, var(--row));
   border-radius: 3px;
 }
 
@@ -1284,7 +1303,10 @@ table.jack tbody tr.rowsel:hover th.name {
 }
 
 /* An agent mark used as a button (the jack header sizes it; elsewhere it is
-   just the mark): no text strut of its own, so it centres like the mark. */
+   just the mark): no text strut of its own, so it centres like the mark.
+   A button that shows text beside the mark must set its own line-height: with
+   this one inherited the label renders 0px tall and takes up no row height.
+   The jack header is the one such button and does set it. */
 .agent-head {
   display: inline-flex;
   align-items: center;
