@@ -38,6 +38,11 @@ export function Inspector({
   // Which copy's SKILL.md the viewer holds, if any. Declared before the early
   // return below so the hook order never changes.
   const [manifestPath, setManifestPath] = useState<string | null>(null);
+  // The sheet belongs to the skill it was opened from: a new selection must
+  // not leave the previous skill's SKILL.md on screen.
+  useEffect(() => {
+    setManifestPath(null);
+  }, [selection]);
   // A name click unmounts the button that was pressed, so focus would fall to
   // the page. Put it on the panel title instead, where the new panel starts.
   const headRef = useRef<HTMLSpanElement>(null);

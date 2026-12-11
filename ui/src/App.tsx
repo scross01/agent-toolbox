@@ -1,4 +1,4 @@
-import React, { Component, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyPlan,
   loadSnapshot,
@@ -14,6 +14,7 @@ import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
 import { escapeAction, followView, jumpTo } from "./navigation";
 import { Inspector } from "./inspector";
+import { reconcileSelection } from "./selection";
 import { CommandPalette } from "./palette";
 import { AgentsView } from "./views/agents-view";
 import { FindingsView } from "./views/findings-view";
@@ -107,25 +108,32 @@ export default function App() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [applying, setApplying] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // Only the newest request of each kind may install its result: an older
+  // response arriving late must not replace a newer snapshot or diff.
+  const scanGeneration = useRef(0);
+  const planGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
+    const mine = ++scanGeneration.current;
     setScanning(true);
     try {
       // The snapshot already carries usage, read once by the core. Only the
       // per-agent `monitored` flag is added here, from that same answer; asking
       // Agents View again would double every probe on open.
       const next = await loadSnapshot();
+      if (mine !== scanGeneration.current) return;
       setLoaded(
         next.snapshot.usage
           ? { ...next, snapshot: mergeUsage(next.snapshot, next.snapshot.usage) }
           : next,
       );
-      setToast(null);
-      setScanning(false);
+      // A rescan renumbers findings, so what the selection named may be gone.
+      setSelection((current) => reconcileSelection(current, next.snapshot));
     } catch (error) {
+      if (mine !== scanGeneration.current) return;
       setToast(`Scan failed: ${String(error)}`);
     } finally {
-      setScanning(false);
+      if (mine === scanGeneration.current) setScanning(false);
     }
   }, []);
 
@@ -173,47 +181,42 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [palette, plan, returnView]);
 
+  /// Every plan request goes through here: only the latest may open the sheet,
+  /// so clicking two rows quickly cannot preview the older one.
+  const requestPlan = useCallback(async (build: () => Promise<Plan>) => {
+    const mine = ++planGeneration.current;
+    setToast(null);
+    try {
+      const next = await build();
+      if (mine === planGeneration.current) setPlan(next);
+    } catch (error) {
+      if (mine === planGeneration.current) setToast(`Cannot compute a diff: ${String(error)}`);
+    }
+  }, []);
+
   const startToggle = useCallback(
-    async (server: McpServer, enabled: boolean) => {
-      try {
-        const next = await planMcpToggle(server.agent, server.name, server.source.file, enabled);
-        setPlan(next);
-      } catch (error) {
-        setToast(`Cannot compute a diff: ${String(error)}`);
-      }
-    },
-    [],
+    (server: McpServer, enabled: boolean) =>
+      requestPlan(() => planMcpToggle(server.agent, server.name, server.source.file, enabled)),
+    [requestPlan],
   );
 
   const startDelete = useCallback(
-    async (server: McpServer) => {
-      try {
-        const next = await planMcpDelete(server.agent, server.name, server.source.file);
-        setPlan(next);
-      } catch (error) {
-        setToast(`Cannot compute a diff: ${String(error)}`);
-      }
-    },
-    [],
+    (server: McpServer) =>
+      requestPlan(() => planMcpDelete(server.agent, server.name, server.source.file)),
+    [requestPlan],
   );
 
   /// A skill file and every link to it: one plan, so the sheet lists the whole
   /// change before anything moves.
-  const startSkillDelete = useCallback(async (path: string) => {
-    try {
-      setPlan(await planSkillDelete(path));
-    } catch (error) {
-      setToast(`Cannot compute a diff: ${String(error)}`);
-    }
-  }, []);
+  const startSkillDelete = useCallback(
+    (path: string) => requestPlan(() => planSkillDelete(path)),
+    [requestPlan],
+  );
 
-  const startSkillUnlink = useCallback(async (path: string) => {
-    try {
-      setPlan(await planSkillUnlink(path));
-    } catch (error) {
-      setToast(`Cannot compute a diff: ${String(error)}`);
-    }
-  }, []);
+  const startSkillUnlink = useCallback(
+    (path: string) => requestPlan(() => planSkillUnlink(path)),
+    [requestPlan],
+  );
 
   const commitPlan = useCallback(async () => {
     if (!plan) return;
@@ -347,7 +350,16 @@ export default function App() {
         >
           {theme === "dark" ? "Daylight" : "Night"}
         </button>
-        <button className="btn primary" onClick={refresh} disabled={scanning}>
+        <button
+          className="btn primary"
+          onClick={() => {
+            // A new scan may clear a stale error; the toast an apply just wrote
+            // survives, because refresh no longer touches it.
+            setToast(null);
+            void refresh();
+          }}
+          disabled={scanning}
+        >
           {scanning ? "Scanning…" : "Rescan"}
         </button>
       </header>
