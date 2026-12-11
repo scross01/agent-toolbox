@@ -97,9 +97,11 @@ own bin directory, or the platform's executable suffixes on Windows —
 config-root presence, and desktop app presence (the bundle on macOS, the desktop
 entry on Linux). All three are reported separately, because
 a leftover `~/.cursor` is not an installation.
-Executables under `~/.cmuxterm` are skipped by name: cmux puts per-terminal
-wrapper scripts there, so one is never reported as an agent's binary and the real
-binary further down `PATH` is used instead. Products their vendor has retired
+Executables under `~/.cmuxterm` and in cmux's own bundle
+(`/Applications/cmux.app/Contents/Resources/bin`) are skipped by name: cmux puts
+per-terminal wrapper scripts in the first and ships the same launch scripts in
+the second, so one is never reported as an agent's binary and the real binary
+further down `PATH` is used instead. Products their vendor has retired
 stay in the registry, but a scan reports one only while configuration for it
 still exists; the row is dimmed and labelled `discontinued`, so leftover state
 is named without pretending the product is still current.

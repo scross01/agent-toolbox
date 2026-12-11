@@ -549,7 +549,7 @@ pub const AGENTS: &[AgentDef] = &[
         id: "antigravity-cli",
         name: "Antigravity CLI",
         kind: AgentKind::Cli,
-        bins: &["agy"],
+        bins: &["agy", "~/.local/bin/agy"],
         roots: &[],
         app: "",
         linux_app: "",

@@ -145,11 +145,15 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     }
 }
 
-/// Directories whose executables are wrappers that launch an agent rather than
-/// being it. cmux creates a `cmux-cli-shims/<session>/<agent>` script per terminal
-/// and puts it on `PATH`, so a hit there says nothing about whether the agent is
-/// installed; the real binary is looked for further down `PATH`.
-const WRAPPER_ROOTS: &[&str] = &[".cmuxterm"];
+/// Paths whose executables launch an agent rather than being it. cmux creates a
+/// `cmux-cli-shims/<session>/<agent>` script per terminal and puts it on `PATH`,
+/// and its app bundle ships the same launch scripts in `Contents/Resources/bin`;
+/// a hit in either says nothing about whether the agent is installed, so the real
+/// binary is looked for further down `PATH`.
+const WRAPPER_ROOTS: &[&str] = &[
+    "~/.cmuxterm",
+    "/Applications/cmux.app/Contents/Resources/bin",
+];
 
 /// Resolve a binary as the registry declares it: a bare name is looked for on
 /// `$PATH` and in Homebrew's `bin`, while a path (`~/…` or absolute) is checked
@@ -215,14 +219,10 @@ fn prefix_from_env(value: Option<OsString>) -> Option<PathBuf> {
 }
 
 fn is_wrapper(path: &Path) -> bool {
-    is_wrapper_under(path, &home())
-}
-
-fn is_wrapper_under(path: &Path, home: &Path) -> bool {
     let under_wrapper = |candidate: &Path| {
         WRAPPER_ROOTS
             .iter()
-            .any(|root| candidate.starts_with(home.join(root)))
+            .any(|raw| candidate.starts_with(root(raw)))
     };
     under_wrapper(path) || std::fs::canonicalize(path).is_ok_and(|real| under_wrapper(&real))
 }
@@ -307,19 +307,19 @@ mod tests {
 
     #[test]
     fn cmux_wrapper_paths_are_not_agent_binaries() {
-        let home = Path::new("/Users/tester");
-        assert!(is_wrapper_under(
-            Path::new("/Users/tester/.cmuxterm/cmux-cli-shims/0419/codex"),
-            home
-        ));
-        assert!(!is_wrapper_under(
-            Path::new("/Users/tester/.local/bin/codex"),
-            home
-        ));
-        assert!(!is_wrapper_under(
-            Path::new("/opt/homebrew/bin/codex"),
-            home
-        ));
+        with_home(Path::new("/Users/tester"), || {
+            assert!(is_wrapper(Path::new(
+                "/Users/tester/.cmuxterm/cmux-cli-shims/0419/codex"
+            )));
+            assert!(
+                is_wrapper(Path::new(
+                    "/Applications/cmux.app/Contents/Resources/bin/agy"
+                )),
+                "the app bundle ships the same launch scripts"
+            );
+            assert!(!is_wrapper(Path::new("/Users/tester/.local/bin/codex")));
+            assert!(!is_wrapper(Path::new("/opt/homebrew/bin/codex")));
+        });
     }
 
     fn scratch(tag: &str) -> PathBuf {
