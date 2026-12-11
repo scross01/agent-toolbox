@@ -502,6 +502,130 @@ pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
+/// A YAML line and the byte offset it starts at. YAML is parsed into a value
+/// that carries no position, so a row's own line is found in the text.
+struct Located<'a> {
+    text: &'a str,
+    offset: usize,
+}
+
+fn located(raw: &str) -> Vec<Located<'_>> {
+    let mut offset = 0;
+    raw.split('\n')
+        .map(|text| {
+            let at = offset;
+            offset += text.len() + 1;
+            Located { text, offset: at }
+        })
+        .collect()
+}
+
+/// A line that can declare something: not blank, not a comment. Indented
+/// comments are ignored too, so a `# firecrawl` note cannot be mistaken for an
+/// entry's line.
+fn significant(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && !line.starts_with('#')
+}
+
+fn indentation(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The `key: value` a line declares, with a sequence dash and any quotes
+/// removed. Only the first colon counts, so a value's own colons stay in it.
+fn declared_pair(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim_start();
+    let line = match line.strip_prefix("- ") {
+        Some(rest) => rest.trim_start(),
+        None => line,
+    };
+    let (key, value) = line.split_once(':')?;
+    let key = key.trim().trim_matches(['"', '\'']);
+    let value = value.trim();
+    let value = match value.chars().next() {
+        Some(quote @ ('"' | '\'')) => value[1..].split(quote).next().unwrap_or(""),
+        // An unquoted name may be followed by a comment.
+        _ => value.split(" #").next().unwrap_or("").trim(),
+    };
+    Some((key, value))
+}
+
+/// The lines under a YAML `key` and the indent of the key itself. A dotted key
+/// walks one block at a time, as the readers do.
+fn yaml_block(lines: &[Located], key: &str) -> Option<(usize, usize, usize)> {
+    let mut start = 0;
+    let mut end = lines.len();
+    let mut parent: Option<usize> = None;
+    for segment in key.split('.') {
+        let mut found = None;
+        for (index, line) in lines.iter().enumerate().take(end).skip(start) {
+            if !significant(line.text) {
+                continue;
+            }
+            let indent = indentation(line.text);
+            if parent.is_some_and(|parent| indent <= parent) {
+                continue;
+            }
+            if declared_pair(line.text).is_some_and(|(name, _)| name == segment) {
+                found = Some((index, indent));
+                break;
+            }
+        }
+        let (index, indent) = found?;
+        // The block runs to the next line that is not inside the key.
+        let stop = (index + 1..end)
+            .find(|after| {
+                significant(lines[*after].text) && indentation(lines[*after].text) <= indent
+            })
+            .unwrap_or(end);
+        start = index + 1;
+        end = stop;
+        parent = Some(indent);
+    }
+    Some((start, end, parent?))
+}
+
+/// The line a YAML mapping entry starts on. Only the `key` block is searched:
+/// a mention of the name elsewhere in the file (`web: extract_backend:
+/// firecrawl`) is not this entry. The shallowest matching key wins, because the
+/// entry is a direct child of the block.
+fn yaml_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<usize> {
+    let (start, end, _) = yaml_block(lines, key)?;
+    let mut best: Option<(usize, usize)> = None;
+    for line in &lines[start..end] {
+        if !significant(line.text) {
+            continue;
+        }
+        if declared_pair(line.text).is_none_or(|(key, _)| key != name) {
+            continue;
+        }
+        let indent = indentation(line.text);
+        if best.is_none_or(|(best_indent, _)| indent < best_indent) {
+            best = Some((indent, line.offset));
+        }
+    }
+    best.map(|(_, offset)| offset)
+}
+
+/// The line a YAML sequence entry starts on: `- name: <name>` inside the `key`
+/// block.
+fn yaml_list_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<usize> {
+    let (start, end, _) = yaml_block(lines, key)?;
+    for line in &lines[start..end] {
+        if !significant(line.text) {
+            continue;
+        }
+        if line.text.trim_start().strip_prefix("- ").is_none() {
+            continue;
+        }
+        if declared_pair(line.text) == Some(("name", name)) {
+            return Some(line.offset);
+        }
+    }
+    None
+}
+
 /// YAML is parsed into `serde_json::Value` so every reader shares one entry
 /// normaliser. Goose keeps built-in and platform extensions in the same
 /// `extensions` map as MCP servers; those types are not MCP and carry neither a
@@ -526,21 +650,24 @@ pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
         )));
     };
     let mut read = Read::default();
-    for (name, entry) in map {
-        let kind = entry.get("type").and_then(|v| v.as_str());
+    let located = located(raw);
+    for (name, settings) in map {
+        let kind = settings.get("type").and_then(|v| v.as_str());
         if matches!(
             kind,
             Some("builtin" | "platform" | "frontend" | "inline_python")
         ) {
             continue;
         }
-        if !entry.is_object() {
+        if !settings.is_object() {
             read.unrecognised
                 .push(format!("`{name}` is not a mapping of server settings"));
             continue;
         }
-        read.rows.push((name.clone(), entry_from_json(entry)));
-        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+        let mut entry = entry_from_json(settings);
+        entry.span = yaml_entry_offset(&located, key, name);
+        read.rows.push((name.clone(), entry));
+        note_env_shape(&mut read, name, settings, &["env", "environment", "envs"]);
     }
     Ok(read)
 }
@@ -566,13 +693,16 @@ pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
         )));
     };
     let mut read = Read::default();
+    let located = located(raw);
     for item in items {
         let Some(name) = item.get("name").and_then(|v| v.as_str()) else {
             read.unrecognised
                 .push(format!("an entry in `{key}` has no `name`"));
             continue;
         };
-        read.rows.push((name.to_string(), entry_from_json(item)));
+        let mut entry = entry_from_json(item);
+        entry.span = yaml_list_entry_offset(&located, key, name);
+        read.rows.push((name.to_string(), entry));
         note_env_shape(&mut read, name, item, &["env", "environment", "envs"]);
     }
     Ok(read)
@@ -676,8 +806,8 @@ pub(crate) struct Entry {
     pub(super) enabled: bool,
     pub(super) transport: Option<Transport>,
     /// Where this entry starts in the source text, when the format reports it.
-    /// JSON and YAML are parsed into values that carry no position, so their
-    /// rows fall back to the text search in `normalise`.
+    /// TOML reports it, and the YAML readers find it in the text; a JSON row
+    /// falls back to the text search in `normalise`.
     pub(super) span: Option<usize>,
 }
 

@@ -695,6 +695,55 @@ mod tests {
         );
     }
 
+    /// Agents commonly hold one server's key under different names, or send it
+    /// in a header one of them does not have. That is auth, not configuration,
+    /// so neither the row nor the finding may call it a divergence.
+    #[test]
+    fn auth_is_not_part_of_the_compared_config() {
+        let first = read_one_json(
+            r#"{"mcpServers":{
+                "s":{"command":"run","env":{"GITHUB_TOKEN":"ghp_first-value-123"}},
+                "h":{"url":"https://mcp.example.com/v1",
+                     "headers":{"Authorization":"Bearer first-value"}}
+            }}"#,
+        );
+        let second = read_one_json(
+            r#"{"mcpServers":{
+                "s":{"command":"run","env":{"GH_TOKEN":"github_pat_second-value"}},
+                "h":{"url":"https://mcp.example.com/v1",
+                     "headers":{"X-Api-Key":"sk-second-value"}}
+            }}"#,
+        );
+        let mut servers = first.servers.clone();
+        // The two rows of each name must come from different agents.
+        servers[0].agent = "x".into();
+        servers[1].agent = "x".into();
+        for mut other in second.servers.clone() {
+            other.agent = "y".into();
+            servers.push(other);
+        }
+
+        let (findings, labels) = divergence(&servers);
+        assert!(findings.is_empty(), "{findings:?}");
+        assert!(labels.is_empty(), "{labels:?}");
+    }
+
+    #[test]
+    fn a_plain_env_difference_is_still_a_divergence() {
+        let first =
+            read_one_json(r#"{"mcpServers":{"s":{"command":"run","env":{"MODE":"fast"}}}}"#);
+        let second =
+            read_one_json(r#"{"mcpServers":{"s":{"command":"run","env":{"MODE":"slow"}}}}"#);
+        let mut servers = first.servers.clone();
+        let mut other = second.servers[0].clone();
+        other.agent = "y".into();
+        servers.push(other);
+
+        let (findings, labels) = divergence(&servers);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(labels["s"], vec!["env (MODE)".to_string()]);
+    }
+
     #[test]
     fn a_freebuff_bundle_is_a_managed_row() {
         let raw = r#"{"servers":{"257be9930f888":{"configKey":"solidcraft","enabled":false,"allowedTools":["find_commands"]}}}"#;
@@ -792,6 +841,59 @@ mod tests {
             .find(|server| server.name == "context7")
             .expect("the context7 row");
         assert_eq!(row.source.line, Some(4), "{:?}", row.source);
+    }
+
+    /// A YAML row is the entry in the server block, not an earlier mention of
+    /// its name: Hermes sets `web.extract_backend: firecrawl` hundreds of lines
+    /// above its `mcp_servers.firecrawl` declaration.
+    #[test]
+    fn a_yaml_servers_line_is_its_own_not_an_earlier_mention() {
+        let raw = "web:\n  extract_backend: firecrawl\n\ntoolsets:\n  web: firecrawl\n\nmcp_servers:\n  firecrawl:\n    command: /bin/firecrawl-local\n    args:\n      - mcp\n    enabled: true\n";
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read_yaml(raw, "mcp_servers").unwrap().rows,
+            &["hermes"],
+            &[],
+            "~/.hermes/config.yaml",
+            raw,
+            Origin::File {
+                format: McpFormat::Yaml,
+                key: "mcp_servers",
+            },
+        );
+        let row = out
+            .servers
+            .iter()
+            .find(|server| server.name == "firecrawl")
+            .expect("the firecrawl row");
+        assert_eq!(row.source.line, Some(8), "{:?}", row.source);
+        assert!(row.snippet.contains("mcp_servers:"), "{}", row.snippet);
+    }
+
+    /// Continue's sequence names each entry on its own `- name:` line.
+    #[test]
+    fn a_yaml_list_entry_reports_its_own_line() {
+        let raw = "name: my-config\nversion: 0.0.1\nmcpServers:\n  - name: context7\n    command: npx\n  - name: fetch\n    command: uvx\n";
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read_yaml_list(raw, "mcpServers").unwrap().rows,
+            &["continue"],
+            &[],
+            "~/.continue/config.yaml",
+            raw,
+            Origin::File {
+                format: McpFormat::YamlList,
+                key: "mcpServers",
+            },
+        );
+        let row = out
+            .servers
+            .iter()
+            .find(|server| server.name == "fetch")
+            .expect("the fetch row");
+        assert_eq!(row.source.line, Some(6), "{:?}", row.source);
     }
 
     /// The panel quotes the file, not a re-serialisation: a JSONC comment and

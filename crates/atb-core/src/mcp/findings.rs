@@ -92,7 +92,8 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
 
 /// Compare declarations of one server by their normalised config values. Every
 /// agent writes a different format on disk, so the file (or its text) is never
-/// part of this: only transport, command, args, URL, env and headers count.
+/// part of this: only transport, command, args, URL, env and headers count, and
+/// inside env and headers the credential slots do not — see `is_auth`.
 /// One entry per differing field: its label, and the distinct values behind it.
 fn differences(group: &[&McpServer]) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
@@ -133,7 +134,15 @@ fn differences(group: &[&McpServer]) -> Vec<(String, Vec<String>)> {
             headers_of as fn(&McpServer) -> BTreeMap<String, String>,
         ),
     ] {
-        let keys: BTreeSet<String> = group.iter().flat_map(|s| pick(s).into_keys()).collect();
+        let keys: BTreeSet<String> = group
+            .iter()
+            .flat_map(|s| {
+                pick(s)
+                    .into_iter()
+                    .filter(|(key, value)| !is_auth(key, value))
+                    .map(|(key, _)| key)
+            })
+            .collect();
         let differing: Vec<String> = keys
             .into_iter()
             .filter(|key| {
@@ -150,6 +159,17 @@ fn differences(group: &[&McpServer]) -> Vec<(String, Vec<String>)> {
         }
     }
     out
+}
+
+/// A credential slot is auth, not configuration. Agents routinely hold the same
+/// server's key under different names — `GITHUB_TOKEN` here, `GH_TOKEN` there,
+/// a bearer header somewhere else — or read it from a different variable, and a
+/// difference there is not a divergence anyone can act on. The readers have
+/// already replaced a secret value with the redaction marker, so a redacted
+/// value names the slot too, even under a key whose name does not read as a
+/// credential.
+fn is_auth(key: &str, value: &str) -> bool {
+    value == secrets::REDACTED || secrets::is_secret_key(key)
 }
 
 /// The same comparison, rendered for one finding line.

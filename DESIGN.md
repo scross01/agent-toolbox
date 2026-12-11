@@ -232,7 +232,9 @@ field, not a table with ticks.
   - **Divergent** — filled `--lamp-attention` with an inner notch: the server
     exists but with a different command, args, URL, env or headers than its
     siblings. Divergence is decided on normalised config values, never on the
-    file's text or its format.
+    file's text or its format. Credential slots are auth, not config, and are
+    left out: agents hold the same key under different names or different
+    variables, and that is not a difference to fix.
 - Hovering a port previews the snippet the core read for that port — its
   normalised form when the source has no line — in a tooltip raised 6px above the
   canvas and anchored beside the port; clicking selects and drives the
