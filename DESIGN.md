@@ -79,7 +79,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--rule-strong` | `#39443F` | table header underline, region edges |
 | `--ink` | `#E7E3D9` | primary text, and the focus ring |
 | `--ink-muted` | `#9CA69F` | secondary text, table headers, labels |
-| `--ink-faint` | `#7C8681` | disabled text, empty-state prose (still AA on `--panel`) |
+| `--ink-faint` | `#828C87` | disabled text, empty-state prose (still AA on `--panel`) |
 | `--heading` | `#AEC3B4` | inspector panel section headings: brighter than muted ink, tinted slightly toward the healthy lamp (hierarchy only, never status) |
 | `--lamp-ok` | `#56B79C` | installed, wired, healthy |
 | `--lamp-attention` | `#DFA23C` | drift, config-only, stale, divergent definitions |
@@ -99,9 +99,9 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--rule-strong` | `#A8AFA5` |
 | `--ink` | `#171C1A` |
 | `--ink-muted` | `#4E5753` |
-| `--ink-faint` | `#6A736E` |
+| `--ink-faint` | `#5C6561` |
 | `--heading` | `#33523F` |
-| `--lamp-ok` | `#1F7D66` |
+| `--lamp-ok` | `#1B6E5A` |
 | `--lamp-attention` | `#8A5A10` |
 | `--lamp-broken` | `#A3342C` |
 | `--lamp-disabled` | `#33587A` |

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadSkillManifest } from "./api";
+import { useFocusTrap } from "./focus";
 import { Markdown } from "./markdown";
 import { InstallCheckMark } from "./skill-parts";
 import { UpstreamCheck } from "./upstream-check";
@@ -10,6 +11,9 @@ import type { SkillManifest } from "./types";
 export function SkillManifestSheet({ path, onClose }: { path: string; onClose: () => void }) {
   const [manifest, setManifest] = useState<SkillManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The sheet is a modal surface: Tab stays inside and focus returns to the
+  // button that opened it.
+  const { ref, trap } = useFocusTrap<HTMLDivElement>();
 
   useEffect(() => {
     let live = true;
@@ -27,24 +31,27 @@ export function SkillManifestSheet({ path, onClose }: { path: string; onClose: (
     };
   }, [path]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const source = manifest?.installed_from;
 
   return (
     <div className="veil" onClick={onClose} role="presentation">
       <div
         className="manifest"
+        ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label="SKILL.md"
         onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          // Escape closes this sheet only: stopping it here keeps the window
+          // listener from also rewinding the view behind it.
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            onClose();
+            return;
+          }
+          trap(event);
+        }}
       >
         <div className="manifest-head">
           <span className="micro">SKILL.md</span>

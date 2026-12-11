@@ -87,6 +87,9 @@ export function FindingRow({
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(event) => {
+        // A key pressed on the nested action belongs to that button; acting
+        // here as well would swallow its activation.
+        if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onSelect();

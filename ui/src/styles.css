@@ -8,7 +8,7 @@
   --rule-strong: #39443f;
   --ink: #e7e3d9;
   --ink-muted: #9ca69f;
-  --ink-faint: #7c8681;
+  --ink-faint: #828c87;
   /* Inspector section headings: a step brighter than muted ink, tinted a
      little toward the healthy lamp so heads read before their values. */
   --heading: #aec3b4;
@@ -48,9 +48,9 @@
   --rule-strong: #a8afa5;
   --ink: #171c1a;
   --ink-muted: #4e5753;
-  --ink-faint: #6a736e;
+  --ink-faint: #5c6561;
   --heading: #33523f;
-  --lamp-ok: #1f7d66;
+  --lamp-ok: #1b6e5a;
   --lamp-attention: #8a5a10;
   --lamp-broken: #a3342c;
   --lamp-disabled: #33587a;
@@ -1653,7 +1653,7 @@ button.listname:hover {
   color: var(--ink);
   font-family: var(--ui);
   font-size: 14px;
-  outline: none;
+  /* The global :focus-visible ring is the one focus indicator. */
 }
 
 .palette-results {
@@ -1734,12 +1734,14 @@ button.listname:hover {
 
 .diff-line.add {
   background: color-mix(in srgb, var(--lamp-ok) 12%, transparent);
-  color: var(--lamp-ok);
+  /* The tint and the +/- prefix carry the direction; the text keeps full ink so
+     it stays AA on the tint in both themes. */
+  color: var(--ink);
 }
 
 .diff-line.remove {
   background: color-mix(in srgb, var(--lamp-broken) 12%, transparent);
-  color: var(--lamp-broken);
+  color: var(--ink);
 }
 
 .diff-line.context {
@@ -1889,7 +1891,7 @@ button.listname:hover {
   color: var(--ink);
   font-family: var(--mono);
   font-size: 12.5px;
-  outline: none;
+  /* The global :focus-visible ring is the one focus indicator. */
 }
 
 .endpoint-input:focus {

@@ -69,7 +69,6 @@ const FILTER_INPUT_STYLE: CSSProperties = {
   // Its own full-width line under the chips: the canvas is narrow, and a field
   // that jumps between one line and two reads as misplaced.
   width: "100%",
-  outline: "none",
 };
 
 /// The chip row and its search field. The chips differ per view (two groups on
