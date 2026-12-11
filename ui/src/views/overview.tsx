@@ -1,5 +1,5 @@
 import { EmptyState } from "../empty-state";
-import { FindingList } from "../findings-parts";
+import { FindingList, openComparedSkill } from "../findings-parts";
 import { StateStrip } from "../lamps";
 import { copyText } from "../mono";
 import type { ViewProps } from "../view-shared";
@@ -63,6 +63,11 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             selection={selection}
             onSelect={(index) => onSelect({ kind: "finding", index })}
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
+            onCompare={(finding) =>
+              openComparedSkill(snapshot.skills, finding, onSelect, onNavigate, () =>
+                copyText(finding.evidence.file),
+              )
+            }
           />
         )}
         {snapshot.findings.length > OVERVIEW_FINDINGS ? (

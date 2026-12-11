@@ -1,9 +1,9 @@
 import { EmptyState } from "../empty-state";
-import { FindingList } from "../findings-parts";
+import { FindingList, openComparedSkill } from "../findings-parts";
 import { copyText } from "../mono";
 import type { ViewProps } from "../view-shared";
 
-export function FindingsView({ snapshot, selection, onSelect }: ViewProps) {
+export function FindingsView({ snapshot, selection, onSelect, onNavigate }: ViewProps) {
   if (snapshot.findings.length === 0) {
     return (
       <div className="canvas-inner">
@@ -32,6 +32,11 @@ export function FindingsView({ snapshot, selection, onSelect }: ViewProps) {
           showSeverity
           onSelect={(index) => onSelect({ kind: "finding", index })}
           onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
+          onCompare={(finding) =>
+            openComparedSkill(snapshot.skills, finding, onSelect, onNavigate, () =>
+              copyText(finding.evidence.file),
+            )
+          }
         />
       </div>
     </div>

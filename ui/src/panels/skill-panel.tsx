@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { CopyPath } from "../mono";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "../icons";
@@ -8,6 +9,7 @@ import {
   copyKind,
   copyRemoval,
   groupCopies,
+  redundantAgents,
   sortedAgents,
 } from "../skill-parts";
 import type { Selection, Skill, Snapshot, View } from "../types";
@@ -39,10 +41,20 @@ export function SkillPanel({
     onSelect(next);
     onNavigate(view);
   };
-  const agentChip = (id: string) => (
+  // Hovering a redundant-symlink marker lights the agent it relates to in
+  // that file's "Read by" list, so where the master copy is read from
+  // is visible without chasing the names by eye. Keys carry the file, so
+  // one group's marker never lights another group's chips.
+  const [highlighted, setHighlighted] = useState<string[]>([]);
+  const highlightKey = (file: string, id: string) => `${file}:${id}`;
+  const agentChip = (id: string, file?: string) => (
     <button
       type="button"
-      className="agentchip"
+      className={
+        file && highlighted.includes(highlightKey(file, id))
+          ? "agentchip highlighted"
+          : "agentchip"
+      }
       key={id}
       title={`Open ${agentName(id)}`}
       onClick={() => open({ kind: "agent", id }, "agents")}
@@ -172,8 +184,8 @@ export function SkillPanel({
               </span>
               {here.length ? (
                 <span className="copyagents">
-                  <span className="micro">In place for</span>
-                  {here.map((id) => agentChip(id))}
+                  <span className="micro">Read by</span>
+                  {here.map((id) => agentChip(id, group.file))}
                   {offHere.length ? (
                     <span className="micro" style={{ color: "var(--lamp-attention)" }}>
                       off in {offHere.map(agentName).join(", ")}
@@ -193,6 +205,12 @@ export function SkillPanel({
                 const kind = copyKind(copy);
                 const offHere = offIn([copy]);
                 const ids = sortedAgents(copy.agents, agentName);
+                // An agent switched off loads neither copy, so it is not
+                // loading twice; the rest already reach this file elsewhere
+                // in the group, which makes this symlink redundant for them.
+                const redundant = redundantAgents(group.copies, copy, agentName).filter(
+                  (id) => !(skill.disabled_in ?? []).includes(id),
+                );
                 const unlinkHint = copyRemoval(copy).hint;
                 return (
                   <span key={copy.dir} className="copylink">
@@ -242,6 +260,29 @@ export function SkillPanel({
                     {copy.mismatch && copy.valid ? (
                       <span className="mismatch" title={copy.problem}>
                         name ≠ dir
+                      </span>
+                    ) : null}
+                    {redundant.length ? (
+                      <span
+                        className="redundant"
+                        tabIndex={0}
+                        title={`${redundant.map(agentName).join(", ")} already ${
+                          redundant.length === 1 ? "reaches" : "reach"
+                        } this file in place; the symlink adds nothing`}
+                        onMouseEnter={() =>
+                          setHighlighted(
+                            redundant.map((id) => highlightKey(group.file, id)),
+                          )
+                        }
+                        onMouseLeave={() => setHighlighted([])}
+                        onFocus={() =>
+                          setHighlighted(
+                            redundant.map((id) => highlightKey(group.file, id)),
+                          )
+                        }
+                        onBlur={() => setHighlighted([])}
+                      >
+                        redundant symlink
                       </span>
                     ) : null}
                   </span>

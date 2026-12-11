@@ -513,6 +513,15 @@ button {
   border-color: var(--rule-strong);
 }
 
+/* A refused open, stated under the path it concerns. */
+.finding .open-error {
+  grid-column: 2;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--lamp-attention);
+  word-break: break-all;
+}
+
 /* A sort header inside its <th>: the th keeps aria-sort, the button is the
    keyboard stop. No chrome of its own, so the header looks as it always did. */
 .th-sort {
@@ -675,8 +684,12 @@ table.data tbody tr.muted td.mono {
 }
 
 /* A name/directory mismatch is a warning clients load through, not a failure:
-   muted micro type beside the name, never a lamp that overrides the state. */
-.mismatch {
+   muted micro type beside the name, never a lamp that overrides the state.
+   A redundant symlink — the agent already reaches the same file in place —
+   is the same kind of note: stated, not flagged, but picked out in the hub
+   teal so the eye lands on it. */
+.mismatch,
+.redundant {
   flex: none;
   margin-left: 6px;
   font-size: 9.5px;
@@ -685,6 +698,10 @@ table.data tbody tr.muted td.mono {
   text-transform: uppercase;
   color: var(--ink-muted);
   white-space: nowrap;
+}
+
+.redundant {
+  color: var(--lamp-ok);
 }
 
 /* A skill state stamp sits beside a provenance stamp, so its word stays ink and
@@ -1229,6 +1246,14 @@ button.agentchip {
 
 button.agentchip:hover {
   color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The agent a redundant-symlink marker relates to, lit while the marker is
+   hovered or focused: teal and underlined, with no layout shift. */
+button.agentchip.highlighted {
+  color: var(--lamp-ok);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

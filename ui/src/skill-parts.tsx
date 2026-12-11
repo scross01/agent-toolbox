@@ -290,6 +290,25 @@ export function groupCopies(
     );
 }
 
+/// The agents that reach one file through this copy and through another copy
+/// in its group: an agent that reads the shared hub in place and also has a
+/// symlink to the same file loads the skill twice through one file, so the
+/// symlink adds nothing. Not an error — the same file, loaded once, is the
+/// healthy shape — so the panel marks it rather than flagging it.
+export function redundantAgents(
+  copies: SkillCopy[],
+  copy: SkillCopy,
+  nameOf: (id: string) => string,
+): string[] {
+  const viaOthers = new Set(
+    copies.filter((entry) => entry !== copy).flatMap((entry) => entry.agents),
+  );
+  return sortedAgents(
+    copy.agents.filter((id) => viaOthers.has(id)),
+    nameOf,
+  );
+}
+
 /// A skill whose frontmatter name and directory disagree. The spec forbids it,
 /// but clients load the skill and warn, so this is a muted marker beside the
 /// name rather than a lamp that overrides the state.
