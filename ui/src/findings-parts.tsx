@@ -10,7 +10,7 @@ import type { Agent, Finding, Selection, Severity, Skill, View } from "./types";
 /// no scanned skill carries that path, so the caller can fall back to copying.
 export function skillForFinding(skills: Skill[], finding: Finding): Skill | undefined {
   return skills.find((skill) =>
-    (skill.copies ?? []).some(
+    skill.copies.some(
       (copy) => copy.real_path === finding.evidence.file || copy.dir === finding.evidence.file,
     ),
   );

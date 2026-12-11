@@ -85,7 +85,7 @@ export function AgentPanel({
     <>
       <div className="chiprow">
         <Stamp state={agent.state} />
-        {(agent.surfaces ?? [])
+        {agent.surfaces
           .filter((surface) => surface.state !== "not_found")
           .map((surface) => (
             <span key={surface.surface} className={`stamp ${surface.state}`}>
@@ -106,7 +106,7 @@ export function AgentPanel({
         </div>
       ) : null}
 
-      {(agent.surfaces ?? []).map((surface) => (
+      {agent.surfaces.map((surface) => (
         <div className="field" key={surface.surface}>
           <span className="micro">
             {SURFACE_WORD[surface.surface]} · {SURFACE_STATE_WORD[surface.state]}
@@ -118,7 +118,7 @@ export function AgentPanel({
             />
           ) : null}
           {surface.app ? <PathLine label="bundle" text={surface.app} /> : null}
-          {(surface.roots ?? []).map((root) => (
+          {surface.roots.map((root) => (
             <PathLine
               key={root.path}
               label="config"
@@ -127,7 +127,7 @@ export function AgentPanel({
               text={root.path}
             />
           ))}
-          {!surface.binary && !surface.app && (surface.roots ?? []).length === 0 ? (
+          {!surface.binary && !surface.app && surface.roots.length === 0 ? (
             <span className="value">No path registered for this surface</span>
           ) : null}
         </div>
@@ -138,7 +138,7 @@ export function AgentPanel({
           Model providers ·{" "}
           {agent.model_providers === null || agent.model_providers === undefined
             ? "unknown"
-            : `${agentProviders.length} configured`}
+            : `${agent.model_providers} configured`}
         </span>
         {agent.model_providers === null || agent.model_providers === undefined ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>

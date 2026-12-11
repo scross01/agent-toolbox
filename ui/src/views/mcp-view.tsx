@@ -9,8 +9,6 @@ import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
 
 export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavigate }: ViewProps) {
-  const [filter, setFilter] = useState<string | null>(null);
-
   const agents = useMemo(() => {
     const withServers = new Set(snapshot.mcp.map((server) => server.agent));
     return snapshot.agents
@@ -24,16 +22,6 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     const set = new Set(snapshot.mcp.map((server) => server.name));
     return Array.from(set).sort();
   }, [snapshot.mcp]);
-
-  const servers = useMemo(() => {
-    if (!filter) return snapshot.mcp;
-    return snapshot.mcp.filter((server) => server.name === filter);
-  }, [snapshot.mcp, filter]);
-
-  const visibleNames = filter ? [filter] : names;
-  const visibleAgents = filter
-    ? agents.filter((agent) => servers.some((server) => server.agent === agent.id))
-    : agents;
 
   /// Every declaration one agent makes of one name. A few agents list the same
   /// server in two files, and each declaration is its own target.
@@ -122,26 +110,26 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     nameStep: number,
     agentStep: number,
   ) => {
-    let row = visibleNames.indexOf(name);
-    let column = visibleAgents.findIndex((agent) => agent.id === agentId);
+    let row = names.indexOf(name);
+    let column = agents.findIndex((agent) => agent.id === agentId);
     for (;;) {
       row += nameStep;
       column += agentStep;
       if (
         row < 0 ||
         column < 0 ||
-        row >= visibleNames.length ||
-        column >= visibleAgents.length
+        row >= names.length ||
+        column >= agents.length
       ) {
         return;
       }
-      if (!lookup(visibleNames[row], visibleAgents[column].id)) continue;
+      if (!lookup(names[row], agents[column].id)) continue;
       const port = Array.from(
         tableRef.current?.querySelectorAll<HTMLButtonElement>(".port") ?? [],
       ).find(
         (button) =>
-          button.dataset.name === visibleNames[row] &&
-          button.dataset.agent === visibleAgents[column].id,
+          button.dataset.name === names[row] &&
+          button.dataset.agent === agents[column].id,
       );
       port?.focus();
       return;
@@ -190,16 +178,6 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
         </span>
       </div>
 
-      {filter ? (
-        <div className="filterbar">
-          Showing only <b>{filter}</b>
-          <span className="dim">· rail counts and findings are unfiltered</span>
-          <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={() => setFilter(null)}>
-            Clear
-          </button>
-        </div>
-      ) : null}
-
       <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <div className="matrix-wrap">
           <table className="jack" ref={tableRef} onKeyDown={onPortKey}>
@@ -208,7 +186,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                 <th className="corner" scope="col">
                   <span className="micro">Server</span>
                 </th>
-                {visibleAgents.map((agent) => (
+                {agents.map((agent) => (
                   <th
                     key={agent.id}
                     scope="col"
@@ -231,7 +209,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
               </tr>
             </thead>
             <tbody>
-              {visibleNames.map((name) => {
+              {names.map((name) => {
                 return (
                 <tr key={name} className={rowSelected(name) ? "rowsel" : ""}>
                   <td className="name">
@@ -256,7 +234,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       </span>
                     ) : null}
                   </td>
-                  {visibleAgents.map((agent) => {
+                  {agents.map((agent) => {
                     const server = lookup(name, agent.id);
                     const state: PortState = portState(server, divergent.has(name));
                     const word =

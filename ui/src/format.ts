@@ -1,4 +1,4 @@
-import type { Agent, DifferenceKind, InstallState, Severity, Surface, Transport } from "./types";
+import type { DifferenceKind, InstallState, Severity, Surface, Transport } from "./types";
 
 /// The words for one way a file differs, as DESIGN.md names them. The CLI prints
 /// the same phrases from its own copy of this table, so the two surfaces read
@@ -35,7 +35,9 @@ export const SEVERITY_WORD: Record<Severity, string> = { blocker: "Blocker", att
 
 export function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "just now";
+  // A stamp that does not parse reads as the text it is: "just now" would
+  // claim a freshness the snapshot never had.
+  if (Number.isNaN(then)) return iso;
   const seconds = Math.max(0, Math.round((Date.now() - then) / 1000));
   if (seconds < 5) return "just now";
   if (seconds < 60) return `${seconds}s ago`;
@@ -44,13 +46,6 @@ export function relativeTime(iso: string): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
-}
-
-export function shortName(agent: Agent | string): string {
-  const name = typeof agent === "string" ? agent : agent.name;
-  const words = name.split(/[\s_-]+/).filter(Boolean);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  return name.slice(0, 2).toUpperCase();
 }
 
 /// A path short enough for the inspector column: app-support boilerplate is

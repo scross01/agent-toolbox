@@ -13,21 +13,6 @@ export function Lamp({ tone, glyph, children }: { tone: Tone; glyph: string; chi
   );
 }
 
-const STATE_COPY: Record<InstallState, { tone: Tone; glyph: string; word: string }> = {
-  installed: { tone: "ok", glyph: "●", word: "Installed" },
-  config_only: { tone: "attention", glyph: "◐", word: "Config only" },
-  not_found: { tone: "faint", glyph: "○", word: "Not found" },
-};
-
-export function StateLamp({ state }: { state: InstallState }) {
-  const copy = STATE_COPY[state] ?? STATE_COPY.not_found;
-  return (
-    <Lamp tone={copy.tone} glyph={copy.glyph}>
-      {copy.word}
-    </Lamp>
-  );
-}
-
 export function Stamp({ state }: { state: InstallState }) {
   const word = state === "config_only" ? "Config only" : state === "installed" ? "Installed" : "Not found";
   return <span className={`stamp ${state}`}>{word}</span>;
@@ -75,7 +60,7 @@ export function StateStrip({ counters }: { counters: Counters }) {
 /// cannot load, so a drift or duplicate verdict is beside the point. A name
 /// that disagrees with its directory still loads, and leaves the state alone.
 export function SkillStateLamp({ skill }: { skill: Skill }) {
-  if ((skill.copies ?? []).some((copy) => !copy.valid)) {
+  if (skill.copies.some((copy) => !copy.valid)) {
     return (
       <Lamp tone="broken" glyph="✕">
         Broken

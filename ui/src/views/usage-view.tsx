@@ -243,7 +243,14 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   }
 
   if (!usage.available) {
-    const copy = CAUSE_COPY[usage.cause ?? "daemon_not_running"];
+    // An absent cause is not a diagnosed one: say usage is unavailable and
+    // show the endpoint that was asked, rather than invent a daemon failure.
+    const copy = usage.cause
+      ? CAUSE_COPY[usage.cause]
+      : {
+          title: "Usage is unavailable",
+          body: "Agents View did not give a reason. Check that it is running and that its API answers.",
+        };
     return (
       <div className="canvas-inner">
         <div className="page-head">
@@ -281,16 +288,18 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             ) : null}
           </dl>
           <div className="usage-actions">
-            <button className="btn" onClick={() => copyText(copy.commands[0])}>
-              Copy command
-            </button>
+            {"commands" in copy ? (
+              <button className="btn" onClick={() => copyText(copy.commands[0])}>
+                Copy command
+              </button>
+            ) : null}
             <button className="btn" onClick={onRescan}>
               Recheck
             </button>
           </div>
           <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-4)" }}>
-            {copy.note} Every other destination stays intact, and no count on this panel reads zero
-            because of it.
+            {"note" in copy ? `${copy.note} ` : ""}Every other destination stays intact, and no
+            count on this panel reads zero because of it.
           </p>
         </div>
         <EndpointSetting onRescan={onRescan} />
@@ -360,7 +369,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <div className="page-head">
         <h1 className="page-title">Usage</h1>
         <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
-          read from {usage.endpoint}
+          read from {usage.endpoint ?? "an unrecorded endpoint"}
         </span>
       </div>
 

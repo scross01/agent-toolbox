@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { relativeTime, revealLabel, shortBinary, shortName } from "./format";
+import { relativeTime, revealLabel, shortBinary } from "./format";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z").getTime();
 
@@ -62,26 +62,12 @@ describe("relativeTime", () => {
     expect(relativeTime(ago(2 * 86_400_000))).toBe("2 d ago");
   });
 
-  it("does not run backwards for a future or unreadable stamp", () => {
+  it("does not run backwards for a future stamp", () => {
     expect(relativeTime(ago(-60_000))).toBe("just now");
-    expect(relativeTime("not a date")).toBe("just now");
-  });
-});
-
-describe("shortName", () => {
-  it("takes the first letter of two words", () => {
-    expect(shortName("Claude Code")).toBe("CC");
-    expect(shortName("Mistral Vibe")).toBe("MV");
   });
 
-  it("splits on hyphens and underscores", () => {
-    expect(shortName("agent-toolbox")).toBe("AT");
-    expect(shortName("mistral_vibe")).toBe("MV");
-  });
-
-  it("takes two letters of one word", () => {
-    expect(shortName("Cursor")).toBe("CU");
-    expect(shortName("OpenCode")).toBe("OP");
+  it("keeps an unreadable stamp as the text it is", () => {
+    expect(relativeTime("not a date")).toBe("not a date");
   });
 });
 

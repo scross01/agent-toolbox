@@ -30,13 +30,13 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
     if (skill.name.toLowerCase().includes(q)) return true;
     if (skill.installed_from?.source.toLowerCase().includes(q)) return true;
     if (
-      (skill.copies ?? []).some(
+      skill.copies.some(
         (copy) => copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
       )
     ) {
       return true;
     }
-    return (skill.agents ?? []).some((id) =>
+    return skill.agents.some((id) =>
       agentName(snapshot.agents, id).toLowerCase().includes(q),
     );
   });
@@ -139,7 +139,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                   <td>
                     <Reach skill={skill} allAgents={snapshot.agents} />
                   </td>
-                  <td className="num">{(skill.copies ?? []).length}</td>
+                  <td className="num">{skill.copies.length}</td>
                   <td
                     className="mono"
                     title={

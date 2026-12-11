@@ -54,33 +54,31 @@ export interface Loaded {
   snapshot: Snapshot;
   /** `empty` is the production fallback: no source answered and no demo ships. */
   source: "tauri" | "server" | "static" | "demo" | "empty";
-  startedAt: number;
 }
 
 export async function loadSnapshot(): Promise<Loaded> {
-  const startedAt = performance.now();
   if (tauri()) {
     try {
       const snapshot = await invokeShell<Snapshot>("snapshot");
-      return { snapshot, source: "tauri", startedAt };
+      return { snapshot, source: "tauri" };
     } catch {
       /* fall through to HTTP */
     }
   }
 
   const served = await getJson<Snapshot>("/api/snapshot");
-  if (served) return { snapshot: served, source: "server", startedAt };
+  if (served) return { snapshot: served, source: "server" };
 
   const staticSnap = await getJson<Snapshot>("./snapshot.json");
-  if (staticSnap) return { snapshot: staticSnap, source: "static", startedAt };
+  if (staticSnap) return { snapshot: staticSnap, source: "static" };
 
   // Sample data is a development aid and is not in the production bundle, so a
   // static host with nothing to read says so instead of inventing a machine.
   if (import.meta.env.DEV) {
     const { demoSnapshot } = await import("./demo");
-    return { snapshot: demoSnapshot(), source: "demo", startedAt };
+    return { snapshot: demoSnapshot(), source: "demo" };
   }
-  return { snapshot: emptySnapshot(), source: "empty", startedAt };
+  return { snapshot: emptySnapshot(), source: "empty" };
 }
 
 /// The honest shape when no source answered: zeroed counters, no rows, and a

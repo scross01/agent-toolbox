@@ -417,7 +417,9 @@ export default function App() {
           </div>
         ) : null}
 
-        <Boundary label="This view">
+        {/* Keyed by the destination: a caught render error belongs to the
+            view that threw and must not follow the user to the next one. */}
+        <Boundary label="This view" key={view}>
           {view === "overview" ? <Overview {...shared} /> : null}
           {view === "agents" ? <AgentsView {...shared} /> : null}
           {view === "mcp" ? <McpView {...shared} /> : null}
@@ -429,7 +431,7 @@ export default function App() {
       </main>
 
       {inspectorOpen ? (
-        <Boundary label="The inspector" className="inspector">
+        <Boundary label="The inspector" key={selection?.kind ?? "none"}>
           <Inspector
             snapshot={snapshot}
             selection={selection}

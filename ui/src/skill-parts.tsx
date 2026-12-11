@@ -137,7 +137,7 @@ export function SkillList({
     <>
       {rows.map((entry) => {
         // One rule with the reach strip: owned, then shared, then borrowed.
-        const copy = reachFor(entry.copies ?? [], agentId)?.copy;
+        const copy = reachFor(entry.copies, agentId)?.copy;
         const kind = copy ? copyKind(copy) : null;
         // The app can switch a skill off without removing it: the copy stays on
         // disk, so the row says so rather than letting the list imply it loads.
@@ -255,7 +255,7 @@ export function groupCopies(
   nameOf: (id: string) => string,
 ): CopyGroup[] {
   const sets = new Map<string, SkillCopy[]>();
-  for (const copy of copies ?? []) {
+  for (const copy of copies) {
     const key = copy.broken ? `broken:${copy.dir}` : copy.real_path;
     sets.set(key, [...(sets.get(key) ?? []), copy]);
   }
@@ -317,7 +317,7 @@ export function redundantAgents(
 /// but clients load the skill and warn, so this is a muted marker beside the
 /// name rather than a lamp that overrides the state.
 export function NameMismatch({ skill }: { skill: Skill }) {
-  const copy = (skill.copies ?? []).find((entry) => entry.mismatch);
+  const copy = skill.copies.find((entry) => entry.mismatch);
   if (!copy) return null;
   return (
     <span className="mismatch" title={copy.problem}>
@@ -387,7 +387,7 @@ export function reachFor(
     copy.owners.includes(agentId) ? 2 : copy.owners.length ? 0 : 1;
   let best: { copy: SkillCopy; kind: ReachKind } | undefined;
   let bestRank = -1;
-  for (const copy of copies ?? []) {
+  for (const copy of copies) {
     if (!copy.agents.includes(agentId) || rank(copy) <= bestRank) continue;
     bestRank = rank(copy);
     best = {
@@ -449,7 +449,7 @@ function ReachCapsule({
 }
 
 export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }) {
-  const copies = skill.copies ?? [];
+  const copies = skill.copies;
   const ids = Array.from(new Set(copies.flatMap((copy) => copy.agents)));
   const off = skill.disabled_in ?? [];
   // The ~/.agents hub is read by most agents, so its agents are one capsule with
