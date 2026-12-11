@@ -1130,7 +1130,7 @@ table.jack tbody tr.rowsel:hover td.name {
 }
 
 /* A folded part of the panel. The rule above it marks where its own setup
-   starts; the header stays when the rows fold away, so the counts do too. */
+   starts; the header stays when the rows fold away. */
 .fold {
   display: flex;
   flex-direction: column;
@@ -1145,11 +1145,7 @@ table.jack tbody tr.rowsel:hover td.name {
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--heading);
-  cursor: pointer;
 }
 
 .foldhead:hover {
@@ -1163,15 +1159,8 @@ table.jack tbody tr.rowsel:hover td.name {
   transition: transform 120ms ease;
 }
 
-.foldhead .caret.open {
+.foldhead[aria-expanded="true"] .caret {
   transform: rotate(90deg);
-}
-
-.foldbody {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
 }
 
 .field .value {

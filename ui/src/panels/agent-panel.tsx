@@ -8,25 +8,26 @@ import { SkillList } from "../skill-parts";
 import type { Agent, McpServer, Selection, Snapshot, View } from "../types";
 import { providerKey } from "../view-shared";
 
-/// A part of the panel that folds. The header stays, so a long list of servers
-/// or skills cannot push the next section out of reach.
+/// A part of the panel that folds: the header stays, so a long list of servers
+/// or skills cannot push the next section out of reach. Its counts stay in the
+/// Wiring summary above, so the header carries only the section's name.
 function FoldSection({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
-    <section className="fold">
+    <div className="fold">
       <button
         type="button"
         className="foldhead micro"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
-        <span className={open ? "caret open" : "caret"} aria-hidden="true">
+        <span className="caret" aria-hidden="true">
           ▸
         </span>
         {label}
       </button>
-      {open ? <div className="foldbody">{children}</div> : null}
-    </section>
+      {open ? children : null}
+    </div>
   );
 }
 
@@ -200,7 +201,7 @@ export function AgentPanel({
         </span>
       </div>
 
-      <FoldSection label={`MCP servers · ${agentMcp.length} own`}>
+      <FoldSection label="MCP servers">
         {agentMcp.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None configured in this agent's own files.
@@ -227,11 +228,7 @@ export function AgentPanel({
           Also reads · {agentMcpShared.length} MCP{" "}
           {agentMcpShared.length === 1 ? "server" : "servers"}
         </span>
-        {agentMcpShared.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
-            No other agent's MCP file is read.
-          </span>
-        ) : (
+        {agentMcpShared.length > 0 ? (
           <McpGroups
             entries={agentMcpShared}
             onOpen={(entry) =>
@@ -246,10 +243,10 @@ export function AgentPanel({
               )
             }
           />
-        )}
+        ) : null}
       </FoldSection>
 
-      <FoldSection label={`Skills · ${agentSkills.length} own`}>
+      <FoldSection label="Skills">
         {agentSkills.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None installed in this agent's own directories.
@@ -267,11 +264,7 @@ export function AgentPanel({
           </div>
         )}
         <span className="micro dim">Also reads · {agentSkillsShared.length} skills</span>
-        {agentSkillsShared.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
-            No other agent's skills directory is read.
-          </span>
-        ) : (
+        {agentSkillsShared.length > 0 ? (
           <div className="skillrows">
             <SkillList
               entries={agentSkillsShared}
@@ -280,7 +273,7 @@ export function AgentPanel({
               onOpen={(name) => open({ kind: "skill", name }, "skills")}
             />
           </div>
-        )}
+        ) : null}
       </FoldSection>
     </>
   );
