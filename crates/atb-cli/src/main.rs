@@ -68,6 +68,12 @@ enum Command {
         #[arg(long)]
         delegate: bool,
     },
+    /// List model providers by normalised endpoint, and the agents configured with each
+    Providers {
+        /// Limit the list to one agent
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+    },
     /// List installed skills, their copies, their drift state and where each copy resolves
     Skills {
         #[arg(long)]
@@ -187,6 +193,7 @@ fn main() {
             cli.json,
             &paint,
         ),
+        Command::Providers { agent } => cmd::providers::run(agent, cli.json, &paint),
         Command::Doctor => cmd::doctor::run(cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),
         Command::Config {

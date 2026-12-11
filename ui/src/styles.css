@@ -9,6 +9,9 @@
   --ink: #e7e3d9;
   --ink-muted: #9ca69f;
   --ink-faint: #7c8681;
+  /* Inspector section headings: a step brighter than muted ink, tinted a
+     little toward the healthy lamp so heads read before their values. */
+  --heading: #aec3b4;
   --lamp-ok: #56b79c;
   --lamp-attention: #dfa23c;
   --lamp-broken: #d5655c;
@@ -46,6 +49,7 @@
   --ink: #171c1a;
   --ink-muted: #4e5753;
   --ink-faint: #6a736e;
+  --heading: #33523f;
   --lamp-ok: #1f7d66;
   --lamp-attention: #8a5a10;
   --lamp-broken: #a3342c;
@@ -110,6 +114,14 @@ button {
 
 .dim {
   color: var(--ink-muted);
+}
+
+/* Panel section headings in the inspector: brighter and slightly tinted
+   than the engraved labels elsewhere, so every panel's structure reads at
+   a glance. Colour here carries hierarchy only, never status. */
+.inspector .field > .micro,
+.inspector .inspectgroup-head .micro {
+  color: var(--heading);
 }
 
 .faint {
@@ -1128,6 +1140,28 @@ table.jack tbody tr.rowsel:hover td.name {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  /* Marks sit beside 12.5px text on a 21px inherited line; at line-height 1
+     the text box and the mark box centre on the same point instead of the
+     icon riding its baseline strut a few pixels above the cap height. */
+  line-height: 1;
+}
+
+/* An agent mark used as a button (the jack header sizes it; elsewhere it is
+   just the mark): no text strut of its own, so it centres like the mark. */
+.agent-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+
+/* One agent as mark + name, for lists that name several agents in a cell. */
+.provideragent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 

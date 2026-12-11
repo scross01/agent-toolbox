@@ -10,6 +10,8 @@
     "agents_desktop": 0,
     "mcp_servers": 1,
     "mcp_declarations": 1,
+    "model_providers": 1,
+    "provider_declarations": 1,
     "skills": 1,
     "findings": 1,
     "blockers": 1,
@@ -47,6 +49,7 @@
         }
       ],
       "mcp_servers": 1,
+      "model_providers": 1,
       "skills": 1,
       "mcp_shared": 0,
       "skills_shared": 0,
@@ -91,6 +94,37 @@
       ],
       "app": "Contract App",
       "snippet": "{\n  \"contract-server\": {}\n}"
+    }
+  ],
+  "providers": [
+    {
+      "endpoint": "https://api.example.invalid",
+      "name": "Contract Gateway",
+      "agents": [
+        "contract-agent"
+      ],
+      "declarations": [
+        {
+          "agent": "contract-agent",
+          "name": "Contract Gateway",
+          "endpoint": "https://api.example.invalid",
+          "auth": "env_key",
+          "auth_ref": "CONTRACT_API_KEY",
+          "models": [
+            "contract-model"
+          ],
+          "active": true,
+          "source": {
+            "file": "~/.contract/config.toml",
+            "line": 2,
+            "path": "/Users/contract/.contract/config.toml"
+          },
+          "redacted": [
+            "apiKey"
+          ],
+          "snippet": "[model_providers.contract]\nbase_url = \"https://api.example.invalid/v1\""
+        }
+      ]
     }
   ],
   "skills": [

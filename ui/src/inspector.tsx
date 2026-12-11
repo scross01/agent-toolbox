@@ -4,10 +4,12 @@ import { SkillManifestSheet } from "./skill-manifest";
 import { AgentPanel } from "./panels/agent-panel";
 import { FindingPanel } from "./panels/finding-panel";
 import { OverviewPanel } from "./panels/overview-panel";
+import { ProviderPanel } from "./panels/provider-panel";
 import { ProvenancePanel } from "./panels/provenance-panel";
 import { ServerPanel } from "./panels/server-panel";
 import { SkillPanel } from "./panels/skill-panel";
 import type { McpServer, Selection, Snapshot, View } from "./types";
+import { providerKey } from "./view-shared";
 
 /// The evidence plane. It resolves the selection once, then hands each kind of
 /// row to its own panel; the head and the file viewer stay here.
@@ -60,6 +62,10 @@ export function Inspector({
       : undefined;
   const overviewName = selection.kind === "server_overview" ? selection.name : undefined;
   const skill = selection.kind === "skill" ? snapshot.skills.find((s) => s.name === selection.name) : undefined;
+  const provider =
+    selection.kind === "provider"
+      ? (snapshot.providers ?? []).find((p) => providerKey(p) === selection.key)
+      : undefined;
   const finding = selection.kind === "finding" ? snapshot.findings[selection.index] : undefined;
   const serverOwner = server
     ? (snapshot.agents.find((entry) => entry.id === server.agent)?.name ?? server.agent)
@@ -73,7 +79,7 @@ export function Inspector({
             name is right beside it, so the mark is not labelled again. */}
         {agent ? <AgentMark id={agent.id} size={15} /> : null}
         <span className="title" ref={headRef} tabIndex={-1}>
-          {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? finding?.title ?? "Selection"}
+          {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? provider?.name ?? finding?.title ?? "Selection"}
         </span>
         <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close inspector">
           ✕
@@ -120,6 +126,15 @@ export function Inspector({
             onSelect={onSelect}
             onNavigate={onNavigate}
             onViewManifest={setManifestPath}
+          />
+        ) : null}
+
+        {provider ? (
+          <ProviderPanel
+            snapshot={snapshot}
+            provider={provider}
+            onSelect={onSelect}
+            onNavigate={onNavigate}
           />
         ) : null}
 

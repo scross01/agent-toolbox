@@ -1,0 +1,135 @@
+# Model providers: which agents can be queried
+
+Agent Toolbox lists the model providers each agent is configured with,
+grouped by **normalised endpoint** — the endpoint is the provider's unique
+identifier across agents. A declaration's endpoint is normalised to the
+OpenAI/Codex style definition: scheme, host, port and path prefix, with the
+operation suffix (`/chat/completions`, `/responses`, `/messages`,
+`:generateContent`) and a trailing API version segment (`v1`, `v4`,
+`v1beta`, …) removed, plus a default port, a trailing slash, userinfo and
+any query. `https://API.OpenAI.com:443/v1/`,
+`https://api.openai.com/v1/responses` and `https://api.openai.com` are one
+provider, as are `http://127.0.0.1:11434/v1` and `http://127.0.0.1:11434`.
+The version strip separates real endpoints rather than merging them:
+`https://api.z.ai/api/coding/paas` and `…/api/coding/paas/v4` are one
+provider (the coding plan), while `https://api.z.ai/api/paas/v4` — the
+regular, credits-based API — normalises to `https://api.z.ai/api/paas` and
+stays a different one, because its prefix differs before the version.
+
+Where an agent names a well-known provider without declaring an endpoint
+(an OAuth sign-in, an auth-store entry), the documented canonical endpoint
+is used, already in normalised form (`openai` → `https://api.openai.com`,
+`anthropic` → `https://api.anthropic.com`, `google`/`gemini` →
+`https://generativelanguage.googleapis.com`, `github-copilot` →
+`https://api.githubcopilot.com`, `openrouter` → `https://openrouter.ai/api`,
+`mistral` → `https://api.mistral.ai`, `ollama` → `http://127.0.0.1:11434`,
+`groq` → `https://api.groq.com/openai`, `deepseek`, `moonshot-ai`,
+`zai`/`zhipu` → `https://api.z.ai/api/paas`, `xai`). Anything else stays
+endpoint-less and groups under its declared name; unknown is shown as
+`—`, never invented.
+
+Display names are canonicalised in the core once, so every surface agrees:
+known providers read `OpenAI`, `Anthropic`, `Ollama`, `Poolside`,
+`llama.cpp`, `Z.ai`, `Google Gemini`, `AIHubMix`, and so on, whatever
+spelling the declaring file used; an id-like custom name is title-cased
+(`cherry-gateway` → `Cherry Gateway`); a multi-word proper name as
+declared is kept. The raw spelling remains in each declaration's snippet.
+
+Credentials are never carried into output. An env-var name or auth-store
+entry *type* is configuration and is kept; an inline key is classified,
+redacted in every snippet, and raised as a plaintext-secret finding.
+Auth stores are read for presence and type only.
+
+## Queryable agents (66)
+
+These declare providers in a global ($HOME) file this build reads. The
+reader for each lives in `crates/atb-core/src/providers.rs`; the file list
+is `crates/atb-core/src/registry/provider_sources.rs`.
+
+| Agent | File(s) | Shape |
+|---|---|---|
+| aider | `~/.aider.conf.yml` | one `model` + `openai-api-base` + key |
+| aider-desk | `~/.aider-desk/settings.json` | `providers[]` profiles |
+| antigravity-cli | `~/.gemini/antigravity-cli/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
+| augure-cli | `~/.augure/config.toml` | Codex `[model_providers.*]`, command auth |
+| cherry | `…/CherryStudio/Data/cherrystudio.sqlite` | `user_provider`/`user_model` tables (snake_case; legacy `providers` on old builds); a row counts when it holds a key or is enabled with a declared endpoint |
+| claude | `~/.claude.json`, `~/.claude/settings.json` | `oauthAccount` presence; `ANTHROPIC_BASE_URL`/credential env |
+| cline | VS Code `…/globalStorage/state.vscdb` | `apiProvider` + `*BaseUrl` keys (key in SecretStorage) |
+| codebuddy | `~/.codebuddy/models.json` | `models[]` with `vendor` + `url` |
+| codex | `~/.codex/config.toml` (+ `auth.json`) | `[model_providers.*]`, `model_provider`; built-in OpenAI from the sign-in |
+| commandcode | `~/.commandcode/providers.json` | OpenCode provider map |
+| continue | `~/.continue/config.yaml` | `models[]` with `provider` + `apiBase` (discontinued product; leftover config still counts) |
+| copilot | `~/.copilot/providers.json` | `providers[]` with `baseUrl`; subscription models are cloud-side |
+| crush | `~/.local/share/crush/crush.json`, `~/.crush/crush.db`, `~/.config/crush/crush.json` | main config `providers.<id>` (inline key or OAuth block, incl. Charm Hyper) selected by `models.large`/`small`; session database `messages.provider`/`model`; legacy config-dir `providers.<id>` when present (current `crushrc` is executable shell, never parsed) |
+| cursor | Cursor `…/globalStorage/state.vscdb` | `openAIBaseUrl` in the `applicationUser` blob (key encrypted) |
+| deepseek-harness | `~/.dsh/settings.yaml` | `llm-pi-ai.providers`, `llm-deepseek` |
+| factory | `~/.factory/settings.json` | `customModels[]` with `baseUrl` |
+| forge | `~/.forge/.forge.toml` | `[[providers]]` with `id` + `url` |
+| gemini | `~/.gemini/settings.json` | `security.auth.selectedType` (discontinued; leftover config counts) |
+| goose | `~/.config/goose/config.yaml` (+ `custom_providers/*.json`) | `GOOSE_PROVIDER`, `providers:`, `<X>_HOST` |
+| gptme | `~/.config/gptme/config.toml` | `[[providers]]` with `base_url` |
+| grok | `~/.grok/config.toml` | `[model_providers.*]` and `[model.*]` |
+| hermes | `~/.hermes/config.yaml` | `model.{provider, base_url}`, `providers.<id>.api` |
+| iflow | `~/.iflow/settings.json` | single `{selectedAuthType, baseUrl, modelName}` |
+| jan | `~/.jan/config.toml` | `[providers.<name>]` (desktop secrets are keyring-side) |
+| jcode | `~/.jcode/config.toml` | `[providers.<name>]`, `[provider] default_provider` |
+| junie | `~/.junie/config.json` | `{provider, model}`, `proxies[]` |
+| kilo | `~/.config/kilo/kilo.json(.c)` | OpenCode provider map (declared entries only; its sign-in store is not declared) |
+| kimi | `~/.kimi/config.json` | `providers.<id>.base_url`, `models.<name>.provider` |
+| kiro | `~/.kiro/settings/cli.json` | `chat.defaultModel` on the managed service (no endpoint) |
+| mimocode | `~/.config/mimocode/mimocode.jsonc` | OpenCode provider map |
+| minimax | `~/.minimax/config.yaml` | OpenCode-shaped `provider` map as YAML |
+| nanocoder | `~/.config/nanocoder/agents.config.json` | `providers[]` with `baseUrl` |
+| omp | `~/.omp/agent/models.yml` | `providers.<id>` (Pi shape, YAML) |
+| openclaw | `~/.openclaw/openclaw.json` | `models.providers.<id>` (Pi shape) |
+| opencode | `~/.config/opencode/opencode.json(.c)` (+ XDG `auth.json`) | `provider` map; built-ins from the auth store's types |
+| openhands | `~/.openhands/agent_settings.json` | single `llm{model, api_key, base_url}` |
+| openinterpreter | `~/.openinterpreter/config.toml` | `[providers.<name>]` |
+| pi | `~/.pi/agent/models.json` (+ `auth.json`) | `providers.<id>.baseUrl`; sign-ins by type |
+| poolside | `~/.config/poolside/settings.yaml` | single `pool.api_url`; token presence in `credentials.json` |
+| qwen | `~/.qwen/settings.json` | `modelProviders.<family>[]`, `security.auth.selectedType` |
+| smallcode | `~/.config/smallcode/config.toml` | `[model]{provider, name, baseUrl}` |
+| vibe | `~/.vibe/config.toml` | `[[providers]]` with `api_base`, `api_key_env_var` |
+| vscode | `…/Code/User/chatLanguageModels.json` | custom-endpoint entries, per-model `url` |
+| zcode | `~/.zcode/v2/provider_config.json` | `providerConfigRules.providerRules[]` |
+| zed | `~/.config/zed/settings.json` | `language_models.openai_compatible.<name>.api_url` (+ built-in `api_url` overrides) |
+| zencoder | `~/.zencoder/settings.json` | `providers.<id>` (Pi shape) |
+| zot | `~/Library/Application Support/zot/models.json` | `providers.<id>` (Pi shape) |
+
+| augure-desktop | `~/.augure-desktop/config.yaml` | Hermes shape: `model.{provider, default, base_url}` plus a `providers:` map |
+| augment | `~/.augment/settings.json` | managed service: `defaultModel` (BYOK is an enterprise web console) |
+| chatgpt | `~/.codex/auth.json` (shared with Codex) | always OpenAI: the sign-in store's presence and type are the evidence |
+| codebuff | `~/.config/manicode/credentials.json`, `settings.json` | account token presence (Freebuff cloud); BYOK surface unverified, so no connections reader |
+| devin | `~/.config/devin/config.json` | managed service: `agent.model` (third-party keys unsupported) |
+| freebuff | `~/.config/freebuff/byok/connections.json`, `~/.config/manicode/settings.json`, `credentials.json` | BYOK connections (`provider`, `model`, `baseUrl`, `credentialRef`) plus managed `freebuffModel`; always the Freebuff cloud provider otherwise |
+| freebuff-cli | same shared Manicode/BYOK stores | same as freebuff desktop |
+| hanzo | `~/.hanzo/settings.json` | managed service: `model`/`smallFastModel` |
+| nod | profile Postgres `model_connections` (+ `model_settings` selection) | read only while Nod runs, through the same connection as its MCP reader; compatible/bifrost/Azure URLs are vault-encrypted, so those name by label host |
+| ollama | `~/.ollama/config.json` | implicit local server at the canonical loopback endpoint (`OLLAMA_HOST` env can move it) |
+| openworker | `~/.config/coworker/secrets.json` (+ `prefs.json`) | per-provider profiles with `base_url` in the secret store (key presence only, never copied out) |
+| qoder | `…/Qoder/User/globalStorage/state.vscdb` | `aicoding.customModels`: provider/model per entry, no base URL in the blob |
+| roocode | VS Code `…/globalStorage/state.vscdb` | plaintext `RooVeterinaryInc.roo-cline` profile metadata (`apiProvider`, `listApiConfigMeta`); keys stay in SecretStorage |
+| rovodev | `~/.rovodev/config.yml` | managed service: `agent.modelId` |
+| tabnine | `~/.tabnine/agent/settings.json` | managed service: `model.name` |
+| trae | `…/Trae/User/globalStorage/state.vscdb` | `AI.agent.model.model_list_map` custom-model cache (`provider`, `base_url`); server truth, unstable cache |
+| unsloth | `~/.unsloth/studio/studio.db` | `llm_providers` table; credentials encrypted in `credential_secrets` (presence only) |
+| warp | `~/.warp/settings.toml` | `[agents.custom_endpoints.*]` entries; fixed-provider BYOK keys live in OS secure storage and are not recorded in the file |
+
+| muse | `~/Library/Application Support/Muse/ChromeBridge/config.json` (macOS) | always Meta AI: the desktop agent runs on Meta's cloud VM, so no endpoint is declared; the bridge config's presence is the setup evidence (its secret is never read out) |
+
+## Not queryable, and why (3)
+
+An agent here reports its provider count as unknown (`—`), never zero.
+
+| Agent | Reason |
+|---|---|
+| amp | Provider connections live in the Amp account (server-side); the local settings file has none. |
+| antigravity | IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
+| windsurf | BYOK keys are entered only on the vendor's web account page; the selected-model choice persists in an unpublished protobuf (`user_settings.pb`), so there is no readable local provider record. |
+
+## Databases
+
+Cherry Studio, Cline and Cursor are read from application databases opened
+read-only. An unknown table or column leaves the count unknown and raises
+no finding — the vendor owns that schema. A database that cannot be opened
+at all still raises one, because the user can act on it.

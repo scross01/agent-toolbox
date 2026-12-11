@@ -2,8 +2,10 @@ import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
 import { PathLine } from "../mono";
+import { ProviderMark, providerAuthWord } from "../provider-mark";
 import { SkillList } from "../skill-parts";
 import type { Agent, McpServer, Selection, Snapshot, View } from "../types";
+import { providerKey } from "../view-shared";
 
 /// The agent's own panel: what it is, where it lives, and what it wires up.
 export function AgentPanel({
@@ -40,6 +42,19 @@ export function AgentPanel({
   const agentSkillsShared = snapshot.skills.filter(
     (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
   );
+  // This agent's own provider declarations, active first. The provider row
+  // behind each one is the normalised endpoint group it belongs to.
+  const agentProviders = (snapshot.providers ?? [])
+    .flatMap((provider) =>
+      (provider.declarations ?? [])
+        .filter((decl) => decl.agent === agent.id)
+        .map((decl) => ({ provider, decl })),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.decl.active ?? false) - Number(a.decl.active ?? false) ||
+        a.decl.name.localeCompare(b.decl.name),
+    );
 
   return (
     <>
@@ -92,6 +107,60 @@ export function AgentPanel({
           ) : null}
         </div>
       ))}
+
+      <div className="field">
+        <span className="micro">
+          Model providers ·{" "}
+          {agent.model_providers === null || agent.model_providers === undefined
+            ? "unknown"
+            : `${agentProviders.length} configured`}
+        </span>
+        {agent.model_providers === null || agent.model_providers === undefined ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            Unknown — this agent's provider configuration cannot be queried from a local
+            file, or it could not be read.
+          </span>
+        ) : agentProviders.length === 0 ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            None configured in this agent's own files.
+          </span>
+        ) : (
+          agentProviders.map(({ provider, decl }) => (
+            <span
+              className="inspectrow"
+              key={`${providerKey(provider)}:${decl.source.file}`}
+            >
+              <span className="inspecttop">
+                <ProviderMark
+                  endpoint={decl.endpoint}
+                  name={decl.name}
+                  size={13}
+                  title={provider.endpoint ?? decl.name}
+                />
+                <button
+                  type="button"
+                  className="listname"
+                  title={`Open ${decl.name} in the Providers view`}
+                  onClick={() => open({ kind: "provider", key: providerKey(provider) }, "providers")}
+                >
+                  {decl.name}
+                </button>
+                {decl.active ? <span className="stamp installed">Active</span> : null}
+                <span className="micro dim">
+                  {providerAuthWord(decl.auth)}
+                  {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}
+                </span>
+              </span>
+              <span
+                className="inspectpath mono"
+                title={`${decl.endpoint ?? "no declared endpoint"} · ${decl.source.file}`}
+              >
+                {decl.endpoint ?? "—"}
+              </span>
+            </span>
+          ))
+        )}
+      </div>
 
       <div className="field">
         <span className="micro">Wiring</span>

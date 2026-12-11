@@ -18,6 +18,7 @@ import { CommandPalette } from "./palette";
 import { AgentsView } from "./views/agents-view";
 import { FindingsView } from "./views/findings-view";
 import { McpView } from "./views/mcp-view";
+import { ProvidersView } from "./views/providers-view";
 import { Overview } from "./views/overview";
 import { SkillsView } from "./views/skills-view";
 import { UsageView } from "./views/usage-view";
@@ -26,6 +27,7 @@ const NAV: Array<{ view: View; label: string }> = [
   { view: "overview", label: "Overview" },
   { view: "agents", label: "Agents" },
   { view: "mcp", label: "MCP" },
+  { view: "providers", label: "Providers" },
   { view: "skills", label: "Skills" },
   { view: "usage", label: "Usage" },
   { view: "findings", label: "Findings" },
@@ -237,6 +239,7 @@ export default function App() {
     return {
       agents: c.agents,
       mcp: c.mcp_servers,
+      providers: c.model_providers,
       skills: c.skills,
       findings: c.findings,
       blockers: c.blockers,
@@ -363,7 +366,9 @@ export default function App() {
                   ? counts.agents
                   : item.view === "mcp"
                     ? counts.mcp
-                    : item.view === "skills"
+                    : item.view === "providers"
+                      ? counts.providers
+                      : item.view === "skills"
                       ? counts.skills
                       : item.view === "usage"
                         ? counts.usage
@@ -413,6 +418,7 @@ export default function App() {
           {view === "overview" ? <Overview {...shared} /> : null}
           {view === "agents" ? <AgentsView {...shared} /> : null}
           {view === "mcp" ? <McpView {...shared} /> : null}
+          {view === "providers" ? <ProvidersView {...shared} /> : null}
           {view === "skills" ? <SkillsView {...shared} /> : null}
           {view === "usage" ? <UsageView {...shared} /> : null}
           {view === "findings" ? <FindingsView {...shared} /> : null}

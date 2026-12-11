@@ -26,6 +26,8 @@ export function demoSnapshot(): Snapshot {
       agents_desktop: 2,
       mcp_servers: 7,
       mcp_declarations: 7,
+      model_providers: 5,
+      provider_declarations: 6,
       skills: 6,
       findings: 4,
       blockers: 1,
@@ -46,6 +48,8 @@ export function demoSnapshot(): Snapshot {
         },
       ],
       mcp_servers,
+      model_providers:
+        id === "codex" ? 2 : id === "opencode" ? 2 : id === "claude" || id === "vibe" ? 1 : 0,
       skills,
       mcp_shared: 0,
       skills_shared: 0,
@@ -59,6 +63,49 @@ export function demoSnapshot(): Snapshot {
       { name: "solidcraft", agent: "cursor", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: false, source: { file: "~/.cursor/mcp.json", line: 3 }, writable: true, snippet: "{\"solidcraft\":{\"command\":\"solidcraft-cli\",\"args\":[\"mcp\"],\"enabled\":false}}", redacted: [] },
       { name: "node_repl", agent: "codex", transport: "stdio" as const, command: "node_repl", args: [], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 50 }, writable: true, snippet: "[mcp_servers.node_repl]\ncommand = \"node_repl\"", redacted: [] },
       { name: "posthog", agent: "opencode", transport: "http" as const, args: [], env: {}, url: "https://mcp.posthog.com/sse", headers: {}, enabled: true, source: { file: "~/.config/opencode/opencode.json", line: 12 }, writable: true, snippet: "{\"posthog\":{\"type\":\"remote\",\"url\":\"https://mcp.posthog.com/sse\"}}", redacted: [] },
+    ],
+    providers: [
+      {
+        endpoint: "https://api.openai.com",
+        name: "OpenAI",
+        agents: ["codex"],
+        declarations: [
+          { agent: "codex", name: "OpenAI", endpoint: "https://api.openai.com", auth: "oauth" as const, models: ["gpt-5.5"], active: true, source: { file: "~/.codex/config.toml", line: 1 }, snippet: "model = \"gpt-5.5\"", redacted: [] },
+        ],
+      },
+      {
+        endpoint: "https://api.anthropic.com",
+        name: "Anthropic",
+        agents: ["claude"],
+        declarations: [
+          { agent: "claude", name: "Anthropic", endpoint: "https://api.anthropic.com", auth: "oauth" as const, models: ["sonnet"], active: true, source: { file: "~/.claude.json", line: 40 }, snippet: "\"oauthAccount\":", redacted: [] },
+        ],
+      },
+      {
+        endpoint: "https://llm.corp.example",
+        name: "Corp",
+        agents: ["codex", "opencode"],
+        declarations: [
+          { agent: "codex", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", models: ["corp-1"], active: false, source: { file: "~/.codex/config.toml", line: 5 }, snippet: "[model_providers.corp]\nbase_url = \"https://llm.corp.example/v1\"\nenv_key = \"CORP_KEY\"", redacted: [] },
+          { agent: "opencode", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", models: ["corp-1"], active: false, source: { file: "~/.config/opencode/opencode.json", line: 3 }, snippet: "\"corp\": { \"options\": { \"baseURL\": \"https://llm.corp.example/v1\" } }", redacted: [] },
+        ],
+      },
+      {
+        endpoint: "http://127.0.0.1:11434",
+        name: "Ollama",
+        agents: ["opencode"],
+        declarations: [
+          { agent: "opencode", name: "Ollama", endpoint: "http://127.0.0.1:11434", auth: "none" as const, models: ["llama3.1", "gemma3"], active: false, source: { file: "~/.local/share/opencode/auth.json", line: 2 }, snippet: "\"ollama\": { \"type\": \"api\" }", redacted: [] },
+        ],
+      },
+      {
+        endpoint: "http://127.0.0.1:8080",
+        name: "llama.cpp",
+        agents: ["vibe"],
+        declarations: [
+          { agent: "vibe", name: "llama.cpp", endpoint: "http://127.0.0.1:8080", auth: "none" as const, models: ["devstral"], active: false, source: { file: "~/.vibe/config.toml", line: 12 }, snippet: "name = \"llamacpp\"\napi_base = \"http://127.0.0.1:8080/v1\"", redacted: [] },
+        ],
+      },
     ],
     // `satisfies Skill[]` is the drift guard: every literal below is checked
     // against the model the core produces, including a copy's `place` / `broken`

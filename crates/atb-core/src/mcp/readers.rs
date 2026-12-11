@@ -149,7 +149,7 @@ pub(super) fn nod_entry(paths: &serde_json::Value, enabled: bool) -> Option<Entr
 }
 
 /// What one read of Nod's database found.
-pub(super) enum NodRead {
+pub(crate) enum NodRead {
     /// The rows the table holds. An empty list is a real zero.
     Servers(Vec<(String, Entry)>),
     /// The app's server is not listening: a closed app, not a fault.
@@ -160,25 +160,31 @@ pub(super) enum NodRead {
     Unreadable(String),
 }
 
-/// Read Nod's connections from the PostgreSQL server of its local profile. The
-/// app owns that server and its schema, so this reader only asks: it starts
-/// nothing, writes nothing, and a schema it does not understand is `Unreadable`
-/// rather than an error the caller must report as a finding.
-pub(super) fn read_nod(data_dir: &std::path::Path) -> NodRead {
+/// Connect to Nod's local-profile PostgreSQL server, read-only in spirit:
+/// the app owns that server, so this only asks, starts nothing, and writes
+/// nothing. Shared by the MCP reader and the model-provider reader, which
+/// read different tables of the same database. A server that is not
+/// listening is `NotRunning`, never a fault.
+pub(crate) fn nod_connect(data_dir: &std::path::Path) -> Result<postgres::Client, NodRead> {
     let pid_file = data_dir.join("postmaster.pid");
     let Ok(pid) = std::fs::read_to_string(&pid_file) else {
-        return NodRead::NotRunning;
+        return Err(NodRead::NotRunning);
     };
     let Some(port) = pid
         .lines()
         .nth(3)
         .and_then(|line| line.trim().parse::<u16>().ok())
     else {
-        return NodRead::Unreadable(format!("{} names no port", pid_file.display()));
+        return Err(NodRead::Unreadable(format!(
+            "{} names no port",
+            pid_file.display()
+        )));
     };
 
     let Some(database) = data_dir.parent() else {
-        return NodRead::Unreadable("the Nod database directory has no parent".into());
+        return Err(NodRead::Unreadable(
+            "the Nod database directory has no parent".into(),
+        ));
     };
     let state_file = database.join("state.json");
     let state: serde_json::Value = match std::fs::read_to_string(&state_file)
@@ -186,13 +192,18 @@ pub(super) fn read_nod(data_dir: &std::path::Path) -> NodRead {
         .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
     {
         Ok(state) => state,
-        Err(error) => return NodRead::Unreadable(format!("{}: {error}", state_file.display())),
+        Err(error) => {
+            return Err(NodRead::Unreadable(format!(
+                "{}: {error}",
+                state_file.display()
+            )))
+        }
     };
     let Some(password) = state.get("password").and_then(serde_json::Value::as_str) else {
-        return NodRead::Unreadable(format!(
+        return Err(NodRead::Unreadable(format!(
             "{} holds no database password",
             state_file.display()
-        ));
+        )));
     };
 
     let mut config = postgres::Config::new();
@@ -203,10 +214,21 @@ pub(super) fn read_nod(data_dir: &std::path::Path) -> NodRead {
         .dbname("nod")
         .password(password)
         .connect_timeout(std::time::Duration::from_millis(400));
-    let mut client = match config.connect(postgres::NoTls) {
+    match config.connect(postgres::NoTls) {
+        Ok(client) => Ok(client),
+        Err(error) if server_is_down(&error) => Err(NodRead::NotRunning),
+        Err(error) => Err(NodRead::Unreadable(error.to_string())),
+    }
+}
+
+/// Read Nod's connections from the PostgreSQL server of its local profile. The
+/// app owns that server and its schema, so this reader only asks: it starts
+/// nothing, writes nothing, and a schema it does not understand is `Unreadable`
+/// rather than an error the caller must report as a finding.
+pub(super) fn read_nod(data_dir: &std::path::Path) -> NodRead {
+    let mut client = match nod_connect(data_dir) {
         Ok(client) => client,
-        Err(error) if server_is_down(&error) => return NodRead::NotRunning,
-        Err(error) => return NodRead::Unreadable(error.to_string()),
+        Err(read) => return read,
     };
 
     let rows = match client.query(
@@ -645,7 +667,7 @@ pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
 }
 
 #[derive(Default)]
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub(super) command: Option<String>,
     pub(super) args: Vec<String>,
     pub(super) env: BTreeMap<String, String>,

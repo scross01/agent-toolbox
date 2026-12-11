@@ -1,6 +1,15 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { moveIndex } from "./navigation";
-import type { McpServer, Selection, Snapshot } from "./types";
+import type { McpServer, ModelProvider, Selection, Snapshot, View } from "./types";
+
+/// The key a provider row is selected by: its normalised endpoint, which is
+/// its unique identifier, or its declared name when no endpoint is known.
+export function providerKey(provider: ModelProvider): string {
+  return (
+    provider.endpoint ??
+    `builtin:${provider.name.toLowerCase().replace(/[^a-z0-9]/g, "")}`
+  );
+}
 
 /// `j` and `k` move the selection one row, from anywhere on the page except a
 /// field or the inspector. The selected row already carries the reveal ref, so
@@ -40,7 +49,7 @@ export interface ViewProps {
   onSelect: (selection: Selection) => void;
   onToggleServer: (server: McpServer, enabled: boolean) => void;
   onRescan: () => void;
-  onNavigate: (view: "overview" | "agents" | "mcp" | "skills" | "usage" | "findings") => void;
+  onNavigate: (view: View) => void;
 }
 
 /// The search field both inventory tables carry; one object so the two cannot

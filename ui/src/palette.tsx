@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTrap } from "./focus";
 import type { Selection, Snapshot, View } from "./types";
+import { providerKey } from "./view-shared";
 
 interface PaletteEntry {
   id: string;
@@ -37,6 +38,7 @@ export function CommandPalette({
       ["overview", "Overview"],
       ["agents", "Agents"],
       ["mcp", "MCP"],
+      ["providers", "Providers"],
       ["skills", "Skills"],
       ["usage", "Usage"],
       ["findings", "Findings"],
@@ -74,6 +76,18 @@ export function CommandPalette({
             agent: server.agent,
             file: server.source.file,
           });
+        },
+      });
+    }
+    for (const provider of snapshot.providers ?? []) {
+      const key = providerKey(provider);
+      list.push({
+        id: `provider-${key}`,
+        label: provider.endpoint ?? provider.name,
+        kind: "Model provider",
+        run: () => {
+          onNavigate("providers");
+          onSelect({ kind: "provider", key });
         },
       });
     }

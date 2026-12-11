@@ -73,7 +73,7 @@ function hash(text: string): number {
 
 /// A 5x5 mirrored grid seeded by the agent id: distinct per agent, no letters,
 /// and it reads as one family with the real brand marks at 14px.
-function GeneratedMark({ id, size }: { id: string; size: number }) {
+export function GeneratedMark({ id, size }: { id: string; size: number }) {
   let seed = hash(id) || 1;
   const cells: React.ReactElement[] = [];
   for (let row = 0; row < 5; row += 1) {

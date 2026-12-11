@@ -80,6 +80,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--ink` | `#E7E3D9` | primary text, and the focus ring |
 | `--ink-muted` | `#9CA69F` | secondary text, table headers, labels |
 | `--ink-faint` | `#7C8681` | disabled text, empty-state prose (still AA on `--panel`) |
+| `--heading` | `#AEC3B4` | inspector panel section headings: brighter than muted ink, tinted slightly toward the healthy lamp (hierarchy only, never status) |
 | `--lamp-ok` | `#56B79C` | installed, wired, healthy |
 | `--lamp-attention` | `#DFA23C` | drift, config-only, stale, divergent definitions |
 | `--lamp-broken` | `#D5655C` | secret exposed, broken link, parse failure |
@@ -99,6 +100,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--ink` | `#171C1A` |
 | `--ink-muted` | `#4E5753` |
 | `--ink-faint` | `#6A736E` |
+| `--heading` | `#33523F` |
 | `--lamp-ok` | `#1F7D66` |
 | `--lamp-attention` | `#8A5A10` |
 | `--lamp-broken` | `#A3342C` |
@@ -182,7 +184,7 @@ rescan is a defect.
 └──────────┴────────────────────────────────────────┴──────────────────┘
 ```
 
-**Rail.** Nav items are Agents, MCP, Skills, Usage, Findings — each with a
+**Rail.** Nav items are Agents, MCP, Providers, Skills, Usage, Findings — each with a
 right-aligned tabular count in `--ink-muted`. Active item is marked by a 2px
 `--ink` left edge and `--ink` text, not a filled block. Footer holds scan
 provenance: `Scanned 14 locations · 3 min ago` plus a `Rescan` action.
@@ -210,7 +212,7 @@ returns to the view the click left.
 When nothing is selected it shows the scan's own provenance: which registry
 entries were probed and which paths were absent.
 
-**Navigation is flat.** Five destinations, no nesting, no tabs inside pages.
+**Navigation is flat.** Six destinations, no nesting, no tabs inside pages.
 Detail lives in the inspector, so the table never loses its place.
 
 ## Signature element: the jack field
@@ -392,6 +394,59 @@ and promises no compatibility. Cherry Studio's database follows one rule with
 Nod: an unknown table or column leaves the count unknown and raises no finding. A
 database file that cannot be opened still raises one, because the user can act
 on it.
+
+### Model providers
+
+The Providers view is a table, not a second matrix: one row per provider,
+identified by its normalised endpoint in mono (operation suffix and
+trailing API version stripped, so `…:11434/v1` and `…:11434` are one row,
+while Z.ai's coding-plan and regular APIs keep their different prefixes) —
+the endpoint is the unique identifier, so the same provider configured in
+two agents is one row. A
+provider with no declared endpoint (a built-in named without one, where no
+canonical endpoint is known) shows `—` under Endpoint and groups under its
+declared name; unknown is never dressed as an address.
+
+- Names are consistent everywhere: the core canonicalises each provider's
+  display name (`Ollama`, `Poolside`, `OpenAI`, `llama.cpp`, `Z.ai`, …)
+  whatever spelling the declaring file used, and an id-like custom name is
+  title-cased (`cherry-gateway` → `Cherry Gateway`). A multi-word proper
+  name as declared (`Z.ai GLM Coding Plan`) is kept; the raw spelling
+  remains visible in the snippet.
+- Columns: name, endpoint, the agents configured with it (agent marks plus
+  names; a mark opens that agent), the auth words the declarations carry
+  (`OAuth`, `API key`, `Env key`, `Command`, `No auth`, `Unknown`), and the
+  models named for it (first three, then `+N`; the full list is the title).
+  Endpoint and Name headers sort (click to flip direction; endpoint-less
+  rows sort last either way); the search field matches endpoint, name,
+  agent and model, and auth chips narrow by credential kind. Both are pure
+  presentation: neither moves the rail count or any counter.
+- A provider carries its own monochrome mark beside its name — the vendor's
+  glyph where one exists in the same CC0/MIT sets the agent marks come from
+  (OpenAI, Anthropic, Google, Ollama, Zai, llama.cpp, Groq, DeepSeek,
+  OpenRouter, Mistral, Kimi, MiniMax, Xiaomi MiMo, and the rest), resolved
+  by endpoint host first and declared name second, never by colour. A
+  provider with no known mark gets the generated grid, seeded by its
+  endpoint so the same gateway wears the same face everywhere. Marks
+  appear in this table, in the provider panel, and in the agent panel.
+- The agent panel lists the providers that agent itself configures above
+  its Wiring summary, before its MCP servers: mark, name (opens the provider
+  here, in this view), an `Active` stamp for the default, the auth word and
+  env-var name, then the endpoint. The panels name providers, not their
+  models; model lists live in the Providers table. An agent whose configuration
+  cannot be queried says so in words instead of showing an empty list.
+- Selecting a row opens the inspector with every agent's own declaration:
+  its file and line, how its credential is supplied (an env-var name is
+  shown; a value never is), its models, the redacted native snippet the
+  core read, and the file-manager action for that exact file.
+- The Agents table carries a Providers count per agent: declarations the
+  agent itself makes, or `—` when its configuration cannot be queried from
+  a local file (cloud-side connections, encrypted state) — never `0` for
+  "not asked". `docs/model-providers.md` records, agent by agent, which
+  side of that line each harness falls on.
+- A provider row is read-only here. Changing an endpoint or a key belongs
+  to the agent's own configuration or sign-in flow, so the panel states the
+  file and line and offers no edit.
 
 ### Writes and undo
 
@@ -618,6 +673,12 @@ The CLI is an equal peer, so its output is designed, not printed.
   if any skill changed, else `3` if any could not be checked, else `0`; changed
   outranks not-checked because a difference is a fact and an unreachable GitHub
   is a limit. Like `--verify`, it never writes.
+- `atb providers` lists one row per provider: normalised endpoint, name,
+  the agents configured with it, its auth words and its models, with the
+  counts beneath (`29 providers · 34 declarations`). `--agent` narrows the
+  human view; `--json` emits the unfiltered provider set plus
+  `"filtered": true`. Like the other inventory listings it exits `0`;
+  findings and their exit codes belong to `atb doctor`.
 - `atb usage` reports an unreachable daemon; it starts one only with
   `--start-daemon`, mirroring the panel's explicit control. Nothing else in the
   CLI has a flag that launches a background service.

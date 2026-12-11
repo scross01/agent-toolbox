@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod model;
 pub mod paths;
 pub mod platform;
+pub mod providers;
 pub mod registry;
 pub mod scan;
 pub mod secrets;
@@ -64,6 +65,8 @@ mod tests {
                 agents_desktop: 0,
                 mcp_servers: 0,
                 mcp_declarations: 0,
+                model_providers: 0,
+                provider_declarations: 0,
                 skills: 0,
                 findings: 2,
                 blockers: 1,
@@ -72,6 +75,7 @@ mod tests {
             },
             agents: vec![],
             mcp: vec![],
+            providers: vec![],
             skills: vec![],
             findings: vec![
                 Finding::new(

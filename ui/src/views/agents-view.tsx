@@ -45,9 +45,9 @@ export function AgentTable({
     copy.sort((a, b) => {
       const av = a[sort.key as keyof Agent];
       const bv = b[sort.key as keyof Agent];
-      // An unknown MCP count is not a small number: it sorts after every known
-      // count, in either direction.
-      if (sort.key === "mcp_servers") {
+      // An unknown MCP or provider count is not a small number: it sorts
+      // after every known count, in either direction.
+      if (sort.key === "mcp_servers" || sort.key === "model_providers") {
         if (av === null && bv === null) return 0;
         if (av === null) return 1;
         if (bv === null) return -1;
@@ -93,6 +93,7 @@ export function AgentTable({
             {header("state", "State")}
             <th scope="col">Surfaces</th>
             {header("mcp_servers", "MCP", true)}
+            {header("model_providers", "Providers", true)}
             {header("skills", "Skills", true)}
             {header("sessions", "Sessions", true)}
             {compact ? null : <th scope="col">Binary</th>}
@@ -150,6 +151,20 @@ export function AgentTable({
                         <span className="micro"> +{agent.mcp_shared}</span>
                       ) : null}
                     </>
+                  )}
+                </td>
+                <td
+                  className="num"
+                  title={
+                    agent.model_providers === null || agent.model_providers === undefined
+                      ? "Unknown: this agent's model-provider configuration cannot be queried from a local file"
+                      : "Model providers this agent declares itself; see the Providers view"
+                  }
+                >
+                  {agent.model_providers === null || agent.model_providers === undefined ? (
+                    <span aria-label="unknown">—</span>
+                  ) : (
+                    agent.model_providers
                   )}
                 </td>
                 <td

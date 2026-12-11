@@ -53,6 +53,12 @@ export interface Agent {
   surfaces: SurfaceState[];
   /** `null` when a source that could declare servers could not be read. */
   mcp_servers: number | null;
+  /**
+   * Model-provider declarations this agent itself makes. Absent when this
+   * build cannot query the agent's provider configuration, `null` when a
+   * source could not be read. Never a guessed zero.
+   */
+  model_providers?: number | null;
   skills: number;
   mcp_shared: number;
   skills_shared: number;
@@ -101,6 +107,41 @@ export interface McpServer {
    * text; it never rebuilds a declaration from the fields beside it.
    */
   snippet: string;
+}
+
+export type ProviderAuth = "oauth" | "api_key" | "env_key" | "command" | "none" | "unknown";
+
+/** One agent's declaration of one model provider, normalised by the core. */
+export interface ProviderDeclaration {
+  /** Registry id of the agent that declares this provider. */
+  agent: string;
+  /** The provider's name or id as the agent declares it. */
+  name: string;
+  /** Normalised endpoint; absent when the agent names a built-in without one and no canonical endpoint is known. */
+  endpoint?: string;
+  auth: ProviderAuth;
+  /** The environment variable the credential is read from, when named. */
+  auth_ref?: string;
+  models?: string[];
+  /** True when this is the provider the agent is configured to use by default. */
+  active?: boolean;
+  source: Provenance;
+  /** Credential fields redacted before serialising. */
+  redacted?: string[];
+  /** The declaration as the file shows it, redacted by the core. */
+  snippet: string;
+}
+
+/**
+ * Every agent configured with one model provider. The normalised endpoint
+ * is the unique identifier; a provider with no known endpoint groups under
+ * its declared name and carries no `endpoint`.
+ */
+export interface ModelProvider {
+  endpoint?: string;
+  name: string;
+  agents: string[];
+  declarations?: ProviderDeclaration[];
 }
 
 interface SkillCopyBase {
@@ -235,6 +276,10 @@ export interface Counters {
   agents_desktop: number;
   mcp_servers: number;
   mcp_declarations: number;
+  /** Distinct model providers, by normalised endpoint. */
+  model_providers: number;
+  /** Every agent's own provider declaration behind those providers. */
+  provider_declarations: number;
   skills: number;
   findings: number;
   blockers: number;
@@ -290,6 +335,8 @@ export interface Snapshot {
   counters: Counters;
   agents: Agent[];
   mcp: McpServer[];
+  /** Model providers grouped by normalised endpoint; absent in older snapshots. */
+  providers?: ModelProvider[];
   skills: Skill[];
   findings: Finding[];
   probes: Probe[];
@@ -315,7 +362,7 @@ export interface Plan {
   backup?: string;
 }
 
-export type View = "overview" | "agents" | "mcp" | "skills" | "usage" | "findings";
+export type View = "overview" | "agents" | "mcp" | "providers" | "skills" | "usage" | "findings";
 
 export type Selection =
   | { kind: "agent"; id: string }
@@ -326,4 +373,7 @@ export type Selection =
   | { kind: "server_overview"; name: string }
   | { kind: "skill"; name: string }
   | { kind: "finding"; index: number }
+  /// A model provider as a whole, keyed by its normalised endpoint (or its
+  /// declared name when no endpoint is known).
+  | { kind: "provider"; key: string }
   | null;

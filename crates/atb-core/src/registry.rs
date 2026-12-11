@@ -136,6 +136,7 @@ impl SkillSource {
 mod agents;
 mod mcp_sources;
 mod overlay;
+mod provider_sources;
 mod skill_sources;
 
 use skill_sources::CATALOG_SKILL_SOURCES;
@@ -146,6 +147,7 @@ pub use agents::AGENTS;
 pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
 
 pub use overlay::Merged;
+pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
 pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
 /// Configuration owned by a desktop app rather than its CLI. These are the
@@ -655,6 +657,7 @@ mod tests {
             .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
             .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
+            .chain(super::PROVIDER_SOURCES.iter().map(|source| &source.path))
             .collect();
         assert!(
             specs.iter().all(|spec| !spec.os.is_empty()),
@@ -970,6 +973,89 @@ mod tests {
         assert_eq!(
             super::shared_readers("~/.agents/mcp.json"),
             ["freebuff-cli", "zcode"]
+        );
+    }
+
+    /// A provider source naming no registry agent would drop every provider
+    /// in its file with nothing to show, and a duplicated (agent, path)
+    /// would read one file twice. Both are registry typos, held here.
+    #[test]
+    fn provider_sources_name_real_agents_once_each() {
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for source in super::PROVIDER_SOURCES {
+            assert!(
+                agent(source.agent).is_some(),
+                "{} names unknown agent {}",
+                source.path.raw,
+                source.agent
+            );
+            let key = (source.agent.to_string(), source.path.raw.to_string());
+            assert!(
+                !seen.contains(&key),
+                "provider source {} declared twice for {}",
+                source.path.raw,
+                source.agent
+            );
+            seen.push(key);
+            if let Some(auth) = source.auth_path {
+                assert!(
+                    std::path::Path::new(auth.raw).extension().is_some()
+                        || auth.raw.ends_with(".json"),
+                    "auth store {} for {} does not name a file",
+                    auth.raw,
+                    source.agent
+                );
+            }
+        }
+        // The queryable set is a deliberate, surveyed list: an agent gaining
+        // a source here should also gain a row in docs/model-providers.md.
+        for id in [
+            "codex",
+            "opencode",
+            "claude",
+            "vibe",
+            "zed",
+            "goose",
+            "pi",
+            "kimi",
+            "hermes",
+            "minimax",
+            "copilot",
+            "cherry",
+            "grok",
+            "openclaw",
+            "augure-desktop",
+            "chatgpt",
+            "freebuff",
+            "freebuff-cli",
+            "codebuff",
+            "ollama",
+            "unsloth",
+            "crush",
+            "roocode",
+            "trae",
+            "qoder",
+            "nod",
+            "openworker",
+            "warp",
+            "commandcode",
+            "hanzo",
+            "augment",
+            "devin",
+            "tabnine",
+            "rovodev",
+            "muse",
+        ] {
+            assert!(super::queryable(id), "{id} is queryable for providers");
+        }
+        assert!(!super::queryable("amp"), "amp connections are cloud-side");
+        assert!(
+            !super::queryable("windsurf"),
+            "windsurf has no local provider file"
+        );
+        assert!(
+            !super::queryable("antigravity"),
+            "antigravity IDE models are cloud-side"
         );
     }
 

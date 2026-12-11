@@ -13,8 +13,13 @@ mod readers;
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
     normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list,
-    Entry, NodRead,
+    Entry,
 };
+
+/// Nod's local-profile Postgres connection and its outcome type, shared
+/// with the model-provider reader: one database, two tables, one way of
+/// asking.
+pub(crate) use readers::{nod_connect, NodRead};
 
 use crate::model::{Finding, FindingKind, McpServer, Probe, ProbeResult, Provenance};
 use crate::registry::{self, McpDbKind, McpFormat};

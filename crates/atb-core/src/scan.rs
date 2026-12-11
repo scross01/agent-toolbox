@@ -11,8 +11,9 @@ use crate::model::{
     Agent, Counters, Finding, FindingKind, InstallState, Provenance, Severity, Snapshot, Surface,
     UsageState,
 };
+use crate::providers::ProviderReadout;
 use crate::skills::SkillsReadout;
-use crate::{mcp, skills};
+use crate::{mcp, providers, skills};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -42,7 +43,7 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
 /// scratch directory and a table built from it; neither the process table nor
 /// the real home is touched.
 #[cfg(test)]
-fn scan_in(home: &std::path::Path) -> Snapshot {
+pub(crate) fn scan_in(home: &std::path::Path) -> Snapshot {
     let started = Instant::now();
     crate::paths::with_home(home, || {
         let tables = crate::registry::tables_in(&crate::config::dir());
@@ -58,8 +59,16 @@ fn scan_with(
     let agents = detect::detect_all(&tables, usage.as_ref());
     let mcp_readout = mcp::read_all(&tables);
     let skills_readout = skills::read_all(&tables);
+    let provider_readout = providers::read_all(&tables);
 
-    assemble(agents, mcp_readout, skills_readout, usage, started)
+    assemble(
+        agents,
+        mcp_readout,
+        skills_readout,
+        provider_readout,
+        usage,
+        started,
+    )
 }
 
 /// Fold the readers' output into one snapshot. Separate from the readers so the
@@ -69,6 +78,7 @@ fn assemble(
     mut agents: Vec<Agent>,
     mut mcp_readout: McpReadout,
     mut skills_readout: SkillsReadout,
+    provider_readout: ProviderReadout,
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
@@ -76,6 +86,7 @@ fn assemble(
 
     for agent in agents.iter_mut() {
         agent.mcp_servers = mcp_readout.own_count(&agent.id);
+        agent.model_providers = provider_readout.own_count(&agent.id);
         agent.mcp_shared = mcp_readout
             .servers
             .iter()
@@ -102,6 +113,7 @@ fn assemble(
     let mut findings: Vec<Finding> = Vec::new();
     findings.extend(mcp_readout.findings);
     findings.extend(skills_readout.findings);
+    findings.extend(provider_readout.findings);
 
     if matches!(usage.as_ref(), Some(usage) if usage.available) {
         for agent in agents.iter() {
@@ -162,6 +174,7 @@ fn assemble(
 
     let mut probes = mcp_readout.probes;
     probes.extend(skills_readout.probes);
+    probes.extend(provider_readout.probes);
 
     let counters = Counters {
         agents: agents.len(),
@@ -197,6 +210,8 @@ fn assemble(
             names.len()
         },
         mcp_declarations: mcp_readout.servers.len(),
+        model_providers: provider_readout.providers.len(),
+        provider_declarations: provider_readout.declarations.len(),
         skills: skills_readout.skills.len(),
         findings: findings.len(),
         blockers,
@@ -212,6 +227,7 @@ fn assemble(
         counters,
         agents,
         mcp: mcp_readout.servers,
+        providers: provider_readout.providers,
         skills: skills_readout.skills,
         findings,
         probes,
@@ -302,6 +318,7 @@ mod tests {
             roots: Vec::new(),
             surfaces: Vec::new(),
             mcp_servers: Some(0),
+            model_providers: None,
             skills: 0,
             mcp_shared: 0,
             skills_shared: 0,
@@ -460,6 +477,63 @@ mod tests {
         assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
     }
 
+    /// Two agents declaring one endpoint in two spellings are configured
+    /// with one provider: the normalised endpoint is the identifier, and
+    /// the grouping happens once, in the core.
+    #[test]
+    fn a_whole_scan_groups_providers_by_endpoint() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-providers-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".codex")).expect("codex dir");
+        std::fs::write(
+            root.join(".codex/config.toml"),
+            "model_provider = \"corp\"\nmodel = \"corp-1\"\n\n[model_providers.corp]\nname = \"Corp\"\nbase_url = \"https://llm.corp.example/v1/\"\nwire_api = \"chat\"\nenv_key = \"CORP_KEY\"\n",
+        )
+        .expect("codex provider config");
+        std::fs::create_dir_all(root.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            root.join(".config/opencode/opencode.json"),
+            r#"{"provider":{"corp":{"name":"Corp","npm":"@ai-sdk/openai-compatible","options":{"baseURL":"https://LLM.corp.example:443/v1/chat/completions","apiKey":"{env:CORP_KEY}"},"models":{"corp-1":{}}}},"model":"corp/corp-1"}"#,
+        )
+        .expect("opencode provider config");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        assert_eq!(snap.counters.model_providers, 1, "{:?}", snap.providers);
+        assert_eq!(snap.counters.provider_declarations, 2);
+        let provider = &snap.providers[0];
+        assert_eq!(
+            provider.endpoint.as_deref(),
+            Some("https://llm.corp.example")
+        );
+        assert_eq!(provider.agents, ["codex", "opencode"]);
+        for id in ["codex", "opencode"] {
+            let agent = snap
+                .agents
+                .iter()
+                .find(|agent| agent.id == id)
+                .expect("the agent row");
+            assert_eq!(agent.model_providers, Some(1), "{id}");
+        }
+        // The env template is a reference, not a plaintext credential.
+        assert!(
+            !snap
+                .findings
+                .iter()
+                .any(|f| f.kind == FindingKind::SecretInPlaintext && f.title.contains("Corp")),
+            "{:?}",
+            snap.findings
+        );
+    }
+
     #[test]
     fn assembling_a_scan_sets_counts_and_drops_absent_reads() {
         let agents = vec![
@@ -485,7 +559,20 @@ mod tests {
             probes: Vec::new(),
         };
 
-        let snap = assemble(agents, mcp, skills, None, Instant::now());
+        let snap = assemble(
+            agents,
+            mcp,
+            skills,
+            ProviderReadout {
+                providers: Vec::new(),
+                declarations: Vec::new(),
+                findings: Vec::new(),
+                probes: Vec::new(),
+                unknown: Vec::new(),
+            },
+            None,
+            Instant::now(),
+        );
 
         assert_eq!(snap.agents[0].mcp_servers, Some(1));
         assert_eq!(snap.agents[0].mcp_shared, 0);

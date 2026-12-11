@@ -6,6 +6,7 @@ pub mod config;
 pub mod doctor;
 pub mod mcp;
 pub mod misc;
+pub mod providers;
 pub mod scan;
 pub mod skills;
 pub mod usage;

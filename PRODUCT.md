@@ -121,6 +121,21 @@ agent's MCP count is unknown, not zero.
 symlink and copy relationships between them, duplicate and drift findings,
 frontmatter validity, and metadata.
 
+**Model providers.** Which model providers each agent is configured with,
+grouped by normalised endpoint — the endpoint (OpenAI/Codex style: scheme,
+host, port, path prefix, operation suffix and trailing API version removed) is the provider's unique
+identifier, so one provider configured in three agents is one row naming
+all three. Declarations are read from each agent's own global file where it
+keeps one (Codex-style `[model_providers.*]` TOML, OpenCode-style provider
+maps, Vibe's `[[providers]]`, Zed's `api_url`s, Pi's `models.json`, Cherry
+Studio's database, and the rest of the surveyed set in
+`docs/model-providers.md`), including OAuth sign-ins and auth-store entries
+whose types are read without their values. An agent whose configuration is
+cloud-side, encrypted or otherwise not in a queryable local file reports
+its provider count as unknown, never zero. Inline provider keys are
+plaintext-credential findings, redacted everywhere, exactly like MCP
+credentials.
+
 **Usage.** Read-only, over Agents View's documented HTTP API: session count, last
 used, models, tokens and cost per agent. Never opens its SQLite archive, and
 never starts its daemon as a side effect. Degrades to an explanatory empty
@@ -156,9 +171,9 @@ id, name, kind, binary names and roots) and appends MCP or skill sources
 without waiting for a release. The file is read after the built-in tables, and a
 path that does not sit under `$HOME` is refused rather than guessed.
 
-**CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb skills`, `atb doctor`,
-`atb usage`, `atb config` — with `--json` and meaningful exit codes for
-automation. `atb config --agentsview-url` sets or clears the one key the Usage
+**CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb providers`, `atb skills`,
+`atb doctor`, `atb usage`, `atb config` — with `--json` and meaningful exit
+codes for automation. `atb config --agentsview-url` sets or clears the one key the Usage
 panel edits and prints the result; with no flag it prints the current view. The
 CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for
 editability: `file` (writable here), `shared` (read in from another agent's

@@ -187,6 +187,11 @@ pub struct Agent {
     /// Servers the agent declares in its own configuration. `None` when a
     /// source that could declare them could not be read: unknown, never zero.
     pub mcp_servers: Option<usize>,
+    /// Model-provider declarations the agent itself configures. `None` when
+    /// this build cannot query the agent's provider configuration, or a source
+    /// that could declare them could not be read: unknown, never zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_providers: Option<usize>,
     pub skills: usize,
     /// Entries the agent also loads from another vendor's file or a shared hub.
     pub mcp_shared: usize,
@@ -253,6 +258,98 @@ pub struct McpServer {
     /// so it holds the normalised form here instead. The panel renders this
     /// verbatim; it never rebuilds a declaration from the normalised fields.
     pub snippet: String,
+}
+
+/// How a model provider is authenticated, as the agent's own configuration
+/// declares it. The credential itself is never carried: `auth_ref` names the
+/// environment variable the agent reads, when it names one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderAuth {
+    /// A signed-in account (ChatGPT/Codex, Claude, Gemini, Copilot, …).
+    Oauth,
+    /// An API key supplied inline in the provider's own entry.
+    ApiKey,
+    /// The key comes from an environment variable the config names.
+    EnvKey,
+    /// A command the agent runs to mint the credential (Codex-style
+    /// `auth = { command = … }`); the command is configuration, not a secret.
+    Command,
+    /// A local endpoint that needs no credential (Ollama and friends).
+    None,
+    /// The configuration does not say how the key is supplied.
+    Unknown,
+}
+
+impl ProviderAuth {
+    pub fn label(self) -> &'static str {
+        match self {
+            ProviderAuth::Oauth => "oauth",
+            ProviderAuth::ApiKey => "api key",
+            ProviderAuth::EnvKey => "env key",
+            ProviderAuth::Command => "command",
+            ProviderAuth::None => "no auth",
+            ProviderAuth::Unknown => "unknown",
+        }
+    }
+}
+
+/// One agent's declaration of one model provider, normalised from whatever
+/// file that agent keeps it in. `endpoint` is the normalised base URL
+/// (OpenAI/Codex style: scheme, host, port and path prefix, with the
+/// operation suffix such as `/chat/completions` removed); absent when the
+/// agent names a built-in provider without declaring an endpoint and no
+/// canonical endpoint is known for it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderDeclaration {
+    /// Registry id of the agent that declares this provider.
+    pub agent: String,
+    /// The provider's display name: the canonical spelling for a known
+    /// provider (`Ollama`, `Poolside`, `llama.cpp`, …), else the name as
+    /// the agent declares it. The raw spelling stays in `snippet`.
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    pub auth: ProviderAuth,
+    /// The environment variable the credential is read from, when the agent
+    /// names one. A variable name is not a secret and is safe to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_ref: Option<String>,
+    /// Models the agent names for this provider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    /// This is the provider the agent is configured to use by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub active: bool,
+    pub source: Provenance,
+    /// Names of credential fields whose value was replaced before serialising.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redacted: Vec<String>,
+    /// The declaration as the file shows it, with credential-shaped text
+    /// replaced. The panel renders this verbatim.
+    pub snippet: String,
+}
+
+/// Every agent configured with one model provider. The normalised endpoint is
+/// the provider's unique identifier: two agents pointing at
+/// `https://api.openai.com` are configured with the same provider however
+/// they spell it locally. A declaration with no endpoint groups under its
+/// declared name instead, and its `endpoint` stays absent — unknown, never
+/// invented.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelProvider {
+    /// Normalised endpoint, the unique identifier; absent when none of the
+    /// declarations name one and no canonical endpoint is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// The provider's consistent display name (canonical for a known
+    /// provider), from its declarations' endpoint host or first declaration.
+    pub name: String,
+    /// Registry ids of agents configured with this provider.
+    pub agents: Vec<String>,
+    /// Every agent's own declaration behind this row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declarations: Vec<ProviderDeclaration>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -440,6 +537,12 @@ pub struct Counters {
     pub mcp_servers: usize,
     /// Every agent/file row behind those names, own and shared.
     pub mcp_declarations: usize,
+    /// Distinct model providers, by normalised endpoint.
+    #[serde(default)]
+    pub model_providers: usize,
+    /// Every agent's own declaration behind those providers.
+    #[serde(default)]
+    pub provider_declarations: usize,
     pub skills: usize,
     pub findings: usize,
     pub blockers: usize,
@@ -529,6 +632,10 @@ pub struct Snapshot {
     pub counters: Counters,
     pub agents: Vec<Agent>,
     pub mcp: Vec<McpServer>,
+    /// Model providers grouped by normalised endpoint, with every agent's
+    /// declaration behind each one. Empty when no queried agent declares one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<ModelProvider>,
     pub skills: Vec<Skill>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,

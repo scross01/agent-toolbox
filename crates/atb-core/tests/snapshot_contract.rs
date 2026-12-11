@@ -35,6 +35,8 @@ fn shape() -> Snapshot {
             agents_desktop: 0,
             mcp_servers: 1,
             mcp_declarations: 1,
+            model_providers: 1,
+            provider_declarations: 1,
             skills: 1,
             findings: 1,
             blockers: 1,
@@ -57,6 +59,7 @@ fn shape() -> Snapshot {
                 roots,
             }],
             mcp_servers: Some(1),
+            model_providers: Some(1),
             skills: 1,
             mcp_shared: 0,
             skills_shared: 0,
@@ -87,6 +90,26 @@ fn shape() -> Snapshot {
             // other, not all three.
             managed: true,
             snippet: "{\n  \"contract-server\": {}\n}".into(),
+        }],
+        providers: vec![ModelProvider {
+            endpoint: Some("https://api.example.invalid".into()),
+            name: "Contract Gateway".into(),
+            agents: vec!["contract-agent".into()],
+            declarations: vec![ProviderDeclaration {
+                agent: "contract-agent".into(),
+                name: "Contract Gateway".into(),
+                endpoint: Some("https://api.example.invalid".into()),
+                auth: ProviderAuth::EnvKey,
+                auth_ref: Some("CONTRACT_API_KEY".into()),
+                models: vec!["contract-model".into()],
+                active: true,
+                source: Provenance::new("~/.contract/config.toml", Some(2))
+                    .with_path("/Users/contract/.contract/config.toml"),
+                redacted: vec!["apiKey".into()],
+                snippet:
+                    "[model_providers.contract]\nbase_url = \"https://api.example.invalid/v1\""
+                        .into(),
+            }],
         }],
         skills: vec![Skill {
             name: "contract-skill".into(),
