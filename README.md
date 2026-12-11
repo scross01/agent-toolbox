@@ -143,6 +143,10 @@ cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 ./target/release/atb serve --port 7788
 ```
 
+It prints the URL to open, carrying a token generated for that run: the API and
+`/snapshot.json` refuse requests without it, and the page sets it as an
+`HttpOnly` cookie on load so the UI's own fetches carry it.
+
 Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`.
 
 One agent can declare the same server twice: Kilo lists `brave-search` in `~/.config/kilo/kilo.json` and again in its editor's settings. The server name alone then names two rows, so add `--file <PATH>` — the path its `file` column shows — and the plan edits that file. Without `--file`, a name with two rows is refused and both paths are printed; the tool never picks one for you.

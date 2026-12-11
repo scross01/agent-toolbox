@@ -13,7 +13,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How many handlers may run at once. Loopback review does not need more, and
 /// the cap keeps a runaway client from spawning threads without bound.
@@ -23,7 +23,15 @@ const MAX_LINE: u64 = 8 * 1024;
 
 /// The policy the Tauri window runs under, served to the browser build so the
 /// two surfaces cannot drift apart.
-const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost";
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-ancestors 'none'";
+
+/// The whole request must arrive within this window; each read gets what is
+/// left of it, so a slow client cannot hold a handler forever.
+const REQUEST_BUDGET: Duration = Duration::from_secs(15);
+/// A request with more header lines than this is not a browser request.
+const MAX_HEADERS: usize = 100;
+/// A body over this size is refused rather than truncated.
+const MAX_BODY: usize = 1 << 20;
 
 struct Request {
     method: String,
@@ -32,6 +40,8 @@ struct Request {
     host: Option<String>,
     origin: Option<String>,
     content_type: Option<String>,
+    cookie: Option<String>,
+    authorization: Option<String>,
 }
 
 pub fn run(port: u16, dir: PathBuf) -> i32 {
@@ -42,11 +52,13 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
             return 3;
         }
     };
+    let token = new_token();
     println!(
         "atb: serving http://127.0.0.1:{port} (UI from {})",
         dir.display()
     );
-    println!("atb: POST /api/* is open while this process runs");
+    println!("atb: open http://127.0.0.1:{port}/?token={token}");
+    println!("atb: the API needs this run's token; it is not stored anywhere");
 
     let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
     let active = Arc::new(AtomicUsize::new(0));
@@ -68,11 +80,12 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
         let dir = dir.clone();
         let pending = Arc::clone(&pending);
         let active = Arc::clone(&active);
+        let token = token.clone();
         std::thread::spawn(move || {
             // The guard releases the slot even if a handler panics, so one bad
             // request cannot shrink the cap for the life of the process.
             let _slot = Slot(active);
-            let _ = handle(stream, &dir, &pending, port);
+            let _ = handle(stream, &dir, &pending, port, &token);
         });
     }
     0
@@ -87,15 +100,39 @@ impl Drop for Slot {
     }
 }
 
+/// 128 bits from two OS-seeded `RandomState`s: unpredictable to a local process
+/// without adding an RNG dependency.
+fn new_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut first = RandomState::new().build_hasher();
+    first.write_u64(RandomState::new().hash_one(0u64));
+    format!(
+        "{:016x}{:016x}",
+        first.finish(),
+        RandomState::new().hash_one(1u64)
+    )
+}
+
+/// What is left of the request's budget, never zero, so a read fails promptly
+/// instead of blocking forever once the deadline has passed.
+fn left(deadline: Instant) -> Duration {
+    deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(200))
+}
+
 fn handle(
     mut stream: TcpStream,
     dir: &Path,
     pending: &Arc<PendingPlans>,
     port: u16,
+    token: &str,
 ) -> std::io::Result<()> {
     // A client that connects and says nothing must not park this thread for the
     // life of the process.
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let deadline = Instant::now() + REQUEST_BUDGET;
+    stream.set_read_timeout(Some(left(deadline)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let reader_stream = stream.try_clone()?;
     let mut reader = BufReader::new(reader_stream);
@@ -124,8 +161,18 @@ fn handle(
     let mut host: Option<String> = None;
     let mut origin: Option<String> = None;
     let mut content_type: Option<String> = None;
+    let mut cookie: Option<String> = None;
+    let mut authorization: Option<String> = None;
     let mut content_length = 0usize;
+    let mut length_error = false;
+    let mut header_lines = 0usize;
     loop {
+        header_lines += 1;
+        if header_lines > MAX_HEADERS {
+            respond(&mut stream, 400, &Response::error("too many header lines"))?;
+            return Ok(());
+        }
+        stream.set_read_timeout(Some(left(deadline)))?;
         let mut header = String::new();
         let read = reader.by_ref().take(MAX_LINE).read_line(&mut header)?;
         if read == 0 {
@@ -150,13 +197,35 @@ fn handle(
                 "host" => host = Some(value),
                 "origin" => origin = Some(value),
                 "content-type" => content_type = Some(value),
-                "content-length" => content_length = value.parse().unwrap_or(0),
+                "cookie" => cookie = Some(value),
+                "authorization" => authorization = Some(value),
+                "content-length" => match value.parse::<usize>() {
+                    Ok(length) => content_length = length,
+                    Err(_) => length_error = true,
+                },
                 _ => {}
             }
         }
     }
 
-    let mut body = vec![0u8; content_length.min(1 << 20)];
+    if length_error {
+        respond(
+            &mut stream,
+            400,
+            &Response::error("content-length is not a number"),
+        )?;
+        return Ok(());
+    }
+    if content_length > MAX_BODY {
+        respond(
+            &mut stream,
+            413,
+            &Response::error("body is larger than 1 MiB"),
+        )?;
+        return Ok(());
+    }
+
+    let mut body = vec![0u8; content_length];
     if content_length > 0 {
         reader.read_exact(&mut body)?;
     }
@@ -168,12 +237,20 @@ fn handle(
         host,
         origin,
         content_type,
+        cookie,
+        authorization,
     };
-    let (status, payload) = route(&request, dir, pending, port);
+    let (status, payload) = route(&request, dir, pending, port, token);
     respond(&mut stream, status, &payload)
 }
 
-fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) -> (u16, Response) {
+fn route(
+    request: &Request,
+    dir: &Path,
+    pending: &Arc<PendingPlans>,
+    port: u16,
+    token: &str,
+) -> (u16, Response) {
     // A request is addressed to this listener by name. Without this check a page
     // on a foreign hostname that resolves to 127.0.0.1 (DNS rebinding) can read
     // the snapshot and config before any origin check runs.
@@ -181,7 +258,26 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
         return (403, Response::error("unexpected Host header"));
     }
     let method = request.method.as_str();
-    let path = request.path.split('?').next().unwrap_or("/");
+    let (path, query) = match request.path.split_once('?') {
+        Some((path, query)) => (path, query),
+        None => (request.path.as_str(), ""),
+    };
+    // The token is the process boundary: a local process that did not read the
+    // startup line is not this user in this session. Every API route and the
+    // snapshot the static build reads sit behind it.
+    let protected = path.starts_with("/api/") || path == "/snapshot.json";
+    if protected
+        && !authorised(
+            request.cookie.as_deref(),
+            request.authorization.as_deref(),
+            token,
+        )
+    {
+        return (
+            401,
+            Response::error("this run's token is required; open the URL atb serve printed"),
+        );
+    }
     let body = request.body.as_slice();
     let origin = request.origin.as_ref();
     let content_type = request.content_type.as_deref();
@@ -202,7 +298,17 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
             // An unknown API path is not a page: the browser gets a JSON 404,
             // not the app's index.html with a 200.
             _ if path.starts_with("/api/") => (404, Response::error("not found")),
-            _ => serve_static(path, dir),
+            _ => {
+                let (status, mut response) = serve_static(path, dir);
+                // Opening the URL `atb serve` printed is how a browser gets the
+                // cookie: the page loads with it, every later fetch carries it.
+                if query_has_token(query, token) {
+                    response = response.with_cookie(format!(
+                        "atb_token={token}; HttpOnly; SameSite=Strict; Path=/"
+                    ));
+                }
+                (status, response)
+            }
         };
     }
 
@@ -221,7 +327,11 @@ fn route(request: &Request, dir: &Path, pending: &Arc<PendingPlans>, port: u16) 
             return (403, Response::error("cross-origin request refused"));
         }
     }
-    if !content_type.is_some_and(|value| value.starts_with("application/json")) {
+    // Exactly JSON, or JSON with parameters: `application/jsonp` cannot ride in
+    // on a prefix match.
+    if !content_type
+        .is_some_and(|value| value == "application/json" || value.starts_with("application/json;"))
+    {
         return (415, Response::error("expected application/json"));
     }
 
@@ -336,9 +446,24 @@ fn host_allowed(host: Option<&str>, port: u16) -> bool {
         return false;
     };
     let host = host.trim().to_ascii_lowercase();
-    host == format!("127.0.0.1:{port}")
-        || host == format!("localhost:{port}")
-        || host == format!("[::1]:{port}")
+    // The listener is IPv4-only, so `[::1]` names an authority it never has.
+    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+}
+
+/// This run's token, from the cookie the page was opened with or a bearer
+/// header. Pure, so the rule is tested without a socket.
+fn authorised(cookie: Option<&str>, authorization: Option<&str>, token: &str) -> bool {
+    let wanted = format!("atb_token={token}");
+    let cookie_says_yes =
+        cookie.is_some_and(|value| value.split(';').any(|pair| pair.trim() == wanted.as_str()));
+    let bearer_says_yes = authorization.is_some_and(|value| value == format!("Bearer {token}"));
+    cookie_says_yes || bearer_says_yes
+}
+
+/// Whether a raw query string carries exactly this run's token.
+fn query_has_token(query: &str, token: &str) -> bool {
+    let wanted = format!("token={token}");
+    query.split('&').any(|pair| pair == wanted.as_str())
 }
 
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
@@ -399,18 +524,31 @@ fn mime_for(path: &str) -> &'static str {
 pub struct Response {
     content_type: &'static str,
     body: Vec<u8>,
+    /// Set only on the page opened from the startup URL; carried per response
+    /// so the static path needs no special case in `respond`.
+    set_cookie: Option<String>,
 }
 
 impl Response {
     fn bytes(content_type: &'static str, body: Vec<u8>) -> Self {
-        Self { content_type, body }
+        Self {
+            content_type,
+            body,
+            set_cookie: None,
+        }
     }
 
     fn json<T: serde::Serialize>(value: &T) -> Self {
         Self {
             content_type: "application/json",
             body: serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec()),
+            set_cookie: None,
         }
+    }
+
+    fn with_cookie(mut self, value: String) -> Self {
+        self.set_cookie = Some(value);
+        self
     }
 
     fn error(message: &str) -> Self {
@@ -433,16 +571,22 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
+        413 => "Payload Too Large",
         415 => "Unsupported Media Type",
         503 => "Service Unavailable",
         _ => "Internal Server Error",
     };
+    let cookie = match &response.set_cookie {
+        Some(value) => format!("Set-Cookie: {value}\r\n"),
+        None => String::new(),
+    };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\n{cookie}Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
         response.content_type,
         response.body.len()
     );
@@ -453,7 +597,7 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 
 #[cfg(test)]
 mod tests {
-    use super::{host_allowed, serve_static};
+    use super::{authorised, host_allowed, new_token, query_has_token, serve_static};
 
     /// One capability and the name it has on each shell. Both shells call the
     /// same core function, so a capability that exists on one side only is a
@@ -573,10 +717,42 @@ mod tests {
     fn only_the_listener_authority_is_accepted() {
         assert!(host_allowed(Some("127.0.0.1:7901"), 7901));
         assert!(host_allowed(Some("localhost:7901"), 7901));
-        assert!(host_allowed(Some("[::1]:7901"), 7901));
+        // The listener never binds IPv6, so this authority is refused too.
+        assert!(!host_allowed(Some("[::1]:7901"), 7901));
         assert!(!host_allowed(Some("evil.example:7901"), 7901));
         assert!(!host_allowed(Some("127.0.0.1:1"), 7901));
         assert!(!host_allowed(None, 7901));
+    }
+
+    #[test]
+    fn a_request_needs_this_run_token() {
+        assert!(!authorised(None, None, "t"));
+        assert!(authorised(Some("a=1; atb_token=t"), None, "t"));
+        assert!(authorised(Some("atb_token=t"), None, "t"));
+        assert!(authorised(None, Some("Bearer t"), "t"));
+        // Another run's token, a prefix of this one, or a longer value is not it.
+        assert!(!authorised(Some("a=1; atb_token=u"), None, "t"));
+        assert!(!authorised(Some("atb_token=tt"), None, "t"));
+        assert!(!authorised(None, Some("Bearer u"), "t"));
+        assert!(!authorised(None, Some("t"), "t"));
+    }
+
+    #[test]
+    fn a_run_token_is_128_bits_and_differs_per_run() {
+        let first = new_token();
+        let second = new_token();
+        assert_eq!(first.len(), 32);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn only_the_exact_token_in_the_query_sets_the_cookie() {
+        assert!(query_has_token("token=t", "t"));
+        assert!(query_has_token("a=1&token=t", "t"));
+        assert!(!query_has_token("", "t"));
+        assert!(!query_has_token("token=tt", "t"));
+        assert!(!query_has_token("token=u", "t"));
     }
 
     /// A link in the UI folder cannot read a file outside it.
