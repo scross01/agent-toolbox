@@ -2072,6 +2072,42 @@ button.listname:hover {
   line-height: 1.5;
 }
 
+/* A markdown table in a SKILL.md: prose scale, but the same header treatment
+   the app's own tables use, so it reads as one product. */
+.md-table {
+  border-collapse: collapse;
+  margin: 8px 0 12px;
+  width: 100%;
+}
+
+.md-table th {
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  text-align: left;
+  border-bottom: 1px solid var(--rule-strong);
+  padding: 6px 10px;
+}
+
+.md-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.md-align-left {
+  text-align: left;
+}
+
+.md-align-center {
+  text-align: center;
+}
+
+.md-align-right {
+  text-align: right;
+}
+
 .md-lang {
   position: absolute;
   top: 6px;

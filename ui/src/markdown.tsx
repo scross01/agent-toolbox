@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 /// A small markdown renderer for a `SKILL.md`. It builds React elements rather
 /// than an HTML string, so a skill's own text cannot inject markup. It covers
 /// what skills actually use: headings, paragraphs, lists, fenced code, quotes,
-/// rules and the inline forms code, bold, italic and links. Anything else stays
-/// the text it is.
+/// rules, tables and the inline forms code, bold, italic and links. Anything
+/// else stays the text it is.
 
 // Only `*` marks emphasis: `_` is a common character in skill names and file
 // names, so an underscore form would italicise words a writer never styled.
@@ -31,10 +31,17 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       const split = token.indexOf("](");
       const label = token.slice(1, split);
       const href = token.slice(split + 2, -1);
+      // A SKILL.md is third-party text. Only schemes a document can honestly
+      // link to become an anchor; `javascript:` and friends stay plain text.
+      const safe = /^(https?:\/\/|mailto:)/i.test(href);
       out.push(
-        <a key={key} href={href} target="_blank" rel="noreferrer">
-          {label}
-        </a>,
+        safe ? (
+          <a key={key} href={href} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        ) : (
+          <span key={key}>{label}</span>
+        ),
       );
     } else {
       out.push(<em key={key}>{token.slice(1, -1)}</em>);
@@ -43,6 +50,89 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+/// A delimiter row: `| --- | :--: | --: |`. One or more dashes per column, as
+/// GitHub Flavored Markdown allows; an optional colon sets the alignment.
+const DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
+
+export type TableAlign = "left" | "center" | "right";
+
+/// The cells of one table line: split on unescaped pipes, trim, and drop the
+/// empty edge cells a leading or trailing pipe produces. `\\|` is a literal
+/// pipe inside a cell.
+export function tableCells(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let escaped = false;
+  for (const char of line) {
+    if (escaped) {
+      current += char === "|" ? "|" : `\\${char}`;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === "|") {
+      cells.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (escaped) current += "\\";
+  cells.push(current.trim());
+  if (/^\s*\|/.test(line) && cells.length > 0 && cells[0] === "") cells.shift();
+  if (/\|\s*$/.test(line) && cells.length > 0 && cells[cells.length - 1] === "") {
+    cells.pop();
+  }
+  return cells;
+}
+
+/// The alignments a delimiter row declares, or null when it is not one.
+export function tableAligns(delimiter: string): TableAlign[] | null {
+  if (!DELIMITER.test(delimiter)) return null;
+  return tableCells(delimiter).map((cell) => {
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    if (left && right) return "center";
+    if (right) return "right";
+    return "left";
+  });
+}
+
+function table(
+  header: string[],
+  aligns: TableAlign[],
+  rows: string[][],
+  key: string,
+): ReactNode {
+  return (
+    <table className="md-table" key={key}>
+      <thead>
+        <tr>
+          {header.map((cell, i) => (
+            <th key={i} className={`md-align-${aligns[i]}`}>
+              {renderInline(cell, `${key}-h${i}`)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, r) => (
+          <tr key={r}>
+            {header.map((_, i) => (
+              <td key={i} className={`md-align-${aligns[i]}`}>
+                {renderInline(row[i] ?? "", `${key}-${r}-${i}`)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
@@ -92,6 +182,28 @@ export function Markdown({ text }: { text: string }) {
         </pre>,
       );
       continue;
+    }
+
+    // A header line followed by a delimiter of the same cell count. Without a
+    // matching delimiter the lines stay a paragraph, never a broken table.
+    if (line.includes("|")) {
+      const header = tableCells(line);
+      const aligns = index + 1 < lines.length ? tableAligns(lines[index + 1]) : null;
+      if (aligns && header.length > 0 && aligns.length === header.length) {
+        const rows: string[][] = [];
+        index += 2;
+        while (
+          index < lines.length &&
+          lines[index].trim() !== "" &&
+          !isBlockStart(lines[index])
+        ) {
+          const cells = tableCells(lines[index]);
+          rows.push(header.map((_, i) => cells[i] ?? ""));
+          index += 1;
+        }
+        blocks.push(table(header, aligns, rows, key));
+        continue;
+      }
     }
 
     const heading = HEADING.exec(line);
