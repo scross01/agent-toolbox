@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
+import { shortBinary } from "../format";
 import { Stamp } from "../lamps";
 import { reveal } from "../reveal";
 import type { Agent, Selection, Surface } from "../types";
@@ -192,7 +193,11 @@ export function AgentTable({
                     "—"
                   )}
                 </td>
-                {compact ? null : <td className="mono">{agent.binary ?? "—"}</td>}
+                {compact ? null : (
+                  <td className="mono" title={agent.binary ?? undefined}>
+                    {agent.binary ? shortBinary(agent.binary) : "—"}
+                  </td>
+                )}
                 {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
               </tr>
             );

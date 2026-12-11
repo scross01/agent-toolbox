@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { relativeTime, revealLabel, shortName } from "./format";
+import { relativeTime, revealLabel, shortBinary, shortName } from "./format";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z").getTime();
 
@@ -25,6 +25,21 @@ describe("revealLabel", () => {
   it("names the folder on Linux and anything else", () => {
     expect(revealLabel("Linux x86_64")).toBe("Show in folder");
     expect(revealLabel("")).toBe("Show in folder");
+  });
+});
+
+describe("shortBinary", () => {
+  it("stops a macOS app at its bundle", () => {
+    expect(shortBinary("/Applications/Augure.app/Contents/MacOS/Augure")).toBe(
+      "/Applications/Augure.app",
+    );
+  });
+
+  it("leaves a CLI binary and a Linux AppImage as they stand", () => {
+    expect(shortBinary("/Users/u/.local/bin/agy")).toBe("/Users/u/.local/bin/agy");
+    expect(shortBinary("/home/u/Applications/OpenCode.AppImage")).toBe(
+      "/home/u/Applications/OpenCode.AppImage",
+    );
   });
 });
 

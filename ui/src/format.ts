@@ -62,6 +62,14 @@ export function shortPath(path: string, kind: "file" | "dir") {
   return base.replace(/^~\/Library\/Application Support\//, "~/…/");
 }
 
+/// The binary column's path. A macOS app's binary sits inside its bundle, and
+/// the bundle is what was installed, so the path stops at `.app`. A CLI and a
+/// Linux AppImage are one file already, so they show as they stand.
+export function shortBinary(path: string) {
+  const bundle = path.indexOf(".app/");
+  return bundle === -1 ? path : path.slice(0, bundle + 4);
+}
+
 /// The button names the file manager the shell opens: Finder on macOS, Explorer
 /// on Windows, and the containing folder on Linux. `darwin` is matched first
 /// because it contains `win`.

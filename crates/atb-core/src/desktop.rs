@@ -162,24 +162,33 @@ fn parse(text: &str) -> Option<Parsed> {
 /// not resolved: it would name whatever wrapper is first on `$PATH`, which is
 /// not necessarily the application. appimaged prefixes its entries with
 /// `appimaged wrap <real AppImage>`, so the wrapped program is the one named.
+/// An AppImage mounts itself under `/tmp/.mount_*` while it runs, so a file
+/// inside that mount is never the install and is passed over.
 fn resolve(exec: Option<&str>) -> Option<PathBuf> {
     let tokens = tokenize(exec?);
-
-    if let Some(at) = tokens.iter().position(|token| token == "wrap") {
-        if let Some(wrapped) = tokens.get(at + 1) {
-            let path = Path::new(wrapped);
-            if path.is_absolute() && path.is_file() {
-                return Some(path.to_path_buf());
-            }
-        }
-    }
-
-    tokens
+    // appimaged prefixes its entries with `appimaged wrap <real AppImage>`, so
+    // the wrapped program leads the candidates.
+    let wrapped = tokens
         .iter()
+        .position(|token| token == "wrap")
+        .and_then(|at| tokens.get(at + 1));
+
+    wrapped
+        .into_iter()
+        .chain(tokens.iter())
         .filter(|token| !token.starts_with('%'))
         .map(Path::new)
-        .find(|path| path.is_absolute() && path.is_file())
+        .find(|path| path.is_absolute() && path.is_file() && !in_appimage_mount(path))
         .map(Path::to_path_buf)
+}
+
+/// The mount a running AppImage extracts itself into. The directory goes away
+/// with the app, so it names nothing a scan could report as the install.
+fn in_appimage_mount(path: &Path) -> bool {
+    // The mount name carries a random suffix, so the check is on the text: a
+    // `Path::starts_with` compares whole components and would miss it.
+    path.to_str()
+        .is_some_and(|text| text.starts_with("/tmp/.mount_"))
 }
 
 /// Split an `Exec=` value into arguments, honouring single and double quotes,
@@ -321,6 +330,19 @@ mod tests {
         assert_eq!(resolve(Some(&exec)), Some(app.clone()));
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A running AppImage mounts itself under `/tmp/.mount_*`, and an entry may
+    /// name a file inside that mount. That file leaves with the app, so `resolve`
+    /// passes it over: the AppImage is the install, not its contents.
+    #[test]
+    fn an_appimage_mount_is_not_the_install() {
+        assert!(in_appimage_mount(Path::new(
+            "/tmp/.mount_OpenCode3fA2/usr/bin/opencode-desktop"
+        )));
+        assert!(!in_appimage_mount(Path::new(
+            "/home/u/Applications/OpenCode.AppImage"
+        )));
     }
 
     #[test]
