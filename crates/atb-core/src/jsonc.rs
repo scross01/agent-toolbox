@@ -170,6 +170,16 @@ fn value_bounds(b: &[u8], i: usize) -> Option<(usize, usize)> {
                         }
                     }
                     _ => {
+                        if j + 1 < b.len() && b[j] == b'/' && b[j + 1] == b'*' {
+                            // A block comment is layout too: a `}` inside it
+                            // does not close the object being spanned.
+                            j += 2;
+                            while j + 1 < b.len() && !(b[j] == b'*' && b[j + 1] == b'/') {
+                                j += 1;
+                            }
+                            j = (j + 2).min(b.len());
+                            continue;
+                        }
                         if j + 1 < b.len() && b[j] == b'/' && b[j + 1] == b'/' {
                             while j < b.len() && b[j] != b'\n' {
                                 j += 1;
@@ -598,6 +608,21 @@ mod tests {
             out.contains("\"command\": \"x\",\n      \"enabled\": false // keep me\n"),
             "{out}"
         );
+        assert!(parse_jsonc(&out).is_ok());
+    }
+
+    #[test]
+    fn a_block_comment_does_not_end_the_object() {
+        let src = br#"{"a": 1 /* } */, "b": 2}"#;
+        let (start, end) = value_bounds(src, 0).expect("the object spans the comment");
+        assert_eq!(&src[start..end], src);
+    }
+
+    #[test]
+    fn an_edit_inside_an_object_with_a_block_comment_still_lands() {
+        let doc = "{\n  \"mcpServers\": {\n    \"a\": {\n      /* a } in here is layout */\n      \"command\": \"x\"\n    }\n  }\n}";
+        let out = upsert_nested_member(doc, "mcpServers", "a", "enabled", "false").unwrap();
+        assert!(out.contains("\"enabled\": false"), "{out}");
         assert!(parse_jsonc(&out).is_ok());
     }
 

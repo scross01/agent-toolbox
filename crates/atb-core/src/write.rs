@@ -87,7 +87,7 @@ pub fn data_dir() -> PathBuf {
     paths::home().join(".agent-toolbox")
 }
 
-fn now_iso() -> String {
+fn now_epoch_secs() -> String {
     // Seconds since epoch, formatted without pulling in a date crate.
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -335,7 +335,7 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
 
     let entry = JournalEntry {
         id: id.clone(),
-        at: now_iso(),
+        at: now_epoch_secs(),
         target: plan.target.display().to_string(),
         backup: backup.display().to_string(),
         op: plan.op.clone(),
@@ -391,7 +391,7 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
                 .unwrap_or_else(|| format!("item-{index}"));
             JournalEntry {
                 id: id.clone(),
-                at: now_iso(),
+                at: now_epoch_secs(),
                 target: path.display().to_string(),
                 backup: dir.join(format!("{index}-{name}")).display().to_string(),
                 op: plan.op.clone(),
@@ -486,6 +486,41 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
         .collect();
     if plan.is_empty() {
         return Ok(0);
+    }
+
+    // Pre-flight the whole plan before restoring anything: a refusal halfway
+    // through would leave some paths restored while the journal still lists
+    // all of them, and a retry then finds their targets occupied.
+    for entry in &plan {
+        let backup = Path::new(&entry.backup);
+        match entry.kind {
+            EntryKind::Text => {
+                if !backup.is_file() {
+                    continue;
+                }
+                let content = fs::read_to_string(backup)?;
+                let current = fs::read_to_string(&entry.target).unwrap_or_default();
+                if let Some(expected) = &entry.expected {
+                    if fingerprint(&current) != *expected && current != content {
+                        return Err(stale_error(Path::new(&entry.target)));
+                    }
+                }
+            }
+            EntryKind::Moved => {
+                if fs::symlink_metadata(backup).is_err() {
+                    continue;
+                }
+                if fs::symlink_metadata(&entry.target).is_ok() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "{} exists again; refusing to replace it from the backup",
+                            entry.target
+                        ),
+                    ));
+                }
+            }
+        }
     }
 
     let mut reverted = 0;
@@ -625,7 +660,7 @@ pub fn begin_external(target: &Path, op: &str) -> io::Result<ExternalWrite> {
     restrict(&backup, 0o600)?;
     let entry = JournalEntry {
         id: id.clone(),
-        at: now_iso(),
+        at: now_epoch_secs(),
         target: target.display().to_string(),
         backup: backup.display().to_string(),
         op: op.to_string(),
@@ -1094,6 +1129,33 @@ mod tests {
 
         assert_eq!(undo_in(None, &data).unwrap(), 0);
         assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A removal plan restores every path or none: if one target is occupied
+    /// again, the whole undo is refused before anything is moved back.
+    #[test]
+    fn a_refused_undo_restores_nothing() {
+        let dir = scratch("undo-prefight");
+        let data = dir.join("data");
+        let first = dir.join("a.txt");
+        let second = dir.join("b.txt");
+        fs::write(&first, "a").unwrap();
+        fs::write(&second, "b").unwrap();
+        let applied = apply_in(
+            &Plan::remove(&first, vec![first.clone(), second.clone()], "skill.delete"),
+            &data,
+        )
+        .unwrap();
+        assert!(!first.exists() && !second.exists(), "both paths moved");
+        fs::write(&second, "recreated").unwrap();
+
+        let error = undo_in(Some(&applied.id), &data).expect_err("the target is occupied");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(!first.exists(), "nothing was restored before the refusal");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "recreated");
+        assert_eq!(journal_in(&data).len(), 2, "the journal is untouched");
 
         let _ = fs::remove_dir_all(&dir);
     }

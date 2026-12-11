@@ -725,17 +725,13 @@ fn discover(dir: &PathBuf) -> Option<Daemon> {
     None
 }
 
-/// Read the token at call time. Never logged, never stored.
+/// Read the token at call time. Never logged, never stored. Parsed as TOML, so
+/// a comment, a quoted value and a key that merely starts with `auth_token`
+/// are all read the way the daemon wrote them.
 fn read_token(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("config.toml")).ok()?;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("auth_token") {
-            let rest = rest.trim_start().strip_prefix('=')?.trim();
-            return Some(rest.trim_matches('"').to_string());
-        }
-    }
-    None
+    let doc = text.parse::<toml_edit::DocumentMut>().ok()?;
+    doc.get("auth_token")?.as_str().map(str::to_string)
 }
 
 fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value), HttpErr> {
@@ -752,8 +748,15 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value),
     request.push_str("\r\n");
 
     stream.write_all(request.as_bytes())?;
+    // A daemon that streams without end must not grow this process: one byte
+    // over the cap is enough to know the response is not ours to parse.
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw)?;
+    (&mut stream)
+        .take(MAX_RESPONSE as u64 + 1)
+        .read_to_end(&mut raw)?;
+    if raw.len() > MAX_RESPONSE {
+        return Err(HttpErr::other("the response is too large"));
+    }
 
     let text = String::from_utf8_lossy(&raw);
     let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_ref(), ""));
@@ -769,12 +772,12 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value),
         .to_ascii_lowercase()
         .contains("transfer-encoding: chunked")
     {
-        dechunk(body)
+        dechunk(body.as_bytes())
     } else {
-        body.to_string()
+        body.as_bytes().to_vec()
     };
 
-    let value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     Ok((status, value))
 }
 
@@ -823,13 +826,25 @@ fn connect(addr: &str) -> Result<TcpStream, HttpErr> {
     }))
 }
 
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
+/// The declared body size of the response, in bytes. Agents View answers in
+/// small JSON documents; anything this large is not a summary this build reads.
+const MAX_RESPONSE: usize = 8 << 20;
+
+/// De-chunk over bytes, not `str`: the server's chunk size counts bytes, so a
+/// boundary can fall inside a multi-byte character, and slicing a string there
+/// would panic.
+fn dechunk(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
     let mut rest = body;
-    while let Some((size_line, tail)) = rest.split_once("\r\n") {
+    while let Some(split) = rest.windows(2).position(|window| window == b"\r\n") {
+        let size_line = &rest[..split];
+        let tail = &rest[split + 2..];
         // A size line may carry extensions (`a;ext=1`); only the size counts.
-        let size_text = size_line.split(';').next().unwrap_or("").trim();
-        let Ok(size) = usize::from_str_radix(size_text, 16) else {
+        let size_text = size_line.split(|byte| *byte == b';').next().unwrap_or(b"");
+        let Ok(size_text) = std::str::from_utf8(size_text) else {
+            break;
+        };
+        let Ok(size) = usize::from_str_radix(size_text.trim(), 16) else {
             // A line this build cannot read: keep what was read and stop rather
             // than inventing a boundary for the rest.
             break;
@@ -839,8 +854,11 @@ fn dechunk(body: &str) -> String {
             break;
         }
         let take = tail.len().min(size);
-        out.push_str(&tail[..take]);
-        rest = tail[take..].trim_start_matches("\r\n");
+        out.extend_from_slice(&tail[..take]);
+        rest = &tail[take..];
+        while rest.starts_with(b"\r\n") {
+            rest = &rest[2..];
+        }
     }
     out
 }
@@ -906,17 +924,55 @@ mod tests {
 
     #[test]
     fn a_chunk_extension_and_a_trailer_do_not_lose_the_body() {
-        assert_eq!(dechunk("5;foo=bar\r\nhello\r\n0\r\n"), "hello");
+        assert_eq!(dechunk(b"5;foo=bar\r\nhello\r\n0\r\n"), b"hello");
         assert_eq!(
-            dechunk("5\r\nhello\r\n0\r\nX-Trailer: v\r\n"),
-            "hello",
+            dechunk(b"5\r\nhello\r\n0\r\nX-Trailer: v\r\n"),
+            b"hello",
             "the body ends at the last chunk, not after the trailers"
         );
     }
 
     #[test]
     fn a_size_line_this_build_cannot_read_keeps_what_was_read() {
-        assert_eq!(dechunk("2\r\nok\r\nzz\r\nrest"), "ok");
+        assert_eq!(dechunk(b"2\r\nok\r\nzz\r\nrest"), b"ok");
+    }
+
+    /// A chunk boundary inside a multi-byte character is a byte split, not a
+    /// character split: the bytes are reassembled before any decoding.
+    #[test]
+    fn a_chunk_boundary_inside_a_character_keeps_its_bytes() {
+        let text = "héllo";
+        let bytes = text.as_bytes();
+        // `h` then the two bytes of `é`, with the size counting bytes.
+        let body = [
+            b"1\r\n",
+            &bytes[..1],
+            b"\r\n2\r\n",
+            &bytes[1..3],
+            b"\r\n3\r\n",
+            &bytes[3..],
+            b"\r\n0\r\n",
+        ]
+        .concat();
+        let decoded = String::from_utf8(dechunk(&body)).expect("the bytes are valid UTF-8");
+        assert_eq!(decoded, text);
+    }
+
+    #[test]
+    fn the_token_is_read_as_toml() {
+        let dir = std::env::temp_dir().join(format!("atb-usage-token-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "# the daemon writes this\nauth_token_extra = \"shadow\"\nauth_token = \"secret\"\n",
+        )
+        .unwrap();
+        assert_eq!(read_token(&dir).as_deref(), Some("secret"));
+
+        std::fs::write(dir.join("config.toml"), "auth_token = [\n").unwrap();
+        assert_eq!(read_token(&dir), None, "a malformed file is not a panic");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
