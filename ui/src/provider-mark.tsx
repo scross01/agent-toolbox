@@ -1,6 +1,4 @@
-import { createElement } from "react";
-import { GeneratedMark } from "./agent-mark";
-import { BRAND_PATHS, BRAND_SHAPES } from "./agent-marks";
+import { MarkSvg } from "./agent-mark";
 
 /// Which brand mark a declared name resolves to. Keys are the mark names in
 /// `agent-marks.ts`; a provider with no real mark falls back to the same
@@ -183,40 +181,9 @@ export function ProviderMark({
   size?: number;
   title?: string;
 }) {
-  const mark = providerMarkKey(endpoint, name) ?? "";
-  const paths = BRAND_PATHS[mark];
-  const shapes = BRAND_SHAPES[mark];
   return (
     <span className="agentmark" title={title} aria-label={title} role={title ? "img" : undefined}>
-      {shapes?.length ? (
-        <svg
-          viewBox="0 0 24 24"
-          width={size}
-          height={size}
-          fill="currentColor"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {shapes.map((shape, index) =>
-            createElement(shape.tag, { key: index, ...shape.attrs }),
-          )}
-        </svg>
-      ) : paths?.length ? (
-        <svg
-          viewBox="0 0 24 24"
-          width={size}
-          height={size}
-          fill="currentColor"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {paths.map((d, index) => (
-            <path key={index} d={d} />
-          ))}
-        </svg>
-      ) : (
-        <GeneratedMark id={endpoint ?? name} size={size} />
-      )}
+      <MarkSvg mark={providerMarkKey(endpoint, name) ?? ""} id={endpoint ?? name} size={size} />
     </span>
   );
 }

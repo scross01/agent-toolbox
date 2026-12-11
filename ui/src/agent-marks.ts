@@ -155,6 +155,22 @@ export const BRAND_PATHS: Record<string, string[]> = {
 // shapes rather than path data because several are rects or carry a transform.
 export type MarkShape = { tag: "path" | "rect" | "circle"; attrs: Record<string, string> };
 
+// Source marks are drawn on their own grid, and most of them fill the 24 box.
+// These sit inside it, so at one size they would read smaller than their
+// neighbours: one transform per mark fits its ink to the box, and the renderer
+// applies it to a group around the mark's shapes or paths. Each value maps the
+// mark's full ink to 0..24 on its larger side.
+export const MARK_TRANSFORM: Record<string, string> = {
+  augment: "translate(-5.9 -9.06) scale(1.503)",
+  gptme: "translate(-4.591 -3.239) scale(1.224)",
+  hanzo: "translate(-9.333 -9.333) scale(1.7778)",
+  nanocoder: "translate(-2.4 -4.8) scale(1.2)",
+  nod: "translate(-6.917 -5.533) scale(1.538)",
+  openinterpreter: "translate(-4 -4) scale(1.3333)",
+  openworker: "translate(-1.56 -2.4) scale(1.2)",
+  smallcode: "translate(-6 -6) scale(1.5)",
+};
+
 export const BRAND_SHAPES: Record<string, MarkShape[]> = {
   augure: [
     { tag: "rect", attrs: { "x": "68.949", "width": "34.32", "height": "34.32", "rx": "17.16", "transform": "translate(2 2.879)scale(.11613)" } },
@@ -209,7 +225,8 @@ export const BRAND_SHAPES: Record<string, MarkShape[]> = {
     { tag: "path", attrs: { "d": "M21.193 9.753c2.574-.5 3.378 1.433 2.411 3.365-.58 1.159-1.476 1.361-2.342.96l-.011-.005a2.419 2.419 0 01-.114-.056l-.019-.01a2.751 2.751 0 01-.115-.067l-.023-.014c-.035-.022-.071-.044-.106-.068l-.05-.035c-.55-.388-1.062-1.007-1.44-1.76-.276-.647-.311-1.132-.174-1.472.176-.439.636-.639 1.23-.639.032-.011.066-.02.099-.03.08-.026.16-.05.238-.072l.117-.03a5.502 5.502 0 01.3-.067z", "fill-rule": "evenodd" } },
   ],
   // gptme draws on a 32-unit grid and the mark box is 24, so every shape
-  // carries the same scale. Its mouth is a stroke, not a filled shape.
+  // carries the same scale; `MARK_TRANSFORM` fits the head and ears, which span
+  // 5 to 31 units, to the box. Its mouth is a stroke, not a filled shape.
   gptme: [
     { tag: "path", attrs: { "d": "M16,5.6 a11,11 0 1,0 0,22 a11,11 0 1,0 0,-22 Z M7.2,17.2 C7.2,12.1 8.9,9.7 11.3,9.7 C13.3,9.7 15.0,10.6 16,11.5 C17.0,10.6 18.7,9.7 20.7,9.7 C23.1,9.7 24.8,12.1 24.8,17.2 C24.8,21.5 21.2,23.8 16,23.8 C10.8,23.8 7.2,21.5 7.2,17.2 Z", "fill-rule": "evenodd", "transform": "scale(0.75)" } },
     { tag: "circle", attrs: { "cx": "3.0", "cy": "16.8", "r": "2.15", "transform": "scale(0.75)" } },
@@ -249,7 +266,8 @@ export const BRAND_SHAPES: Record<string, MarkShape[]> = {
     { tag: "path", attrs: { "d": "M19.8 6a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0Z" } },
   ],
   // Hanzo's favicon glyph without its squircle shell: four squares and the
-  // diagonal bridge, scaled from the 1024 box.
+  // diagonal bridge, scaled from the 1024 box. Its ink covers 13.5 of 24 units,
+  // so `MARK_TRANSFORM` grows it to the box.
   hanzo: [
     { tag: "rect", attrs: { "x": "5.25", "y": "5.25", "width": "4.5", "height": "4.5" } },
     { tag: "rect", attrs: { "x": "14.25", "y": "5.25", "width": "4.5", "height": "4.5" } },
@@ -271,7 +289,8 @@ export const BRAND_SHAPES: Record<string, MarkShape[]> = {
   ],
   // Authored from branding where no usable source exists: Nanocoder's
   // ascending nano squares, OpenWorker's hex nut, Smallcode's small centre
-  // square, Open Interpreter's terminal prompt.
+  // square, Open Interpreter's terminal prompt. Each sits inside the 24 box
+  // rather than out to its edges, so `MARK_TRANSFORM` fits it.
   nanocoder: [
     { tag: "rect", attrs: { "x": "2", "y": "18", "width": "4", "height": "4" } },
     { tag: "rect", attrs: { "x": "8", "y": "13", "width": "5", "height": "5" } },

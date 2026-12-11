@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { BRAND_PATHS, BRAND_SHAPES } from "./agent-marks";
+import { BRAND_PATHS, BRAND_SHAPES, MARK_TRANSFORM } from "./agent-marks";
 
 /// Only marks that belong to the product itself. "amp", "pi" and "hermes" exist
 /// in Simple Icons as an amplifier, a maths symbol and a fashion house, so
@@ -91,24 +91,72 @@ function hash(text: string): number {
 }
 
 /// A 5x5 mirrored grid seeded by the agent id: distinct per agent, no letters,
-/// and it reads as one family with the real brand marks at 14px.
-export function GeneratedMark({ id, size }: { id: string; size: number }) {
+/// and it reads as one family with the real brand marks at 14px. The viewBox is
+/// the grid's inked rows and columns, so a seed that inks two rows does not draw
+/// at two fifths of the size of one that inks five.
+function GeneratedMark({ id, size }: { id: string; size: number }) {
   let seed = hash(id) || 1;
   const cells: React.ReactElement[] = [];
+  // Start at the whole grid and shrink to the ink, so even an empty seed keeps
+  // a valid viewBox.
+  let top = 0;
+  let left = 0;
+  let bottom = 4;
+  let right = 4;
+  const ink = (row: number, col: number) => {
+    cells.push(<rect key={`${row}-${col}`} x={col} y={row} width={1} height={1} />);
+    top = Math.min(top, row);
+    left = Math.min(left, col);
+    bottom = Math.max(bottom, row);
+    right = Math.max(right, col);
+  };
   for (let row = 0; row < 5; row += 1) {
     for (let col = 0; col < 3; col += 1) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       if ((seed >>> 29) & 1) {
-        cells.push(<rect key={`${row}-${col}`} x={col} y={row} width={1} height={1} />);
-        if (col !== 2) {
-          cells.push(<rect key={`${row}-${4 - col}`} x={4 - col} y={row} width={1} height={1} />);
-        }
+        ink(row, col);
+        if (col !== 2) ink(row, 4 - col);
       }
     }
   }
   return (
-    <svg viewBox="0 0 5 5" width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+    <svg
+      viewBox={`${left} ${top} ${right - left + 1} ${bottom - top + 1}`}
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
       {cells}
+    </svg>
+  );
+}
+
+/// One mark in a square box: the source's shapes or paths where it has them,
+/// else the generated grid. Marks that sit inside the 24 box take their fit
+/// from `MARK_TRANSFORM`, applied here to the group that holds the glyph.
+export function MarkSvg({ mark, id, size }: { mark: string; id: string; size: number }) {
+  const shapes = BRAND_SHAPES[mark];
+  const paths = BRAND_PATHS[mark];
+  // One element per path, as the source draws it: logos such as Cherry Studio's
+  // are several paths, and keeping only the first leaves a fragment of the mark.
+  // Some marks are rects, or paths that only land in the box through a
+  // transform, so those are drawn as the source shapes instead of path data.
+  const glyph = shapes?.length
+    ? shapes.map((shape, index) => createElement(shape.tag, { key: index, ...shape.attrs }))
+    : paths?.map((d, index) => <path key={index} d={d} />);
+  if (!glyph?.length) return <GeneratedMark id={id} size={size} />;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <g transform={MARK_TRANSFORM[mark]}>{glyph}</g>
     </svg>
   );
 }
@@ -122,44 +170,9 @@ export function AgentMark({
   size?: number;
   title?: string;
 }) {
-  // One element per path, as the source draws it: logos such as Cherry Studio's
-  // are several paths, and keeping only the first leaves a fragment of the mark.
-  const mark = BRAND_FOR_AGENT[id] ?? "";
-  const paths = BRAND_PATHS[mark];
-  // Some marks are rects, or paths that only land in the 24x24 box through a
-  // transform, so they are drawn as the source shapes instead of path data.
-  const shapes = BRAND_SHAPES[mark];
   return (
     <span className="agentmark" title={title} aria-label={title} role={title ? "img" : undefined}>
-      {shapes?.length ? (
-        <svg
-          viewBox="0 0 24 24"
-          width={size}
-          height={size}
-          fill="currentColor"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {shapes.map((shape, index) =>
-            createElement(shape.tag, { key: index, ...shape.attrs }),
-          )}
-        </svg>
-      ) : paths?.length ? (
-        <svg
-          viewBox="0 0 24 24"
-          width={size}
-          height={size}
-          fill="currentColor"
-          aria-hidden="true"
-          focusable="false"
-        >
-          {paths.map((d, index) => (
-            <path key={index} d={d} />
-          ))}
-        </svg>
-      ) : (
-        <GeneratedMark id={id} size={size} />
-      )}
+      <MarkSvg mark={BRAND_FOR_AGENT[id] ?? ""} id={id} size={size} />
     </span>
   );
 }
