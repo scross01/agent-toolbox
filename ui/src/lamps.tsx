@@ -1,6 +1,6 @@
 import type { Counters, InstallState, Skill } from "./types";
 
-type Tone = "ok" | "attention" | "broken" | "faint";
+type Tone = "ok" | "attention" | "broken" | "disabled" | "faint";
 
 export function Lamp({ tone, glyph, children }: { tone: Tone; glyph: string; children: React.ReactNode }) {
   return (

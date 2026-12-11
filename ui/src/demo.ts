@@ -14,26 +14,13 @@ export function demoSnapshot(): Snapshot {
     ["poolside", "Poolside", "config_only", 0, 0, 9],
   ] as const;
 
-  return {
+  // The rows are written once and every counter is derived from them: a
+  // hand-written total beside a hand-written row is how they drift apart.
+  const rows: Omit<Snapshot, "counters"> = {
     schema: 1,
     generated_at: new Date().toISOString(),
     host: "sample data",
     duration_ms: 0,
-    counters: {
-      agents: agents.length,
-      agents_installed: 6,
-      agents_cli: 5,
-      agents_desktop: 2,
-      mcp_servers: 7,
-      mcp_declarations: 7,
-      model_providers: 5,
-      provider_declarations: 6,
-      skills: 6,
-      findings: 4,
-      blockers: 1,
-      attention: 2,
-      notes: 1,
-    },
     agents: agents.map(([id, name, state, mcp_servers, skills, sessions]) => ({
       id,
       name,
@@ -148,5 +135,44 @@ export function demoSnapshot(): Snapshot {
         opencode: { sessions: 268, tokens: 320000, cost_usd: 9.6, windows: { d7: { tokens: 41000, cost_usd: 1.4 }, d30: { tokens: 150000, cost_usd: 4.8 }, d365: { tokens: 300000, cost_usd: 9.1 } } },
       },
     },
+  };
+
+  const providers = rows.providers ?? [];
+  const installed = rows.agents.filter((agent) => agent.state === "installed");
+  const surfaceCount = (surface: string) =>
+    rows.agents.filter((agent) =>
+      agent.surfaces.some((entry) => entry.surface === surface && entry.state === "installed"),
+    ).length;
+  const ofSeverity = (severity: string) =>
+    rows.findings.filter((finding) => finding.severity === severity).length;
+  const counters: Snapshot["counters"] = {
+    agents: rows.agents.length,
+    agents_installed: installed.length,
+    agents_cli: surfaceCount("cli"),
+    agents_desktop: surfaceCount("desktop"),
+    mcp_servers: new Set(rows.mcp.map((server) => server.name)).size,
+    mcp_declarations: rows.mcp.length,
+    model_providers: providers.length,
+    provider_declarations: providers.reduce(
+      (sum, provider) => sum + (provider.declarations?.length ?? 0),
+      0,
+    ),
+    skills: rows.skills.length,
+    findings: rows.findings.length,
+    blockers: ofSeverity("blocker"),
+    attention: ofSeverity("attention"),
+    notes: ofSeverity("note"),
+  };
+  // The fleet session total is the sum of the rows the daemon reported, so the
+  // counter and the table cannot disagree.
+  const usage = rows.usage ?? { available: false, by_agent: {} };
+  const sessions = Object.values(usage.by_agent).reduce(
+    (sum, entry) => sum + (entry.sessions ?? 0),
+    0,
+  );
+  return {
+    ...rows,
+    counters,
+    usage: { ...usage, total_sessions: sessions },
   };
 }

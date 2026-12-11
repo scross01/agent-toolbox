@@ -35,7 +35,7 @@ export function ServerPanel({
           {owner}
         </span>
         <Lamp
-          tone={server.enabled ? "ok" : "attention"}
+          tone={server.enabled ? "ok" : "disabled"}
           glyph={server.enabled ? "●" : "◐"}
         >
           {server.enabled ? "Wired" : "Disabled"}

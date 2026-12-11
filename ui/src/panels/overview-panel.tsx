@@ -101,9 +101,7 @@ export function OverviewPanel({
                       <span className={`stamp ${entry.own ? "" : "config_only"}`}>
                         {entry.own ? "own" : "read in"}
                       </span>
-                      <span
-                        className={`stamp ${entry.enabled ? "installed" : "config_only"}`}
-                      >
+                      <span className={`stamp ${entry.enabled ? "installed" : "disabled"}`}>
                         {entry.enabled ? "enabled" : "disabled"}
                       </span>
                     </span>

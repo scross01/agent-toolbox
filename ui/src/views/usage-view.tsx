@@ -345,14 +345,10 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   const summedTokens: number | null = withTokens.length
     ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;
-  const periodTokens: number | null = (() => {
-    if (period === "all" || !anyWindows) return null;
-    if (visible.length === 0) return 0;
-    if (visible.some((agent) => tokensOf(agent) === undefined)) return null;
-    return visible.reduce((sum, agent) => sum + (tokensOf(agent) ?? 0), 0);
-  })();
-  const totalTokens: number | null =
-    period === "all" ? (usage.total_tokens ?? summedTokens) : periodTokens;
+  // The counters are archive totals, as DESIGN.md states: the period narrows
+  // the table, never a counter. `anyWindows` only decides whether the table can
+  // offer a period at all.
+  const totalTokens: number | null = usage.total_tokens ?? summedTokens;
 
   const header = (key: UsageSortKey, label: string, numeric = false) => (
     <th
@@ -398,13 +394,11 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             {totalTokens === null ? "—" : totalTokens.toLocaleString()}
           </span>
           <span className="micro" style={{ color: "var(--ink-faint)" }}>
-            {period !== "all"
-              ? `in ${periodWord}`
-              : usage.total_tokens !== undefined
-                ? "reported by Agents View"
-                : totalTokens === null
-                  ? "not reported per agent"
-                  : "summed from agents"}
+            {usage.total_tokens !== undefined
+              ? "archive total, reported by Agents View"
+              : totalTokens === null
+                ? "not reported per agent"
+                : "archive total, summed from agents"}
           </span>
         </div>
         <div className="counter">
@@ -412,15 +406,6 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           <span className="num">{withUsage.length}</span>
           <span className="micro" style={{ color: "var(--ink-faint)" }}>
             of {snapshot.counters.agents} in the registry
-          </span>
-        </div>
-        <div className="counter">
-          <span className="micro">API</span>
-          <span className="num" style={{ fontSize: "var(--font-display)", lineHeight: "36px" }}>
-            v1
-          </span>
-          <span className="micro" style={{ color: "var(--ink-faint)" }}>
-            read-only
           </span>
         </div>
       </div>

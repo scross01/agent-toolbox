@@ -343,10 +343,6 @@ button {
   color: var(--ink-muted);
 }
 
-.rail-item .count.alert {
-  color: var(--lamp-broken);
-}
-
 .rail-foot {
   margin-top: auto;
   padding: 12px 16px 0;
@@ -436,7 +432,9 @@ h3.title {
 
 .state-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* As many equal counters as the panel has: the usage strip carries three, the
+     overview four. */
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--panel-raised);
@@ -644,6 +642,11 @@ table.data td.num {
   text-align: right;
 }
 
+/* The engraved canvas grid stops at a table edge: an opaque body. */
+table.data tbody td {
+  background: var(--panel);
+}
+
 table.data td {
   height: var(--row);
   padding: 0 12px;
@@ -713,6 +716,10 @@ table.data tbody tr.muted td.mono {
 
 .lamp.attention .dot {
   color: var(--lamp-attention);
+}
+
+.lamp.disabled .dot {
+  color: var(--lamp-disabled);
 }
 
 .lamp.broken .dot {
@@ -796,6 +803,13 @@ table.data tbody tr.muted td.mono {
 .stamp.changed {
   color: var(--lamp-attention);
   border-color: color-mix(in srgb, var(--lamp-attention) 40%, var(--rule));
+}
+
+/* A server switched off in its own file is the steel lamp, not attention: it
+   is a state, not a problem. */
+.stamp.disabled {
+  color: var(--lamp-disabled);
+  border-color: color-mix(in srgb, var(--lamp-disabled) 40%, var(--rule));
 }
 
 /* A symlink that does not resolve, so the row states the link itself. */
@@ -933,13 +947,19 @@ table.jack th.agent-col .glyph {
 
 table.jack th.agent-col .short {
   display: block;
+  max-width: 76px;
+  margin: 2px auto 0;
+  overflow: hidden;
   font-family: var(--mono);
   font-size: 9px;
   color: var(--ink-muted);
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  margin: 4px auto 0;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.jack tbody td.port-cell {
+  background: var(--panel);
 }
 
 table.jack th.name {
@@ -1111,8 +1131,11 @@ table.jack tbody tr.rowsel:hover th.name {
    place of their marks: wider than a mark but no wider for thirty agents than
    for three, and tinted by the same provenance rule as the marks. */
 .reach .init.group {
-  width: auto;
-  min-width: 30px;
+  /* Wide enough for three digits of the mark font, so +3 and +36 are the same
+     width: the capsule is a count, not a word that grows. */
+  width: 34px;
+  min-width: 34px;
+  justify-content: center;
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--lamp-ok) 38%, var(--rule));
   border-radius: 8px;
@@ -2227,11 +2250,9 @@ button.listname:hover {
   border-top: 1px solid var(--rule);
 }
 
+/* Lamps carry status, never identity: a link is ink with an underline. */
 .md a {
-  color: var(--lamp-ok);
-  text-decoration: none;
-}
-
-.md a:hover {
+  color: var(--ink);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }

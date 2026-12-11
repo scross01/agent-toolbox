@@ -184,6 +184,11 @@ export function SkillList({
                   {flag.word}
                 </span>
               ) : null}
+              {copy?.broken ? (
+                <span className="stamp broken" title={copy.problem ?? "The link target does not exist."}>
+                  broken link
+                </span>
+              ) : null}
               {off ? (
                 <span
                   className="stamp off"

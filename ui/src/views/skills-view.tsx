@@ -53,8 +53,20 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
       <div className="canvas-inner">
         <h1 className="page-title">Skills</h1>
         <EmptyState title="No skills are installed">
-          Checked {snapshot.probes.filter((probe) => probe.path.includes("skill")).length} skill
-          directories across the registry. None contained a <span className="mono">SKILL.md</span>.
+          {snapshot.probes.length === 0 ? (
+            <>No registry location resolved on this machine.</>
+          ) : (
+            <>
+              Checked {snapshot.probes.length} registry locations, including{" "}
+              {snapshot.probes.slice(0, 3).map((probe, index) => (
+                <span key={probe.path}>
+                  {index > 0 ? (index === 2 ? " and " : ", ") : null}
+                  <span className="mono">{probe.path}</span>
+                </span>
+              ))}
+              . None contained a <span className="mono">SKILL.md</span>.
+            </>
+          )}
         </EmptyState>
       </div>
     );

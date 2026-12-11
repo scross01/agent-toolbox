@@ -61,6 +61,13 @@ export function shortPath(path: string, kind: "file" | "dir") {
 /// the bundle is what was installed, so the path stops at `.app`. A CLI and a
 /// Linux AppImage are one file already, so they show as they stand. The CLI's
 /// `short_binary` keeps the same rule.
+/// The name a narrow column can carry: the first word of the display name.
+/// "Claude Code" reads as "Claude" under its mark; the full name stays in the
+/// row, the panel and the tooltip.
+export function shortName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? name;
+}
+
 export function shortBinary(path: string) {
   const bundle = path.indexOf(".app/");
   return bundle === -1 ? path : path.slice(0, bundle + 4);

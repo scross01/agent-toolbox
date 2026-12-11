@@ -312,10 +312,33 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
       <div className="section" style={{ marginTop: "var(--space-5)" }}>
         <AgentTable agents={agents} selection={selection} onSelect={onSelect} />
         {agents.length === 0 ? (
-          <EmptyState title="No agent matches this filter">
-            {snapshot.counters.agents} agents are in the inventory; none match the current filter.
-            Clear it to see them all.
-          </EmptyState>
+          narrowed ? (
+            <EmptyState title="No agent matches this filter">
+              {snapshot.counters.agents} agents are in the inventory; none match the current filter.
+              Clear it to see them all.
+            </EmptyState>
+          ) : (
+            // A first run with nothing found is not a filter miss: it names
+            // what was probed, because an empty inventory is a fact about the
+            // machine that the reader can check.
+            <EmptyState title="No agents were found">
+              {snapshot.probes.length === 0 ? (
+                <>No registry location resolved on this machine.</>
+              ) : (
+                <>
+                  These locations were probed:{" "}
+                  {snapshot.probes.map((probe, index) => (
+                    <span key={probe.path}>
+                      {index > 0 ? ", " : null}
+                      <span className="mono">{probe.path}</span>{" "}
+                      <span className="dim">({probe.result})</span>
+                    </span>
+                  ))}
+                  . Install a harness and rescan.
+                </>
+              )}
+            </EmptyState>
+          )
         ) : null}
       </div>
     </div>

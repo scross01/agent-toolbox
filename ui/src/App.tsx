@@ -328,7 +328,7 @@ export default function App() {
         <div className="breadcrumb">
           <span>Agent Toolbox</span>
           <span aria-hidden="true">/</span>
-          <b>{NAV.find((item) => item.view === view)?.label}</b>
+          <b>{NAV.find((item) => item.view === view)?.label ?? "Overview"}</b>
           {word ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {word.toLowerCase()}</span> : null}
         </div>
 
@@ -392,7 +392,6 @@ export default function App() {
                         : item.view === "findings"
                           ? counts.findings
                           : null;
-            const alert = item.view === "findings" && counts !== null && counts.blockers > 0;
             return (
               <button
                 key={item.view}
@@ -402,7 +401,7 @@ export default function App() {
               >
                 {item.label}
                 {count !== null || item.view === "usage" ? (
-                  <span className={`count ${alert ? "alert" : ""}`}>
+                  <span className="count">
                     {count === null ? "—" : count.toLocaleString()}
                   </span>
                 ) : null}

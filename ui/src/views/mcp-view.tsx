@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
+import { shortName } from "../format";
 import { Lamp } from "../lamps";
 import { divergenceFields, indexServers, portState, type PortState } from "../mcp-parts";
 import { reveal } from "../reveal";
@@ -162,10 +163,20 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
           title="No MCP servers are configured"
           action={<button className="btn">Add a harness</button>}
         >
-          Checked {snapshot.probes.filter((probe) => probe.path.includes("mcp")).length} MCP locations,
-          including <span className="mono">~/.claude.json</span>,{" "}
-          <span className="mono">~/.codex/config.toml</span> and{" "}
-          <span className="mono">~/.cursor/mcp.json</span>. None declared a server.
+          {snapshot.probes.length === 0 ? (
+            <>No registry location resolved on this machine.</>
+          ) : (
+            <>
+              Checked {snapshot.probes.length} registry locations, including{" "}
+              {snapshot.probes.slice(0, 3).map((probe, index) => (
+                <span key={probe.path}>
+                  {index > 0 ? (index === 2 ? " and " : ", ") : null}
+                  <span className="mono">{probe.path}</span>
+                </span>
+              ))}
+              . None declared a server.
+            </>
+          )}
         </EmptyState>
       </div>
     );
@@ -205,6 +216,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       }}
                     >
                       <AgentMark id={agent.id} size={16} title={agent.name} />
+                      <span className="short">{shortName(agent.name)}</span>
                     </button>
                   </th>
                 ))}
@@ -228,9 +240,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                         title={`differs in ${divergent.get(name)!.join(", ")}`}
                       >
                         <Lamp tone="attention" glyph="⚠">
-                          <span className="micro" style={{ color: "var(--lamp-attention)" }}>
-                            divergent
-                          </span>
+                          <span className="micro">divergent</span>
                         </Lamp>
                       </span>
                     ) : null}
