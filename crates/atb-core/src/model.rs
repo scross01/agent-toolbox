@@ -321,6 +321,17 @@ pub struct ProviderDeclaration {
     /// This is the provider the agent is configured to use by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub active: bool,
+    /// True when the provider is declared in the agent's own configuration;
+    /// false when it appears only as a credential in the auth store, with no
+    /// config entry, so it is not selectable until configured. Older
+    /// snapshots predate the field and are treated as configured.
+    #[serde(default = "is_true", skip_serializing_if = "is_true_ref")]
+    pub configured: bool,
+    /// True when the declaration was read from a database (a vendor's
+    /// sqlite/store) rather than a text file. The UI uses this to phrase
+    /// where the credential lives.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_database: bool,
     pub source: Provenance,
     /// Names of credential fields whose value was replaced before serialising.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -360,6 +371,11 @@ fn is_false(value: &bool) -> bool {
 /// the honest default for a document that does not say.
 fn is_true() -> bool {
     true
+}
+
+/// `skip_serializing_if` predicate: omit the field when it holds the default.
+fn is_true_ref(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

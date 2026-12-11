@@ -1110,6 +1110,19 @@ table.jack tbody tr.rowsel:hover td.name {
   gap: 16px;
 }
 
+/* One agent's declaration inside the provider panel: its own column so the
+   Source/Auth/snippet subsections breathe, and a hairline between agents. */
+.provider-decl {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.provider-decl + .provider-decl {
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -1163,6 +1176,13 @@ table.jack tbody tr.rowsel:hover td.name {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+/* An agent whose only declaration here is an auth-store residual: the
+   credential exists but the provider is not declared in its config, so it
+   is not usable until configured. Muted, but still clickable. */
+.provideragent.residual {
+  opacity: 0.55;
 }
 
 .chiprow {

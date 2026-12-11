@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AgentMark } from "./agent-mark";
+import { ProviderMark } from "./provider-mark";
 import { SkillManifestSheet } from "./skill-manifest";
 import { AgentPanel } from "./panels/agent-panel";
 import { FindingPanel } from "./panels/finding-panel";
@@ -74,10 +75,24 @@ export function Inspector({
   return (
     <aside className="inspector" aria-label="Inspector">
       <div className="inspector-head">
-        {/* The agent's own mark sits with its name, as the agent table draws
-            it, so the panel is recognisable before its file paths are read. The
-            name is right beside it, so the mark is not labelled again. */}
+        {/* The kind precedes the name, muted, so the panel states what it
+            shows before the mark or name is read. The mark sits between the
+            kind and the name as the rows draw it, so it is not labelled
+            again. */}
+        {agent || server || skill || provider ? (
+          <span className="dim">
+            {agent ? "Agent" : server ? "MCP" : skill ? "Skill" : "Provider"} /
+          </span>
+        ) : null}
         {agent ? <AgentMark id={agent.id} size={15} /> : null}
+        {provider ? (
+          <ProviderMark
+            endpoint={provider.endpoint}
+            name={provider.name}
+            size={15}
+            title={provider.name}
+          />
+        ) : null}
         <span className="title" ref={headRef} tabIndex={-1}>
           {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? provider?.name ?? finding?.title ?? "Selection"}
         </span>

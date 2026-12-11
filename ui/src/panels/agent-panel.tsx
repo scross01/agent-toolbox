@@ -145,7 +145,14 @@ export function AgentPanel({
                 >
                   {decl.name}
                 </button>
-                {decl.active ? <span className="stamp installed">Active</span> : null}
+                {decl.active && decl.configured !== false ? (
+                  <span className="stamp installed">Active</span>
+                ) : null}
+                {decl.configured === false ? (
+                  <span className="stamp off" title="In the auth store but not declared in this provider's config">
+                    Not configured
+                  </span>
+                ) : null}
                 <span className="micro dim">
                   {providerAuthWord(decl.auth)}
                   {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}

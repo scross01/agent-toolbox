@@ -103,6 +103,8 @@ fn shape() -> Snapshot {
                 auth_ref: Some("CONTRACT_API_KEY".into()),
                 models: vec!["contract-model".into()],
                 active: true,
+                configured: true,
+                from_database: false,
                 source: Provenance::new("~/.contract/config.toml", Some(2))
                     .with_path("/Users/contract/.contract/config.toml"),
                 redacted: vec!["apiKey".into()],

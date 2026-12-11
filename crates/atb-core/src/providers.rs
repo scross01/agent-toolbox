@@ -115,13 +115,16 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
                 continue;
             }
             match read_db_source(source.format, source.agent, &path, &display) {
-                Ok(decls) => {
+                Ok(mut decls) => {
                     probes.push(Probe {
                         path: display,
                         label,
                         result: ProbeResult::Found,
                         detail: None,
                     });
+                    for decl in &mut decls {
+                        decl.decl.from_database = true;
+                    }
                     raw.extend(decls);
                 }
                 Err(ReadErr::Schema(detail)) => {
@@ -885,6 +888,8 @@ fn plain_decl(
             auth_ref,
             models,
             active,
+            configured: true,
+            from_database: false,
             source,
             redacted,
             snippet,
@@ -948,12 +953,12 @@ fn read_source(
         ProviderFormat::OpenCodeJson => {
             let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
             let auth = auth_store_types(auth_path);
-            read_opencode_map(agent, &doc, raw, path, display, &auth)
+            read_opencode_map(agent, &doc, raw, path, display, &auth, auth_path)
         }
         ProviderFormat::MinimaxYaml => {
             let doc: Value =
                 serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_opencode_map(agent, &doc, raw, path, display, &BTreeMap::new())
+            read_opencode_map(agent, &doc, raw, path, display, &BTreeMap::new(), None)
         }
         ProviderFormat::ZedJsonc => {
             let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
@@ -1413,6 +1418,7 @@ fn read_opencode_map(
     path: &std::path::Path,
     display: &str,
     auth_types: &BTreeMap<String, String>,
+    auth_path: Option<&std::path::Path>,
 ) -> Result<Vec<Raw>, ReadErr> {
     let Some(root) = doc.as_object() else {
         return Err(ReadErr::Shape("the document is not a mapping".into()));
@@ -1501,14 +1507,30 @@ fn read_opencode_map(
     }
 
     // Built-in providers signed in through the auth store but with no entry
-    // in the config file: the sign-in is the configuration.
+    // in the config file: the sign-in is the configuration. The declaration
+    // lives in the auth store, not the config, so its provenance and snippet
+    // come from there — never from a `model` line of the config, which would
+    // point at an unrelated block.
     for (id, kind) in auth_types {
-        if out.iter().any(|raw_decl| raw_decl.decl.name == *id) {
+        // Compare squashed ids: a provider declared in the config map keeps
+        // its entry there even when the auth store also holds its key.
+        if out.iter().any(|raw_decl| squash(&raw_decl.decl.name) == squash(id)) {
             continue;
         }
         let active = active_id.as_deref() == Some(id.as_str());
-        let (snippet, line) = snippet_at(raw, &["model"]);
-        out.push(plain_decl(
+        let (auth_display, auth_file) = match auth_path {
+            Some(auth_path) => (crate::paths::display(auth_path), auth_path),
+            None => (display.to_string(), path),
+        };
+        let (snippet, line) = match auth_path {
+            Some(auth_path) => auth_entry_snippet(auth_path, id),
+            None => (String::new(), None),
+        };
+        // No config entry means the provider is not selectable until it is
+        // declared; the credential alone is not configuration. It is also
+        // never the active default — an unconfigured provider cannot be the
+        // selected model.
+        let mut decl = plain_decl(
             agent,
             id.clone(),
             canonical_endpoint(id).map(str::to_string),
@@ -1524,12 +1546,62 @@ fn read_opencode_map(
                 .into_iter()
                 .collect(),
             active,
-            provenance(display, path, line),
+            provenance(&auth_display, auth_file, line),
             Vec::new(),
             snippet,
-        ));
+        );
+        decl.decl.configured = false;
+        decl.decl.active = false;
+        out.push(decl);
     }
     Ok(out)
+}
+
+/// The auth-store entry for one provider, as a snippet: every string value
+/// replaced by the redaction marker. Presence and type are configuration;
+/// values are never carried.
+fn auth_entry_snippet(auth_path: &std::path::Path, id: &str) -> (String, Option<u32>) {
+    let Ok(text) = fs::read_to_string(auth_path) else {
+        return (String::new(), None);
+    };
+    let line = text
+        .lines()
+        .position(|line| line.contains(id))
+        .map(|index| index as u32 + 1);
+    let Ok(Value::Object(map)) = jsonc::parse_jsonc(&text) else {
+        return (String::new(), line);
+    };
+    let Some(entry) = map.get(id) else {
+        return (String::new(), line);
+    };
+    let snippet = serde_json::to_string_pretty(&redact_value(entry))
+        .unwrap_or_default();
+    (snippet, line)
+}
+
+/// Every string value becomes the redaction marker, except the `type` label,
+/// which is classification, not a credential. Structure and scalars survive,
+/// so the snippet still reads as the entry it came from.
+fn redact_value(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map
+                .iter()
+                .map(|(k, v)| (k.clone(), redact_entry_value(k, v)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(redact_value).collect()),
+        Value::String(_) => Value::String(secrets::REDACTED.to_string()),
+        other => other.clone(),
+    }
+}
+
+fn redact_entry_value(key: &str, value: &Value) -> Value {
+    if key == "type" {
+        value.clone()
+    } else {
+        redact_value(value)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2184,7 +2256,7 @@ fn read_pi(
         }
         let active = selected.as_deref() == Some(id.as_str());
         let (snippet, line) = snippet_at(raw, &["providers"]);
-        out.push(plain_decl(
+        let mut decl = plain_decl(
             agent,
             id.clone(),
             canonical_endpoint(id).map(str::to_string),
@@ -2203,7 +2275,10 @@ fn read_pi(
             provenance(display, path, line),
             Vec::new(),
             snippet,
-        ));
+        );
+        decl.decl.configured = false;
+        decl.decl.active = false;
+        out.push(decl);
     }
     Ok(out)
 }
@@ -4947,6 +5022,8 @@ mod tests {
                 auth_ref: None,
                 models: vec!["m1".into()],
                 active: true,
+                configured: true,
+                from_database: false,
                 source: Provenance::new("~/.x", None),
                 redacted: Vec::new(),
                 snippet: String::new(),
@@ -5001,6 +5078,7 @@ mod tests {
             std::path::Path::new("/x/opencode.json"),
             "~/opencode.json",
             &BTreeMap::new(),
+            None,
         )
         .unwrap();
         let mut findings = Vec::new();
@@ -5014,6 +5092,68 @@ mod tests {
             .any(|f| f.kind == FindingKind::SecretInPlaintext));
     }
 
+    /// An auth-store-only provider (no entry in the config's `provider` map)
+    /// is sourced from the auth store: provenance names auth.json, and the
+    /// snippet is the entry with every value redacted — never a `model` line
+    /// of the config. A provider present in both keeps its config declaration.
+    #[test]
+    fn opencode_auth_store_declarations_point_at_the_auth_store() {
+        let auth_path = std::env::temp_dir().join(format!(
+            "atb-opencode-auth-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::write(
+            &auth_path,
+            "{\n  \"hyper\": {\n    \"type\": \"api\",\n    \"key\": \"sk-hyper-fixture-secret-777\"\n  }\n}\n",
+        )
+        .unwrap();
+        let raw = r#"{"provider":{"infron":{"name":"Infron","options":{"baseURL":"https://llm.onerouter.pro/v1"}}},"model":"infron/m1"}"#;
+        let doc = jsonc::parse_jsonc(raw).unwrap();
+        let auth_types = auth_store_types(Some(&auth_path));
+        let decls = read_opencode_map(
+            "opencode",
+            &doc,
+            raw,
+            std::path::Path::new("/x/opencode.json"),
+            "~/opencode.json",
+            &auth_types,
+            Some(&auth_path),
+        )
+        .unwrap();
+        let infron = decls
+            .iter()
+            .find(|d| d.decl.name == "Infron")
+            .expect("infron from the config map");
+        // Declared in the config, so the auth store must not clone it.
+        assert_eq!(decls.len(), 2);
+        assert_eq!(infron.decl.source.line, Some(1));
+        assert!(infron.decl.snippet.contains("\"infron\""));
+        assert!(infron.decl.configured);
+        let hyper = decls
+            .iter()
+            .find(|d| d.decl.name == "Charm Hyper")
+            .expect("hyper from the auth store only");
+        assert_eq!(hyper.decl.endpoint.as_deref(), Some("https://hyper.charm.land"));
+        // The source is the auth store, not the config.
+        assert_eq!(
+            hyper.decl.source.file,
+            crate::paths::display(&auth_path),
+            "source file"
+        );
+        assert_eq!(hyper.decl.source.line, Some(2));
+        // Auth-store only: present but not configured, and never active.
+        assert!(!hyper.decl.configured);
+        assert!(!hyper.decl.active);
+        // The value is redacted; the type survives.
+        assert!(hyper.decl.snippet.contains(secrets::REDACTED));
+        assert!(!hyper.decl.snippet.contains("sk-hyper-fixture-secret-777"));
+        assert!(hyper.decl.snippet.contains("\"api\""));
+        std::fs::remove_file(&auth_path).ok();
+    }
     #[test]
     fn codex_custom_provider_and_selection_read() {
         let raw = "model_provider = \"corp\"\nmodel = \"corp-1\"\n\n[model_providers.corp]\nname = \"Corp\"\nbase_url = \"https://llm.corp.example/v1/\"\nwire_api = \"chat\"\nenv_key = \"CORP_KEY\"\n";

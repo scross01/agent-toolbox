@@ -69,6 +69,15 @@ function modelList(provider: ModelProvider): string[] {
   return models;
 }
 
+/// Whether an agent's only declarations for this provider are auth-store
+/// residuals (`configured === false`): the credential exists, but the
+/// provider is not declared in that agent's config, so it is not usable
+/// until configured. Such agents are dimmed in the row.
+function isResidual(provider: ModelProvider, id: string): boolean {
+  const decls = (provider.declarations ?? []).filter((d) => d.agent === id);
+  return decls.length > 0 && decls.every((d) => d.configured === false);
+}
+
 /// Model providers, one row per provider. The normalised endpoint is the
 /// row's identity: agents that spell the same endpoint differently in their
 /// own files land on the one row, and the agents column says who they are.
@@ -230,24 +239,41 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                       </td>
                       <td>
                         <span className="namecell">
-                          {provider.agents.map((id) => (
-                            <span key={id} className="provideragent">
-                              <button
-                                type="button"
-                                className="agent-head"
-                                title={`Open ${agentName(id)}`}
-                                aria-label={`Open ${agentName(id)}`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  onSelect({ kind: "agent", id });
-                                  onNavigate("agents");
-                                }}
-                              >
-                                <AgentMark id={id} size={14} title={agentName(id)} />
-                              </button>
-                              <span>{agentName(id)}</span>
-                            </span>
-                          ))}
+                          {[...provider.agents]
+                            .sort((a, b) => {
+                              const ra = isResidual(provider, a);
+                              const rb = isResidual(provider, b);
+                              if (ra !== rb) return ra ? 1 : -1;
+                              return agentName(a).localeCompare(agentName(b));
+                            })
+                            .map((id) => {
+                              const residual = isResidual(provider, id);
+                              return (
+                                <span
+                                  key={id}
+                                  className={`provideragent${residual ? " residual" : ""}`}
+                                >
+                                  <button
+                                    type="button"
+                                    className="agent-head"
+                                    title={
+                                      residual
+                                        ? `Open ${agentName(id)} · auth store only, not configured`
+                                        : `Open ${agentName(id)}`
+                                    }
+                                    aria-label={`Open ${agentName(id)}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      onSelect({ kind: "agent", id });
+                                      onNavigate("agents");
+                                    }}
+                                  >
+                                    <AgentMark id={id} size={14} title={agentName(id)} />
+                                  </button>
+                                  <span>{agentName(id)}</span>
+                                </span>
+                              );
+                            })}
                         </span>
                       </td>
                       <td>{authWords(provider)}</td>

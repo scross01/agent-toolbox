@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { CopyPath, MonoBlock } from "../mono";
-import { ProviderMark, providerAuthWord } from "../provider-mark";
+import { providerAuthWord } from "../provider-mark";
 import type { ModelProvider, Selection, Snapshot, View } from "../types";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
@@ -43,24 +43,18 @@ export function ProviderPanel({
       <div className="field">
         <span className="micro">Endpoint</span>
         <span className="value mono" style={{ wordBreak: "break-all" }}>
-          <ProviderMark
-            endpoint={provider.endpoint}
-            name={provider.name}
-            size={13}
-            title={provider.name}
-          />{" "}
           {provider.endpoint ?? "—"}
         </span>
-        <span className="dim">
-          {provider.endpoint
-            ? "The normalised endpoint is this provider's identifier across agents."
-            : "No endpoint is declared for this provider; it groups under its name."}
-        </span>
+        {!provider.endpoint ? (
+          <span className="dim">
+            No endpoint is declared for this provider; it groups under its name.
+          </span>
+        ) : null}
       </div>
 
       {(provider.declarations ?? []).map((decl, index) => (
-        <div key={`${decl.agent}-${decl.source.file}-${index}`}>
-          <div className="chiprow" style={{ marginTop: 12 }}>
+        <div key={`${decl.agent}-${decl.source.file}-${index}`} className="provider-decl">
+          <div className="chiprow">
             <button
               type="button"
               className="agent-head"
@@ -76,8 +70,19 @@ export function ProviderPanel({
             <span className="value plain" style={{ fontWeight: 600 }}>
               {agentName(decl.agent)}
             </span>
-            <span className="micro">{decl.name}</span>
-            {decl.active ? <span className="stamp installed">Active</span> : null}
+            {/* The panel already titles with the provider's name; only a
+                declaration that names it differently adds information. */}
+            {decl.name !== provider.name ? (
+              <span className="micro">{decl.name}</span>
+            ) : null}
+            {decl.active && decl.configured !== false ? (
+              <span className="stamp installed">Active</span>
+            ) : null}
+            {decl.configured === false ? (
+              <span className="stamp off" title="In the auth store but not declared in this provider's config">
+                Not configured
+              </span>
+            ) : null}
           </div>
 
           <div className="field">
@@ -97,7 +102,9 @@ export function ProviderPanel({
           <div className="field">
             <span className="micro">Auth</span>
             <span className="value">
-              {AUTH_DETAIL[decl.auth] ?? providerAuthWord(decl.auth)}
+              {decl.from_database && decl.auth === "api_key"
+                ? "API key in database"
+                : (AUTH_DETAIL[decl.auth] ?? providerAuthWord(decl.auth))}
               {decl.auth_ref ? (
                 <>
                   {" "}
@@ -107,8 +114,10 @@ export function ProviderPanel({
               {decl.redacted && decl.redacted.length > 0 ? (
                 <>
                   {" "}
-                  · <span className="redaction" aria-label="redacted value">⟨redacted⟩</span>{" "}
-                  {decl.redacted.join(", ")}
+                  ·{" "}
+                  <span className="mono" title="Credential fields redacted from the snippet">
+                    {decl.redacted.join(", ")}
+                  </span>
                 </>
               ) : null}
             </span>

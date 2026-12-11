@@ -125,6 +125,12 @@ export interface ProviderDeclaration {
   models?: string[];
   /** True when this is the provider the agent is configured to use by default. */
   active?: boolean;
+  /** True when the provider is declared in the agent's config; false when it
+      appears only as an auth-store credential and is not selectable. */
+  configured?: boolean;
+  /** True when the declaration was read from a database (a vendor's
+      sqlite/store) rather than a text file. */
+  from_database?: boolean;
   source: Provenance;
   /** Credential fields redacted before serialising. */
   redacted?: string[];
