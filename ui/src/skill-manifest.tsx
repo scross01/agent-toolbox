@@ -8,7 +8,17 @@ import type { SkillManifest } from "./types";
 
 /// The SKILL.md viewer: the frontmatter as fields, then the markdown the way a
 /// reader expects it. The text comes from the core, so this only draws it.
-export function SkillManifestSheet({ path, onClose }: { path: string; onClose: () => void }) {
+export function SkillManifestSheet({
+  path,
+  onClose,
+  agentNames,
+}: {
+  path: string;
+  onClose: () => void;
+  /// Registry id to the name the app shows. A shipped skill names its agent
+  /// where an installed one shows its record.
+  agentNames: (id: string) => string;
+}) {
   const [manifest, setManifest] = useState<SkillManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The sheet is a modal surface: Tab stays inside and focus returns to the
@@ -95,6 +105,11 @@ export function SkillManifestSheet({ path, onClose }: { path: string; onClose: (
                     </>
                   ) : null}{" "}
                   <InstallCheckMark check={manifest.install_check} />
+                </p>
+              ) : manifest.built_in ? (
+                <p className="manifest-source">
+                  Ships with <b>{agentNames(manifest.built_in.agent)}</b> · it arrived with the
+                  agent, so there is no install record to check.
                 </p>
               ) : (
                 <p className="manifest-source dim">

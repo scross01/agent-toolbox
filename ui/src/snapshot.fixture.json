@@ -173,6 +173,17 @@
       "lines": 40
     }
   ],
+  "built_in_skills": [
+    {
+      "name": "contract-built-in",
+      "description": "A skill the vendor ships.",
+      "agent": "contract-agent",
+      "dir": "~/.contract/builtin/skills/contract-built-in",
+      "disabled": true,
+      "bytes": 512,
+      "lines": 12
+    }
+  ],
   "findings": [
     {
       "severity": "blocker",

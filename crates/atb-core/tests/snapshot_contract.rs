@@ -114,6 +114,15 @@ fn shape() -> Snapshot {
                         .into(),
             }],
         }],
+        built_in_skills: vec![BuiltInSkill {
+            name: "contract-built-in".into(),
+            description: Some("A skill the vendor ships.".into()),
+            agent: "contract-agent".into(),
+            dir: "~/.contract/builtin/skills/contract-built-in".into(),
+            disabled: true,
+            bytes: 512,
+            lines: 12,
+        }],
         skills: vec![Skill {
             name: "contract-skill".into(),
             description: Some("A skill that pins the shape.".into()),

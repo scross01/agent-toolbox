@@ -77,6 +77,7 @@ mod tests {
             mcp: vec![],
             providers: vec![],
             skills: vec![],
+            built_in_skills: Vec::new(),
             findings: vec![
                 Finding::new(
                     FindingKind::UnusedAgent,

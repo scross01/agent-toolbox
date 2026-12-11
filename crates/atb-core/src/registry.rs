@@ -148,7 +148,7 @@ pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN
 
 pub use overlay::Merged;
 pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
-pub use skill_sources::{SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
+pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
 /// Configuration owned by a desktop app rather than its CLI. These are the
 /// locations that differ between the two surfaces; `roots` on the agent covers
@@ -306,7 +306,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codex",
             "commandcode",
             "cursor",
-            "gemini",
+            "antigravity-cli",
             "antigravity",
             "kilo",
             "augure-cli",
@@ -410,7 +410,7 @@ pub fn shared_readers(path: &str) -> &'static [&'static str] {
 /// Products their vendor has retired. The row stays in the registry so a machine
 /// that still carries the configuration is told what it belongs to, but a scan
 /// reports one only while that configuration exists — see `detect_all`.
-const DISCONTINUED: &[&str] = &["continue", "gemini", "roocode"];
+const DISCONTINUED: &[&str] = &["continue", "roocode"];
 
 pub fn discontinued(id: &str) -> bool {
     DISCONTINUED.contains(&id)
@@ -551,7 +551,9 @@ pub fn usage_agent_id(name: &str) -> Option<&'static str> {
 const VENDOR_MCP_CLI: &[(&str, &str)] = &[
     ("claude", "claude"),
     ("codex", "codex"),
-    ("gemini", "gemini"),
+    // agy owns `mcp add/remove/list/enable/disable` and edits the same
+    // `~/.gemini/settings.json` this registry reads.
+    ("antigravity-cli", "agy"),
     ("copilot", "copilot"),
     ("opencode", "opencode"),
 ];

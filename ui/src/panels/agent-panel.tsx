@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { FileIcon } from "../icons";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
@@ -10,10 +11,21 @@ import type { Agent, McpServer, Selection, Snapshot, View } from "../types";
 import { providerKey } from "../view-shared";
 
 /// A part of the panel that folds: the header stays, so a long list of servers
-/// or skills cannot push the next section out of reach. Its counts stay in the
-/// Wiring summary above, so the header carries only the section's name.
-function FoldSection({ label, children }: { label: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
+/// or skills cannot push the next section out of reach. The header carries the
+/// section's own count: nothing above the sections totals the panel any more.
+///
+/// `startOpen` is false for a section the reader did not come here for: the
+/// skills an agent ships are reference, not its own wiring.
+function FoldSection({
+  label,
+  startOpen = true,
+  children,
+}: {
+  label: string;
+  startOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
   return (
     <div className="fold">
       <button
@@ -72,6 +84,12 @@ export function AgentPanel({
   const agentSkills = useMemo(
     () => snapshot.skills.filter((entry) => entry.owners.includes(agent.id)),
     [snapshot.skills, agent.id],
+  );
+  // The skills this agent's installation ships. They are not installs, so they
+  // sit in their own section rather than in the two skill lists above.
+  const agentBuiltIn = useMemo(
+    () => (snapshot.built_in_skills ?? []).filter((built) => built.agent === agent.id),
+    [snapshot.built_in_skills, agent.id],
   );
   const agentSkillsShared = useMemo(
     () =>
@@ -208,15 +226,7 @@ export function AgentPanel({
         )}
       </div>
 
-      <div className="field">
-        <span className="micro">Wiring</span>
-        <span className="value plain">
-          {agentMcp.length} own MCP · {agentMcpShared.length} read in · {agentSkills.length} own
-          skills · {agentSkillsShared.length} read in
-        </span>
-      </div>
-
-      <FoldSection label="MCP servers">
+      <FoldSection label={`MCP servers · ${agentMcp.length}`}>
         {agentMcp.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None configured in this agent's own files.
@@ -261,7 +271,7 @@ export function AgentPanel({
         ) : null}
       </FoldSection>
 
-      <FoldSection label="Skills">
+      <FoldSection label={`Skills · ${agentSkills.length}`}>
         {agentSkills.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None installed in this agent's own directories.
@@ -278,8 +288,18 @@ export function AgentPanel({
             />
           </div>
         )}
-        <span className="micro dim">Also reads · {agentSkillsShared.length} skills</span>
-        {agentSkillsShared.length > 0 ? (
+      </FoldSection>
+
+      {/* A skill the agent reads from somewhere else is not its install, so it
+          gets its own section rather than a sub-label under `Skills`. Open to
+          start: a reader who opens this panel is usually asking what the agent
+          loads, not only what it owns. */}
+      <FoldSection label={`Shared skills · ${agentSkillsShared.length}`}>
+        {agentSkillsShared.length === 0 ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            None read from another directory.
+          </span>
+        ) : (
           <div className="skillrows">
             <SkillList
               entries={agentSkillsShared}
@@ -288,7 +308,72 @@ export function AgentPanel({
               onOpen={(name) => open({ kind: "skill", name }, "skills")}
             />
           </div>
-        ) : null}
+        )}
+      </FoldSection>
+
+      {/* Folded to start: a shipped skill is not this agent's configuration,
+          and some agents carry dozens. The name opens the built-in panel in
+          place — the Skills table hides that class to begin with, so there is
+          no row to travel to.
+
+          The rows are drawn like the panel's own skill rows above: a leading
+          mark, the name, the `off` stamp where the vendor skips it, and the
+          directory beneath. The mark is the page a real directory copy wears:
+          a shipped skill is a directory on disk too, and the section's own
+          label already says where it came from. */}
+      <FoldSection label={`Built in skills · ${agentBuiltIn.length}`} startOpen={false}>
+        {agentBuiltIn.length === 0 ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            None shipped with this agent's installation.
+          </span>
+        ) : (
+          <div className="skillrows">
+            {agentBuiltIn.map((built) => (
+              <span className="inspectrow" key={built.dir}>
+                <span className="inspecttop">
+                  <span
+                    className="copymark"
+                    role="img"
+                    aria-label="Built in"
+                    title={
+                      built.disabled
+                        ? `Ships with ${agent.name}; switched off in ${agent.name}, and the files still ship with the install`
+                        : `Ships with ${agent.name}'s installation`
+                    }
+                  >
+                    <FileIcon />
+                  </span>
+                  <button
+                    type="button"
+                    className="listname"
+                    title={`Open ${built.name}`}
+                    onClick={() => onSelect({ kind: "skill", name: built.name })}
+                  >
+                    {built.name}
+                  </button>
+                  {built.disabled ? (
+                    <span
+                      className="stamp off"
+                      title={`switched off in ${agent.name}; the files still ship with the install`}
+                      aria-label={`switched off in ${agent.name}`}
+                    >
+                      off
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className="inspectpath"
+                  title={`${built.dir} · ${built.lines} lines · ${(built.bytes / 1024).toFixed(1)} KB`}
+                >
+                  {built.dir}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+        <span className="micro dim">
+          Shipped with the installation · not counted as installed
+        </span>
       </FoldSection>
     </>
   );

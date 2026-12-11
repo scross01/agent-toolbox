@@ -72,6 +72,7 @@ const snapshot: Snapshot = {
       lines: 1,
     },
   ],
+  built_in_skills: [],
   findings: [
     {
       severity: "note",

@@ -8,7 +8,7 @@ import { OverviewPanel } from "./panels/overview-panel";
 import { ProviderPanel } from "./panels/provider-panel";
 import { ProvenancePanel } from "./panels/provenance-panel";
 import { ServerPanel } from "./panels/server-panel";
-import { SkillPanel } from "./panels/skill-panel";
+import { BuiltInSkillPanel, SkillPanel } from "./panels/skill-panel";
 import type { McpServer, Selection, Snapshot, View } from "./types";
 import { agentName, providerKey } from "./view-shared";
 
@@ -67,7 +67,17 @@ export function Inspector({
         )
       : undefined;
   const overviewName = selection.kind === "server_overview" ? selection.name : undefined;
-  const skill = selection.kind === "skill" ? snapshot.skills.find((s) => s.name === selection.name) : undefined;
+  const skill =
+    selection.kind === "skill"
+      ? snapshot.skills.find((s) => s.name === selection.name)
+      : undefined;
+  // A row that only names a skill a vendor ships: every vendor carrying that
+  // name, so the panel can show the one skill and all of its directories. An
+  // installed skill keeps its own panel; the built-in marks are on its row.
+  const builtIns =
+    selection.kind === "skill"
+      ? (snapshot.built_in_skills ?? []).filter((built) => built.name === selection.name)
+      : [];
   const provider =
     selection.kind === "provider"
       ? (snapshot.providers ?? []).find((p) => providerKey(p) === selection.key)
@@ -82,9 +92,16 @@ export function Inspector({
             shows before the mark or name is read. The mark sits between the
             kind and the name as the rows draw it, so it is not labelled
             again. */}
-        {agent || server || skill || provider ? (
+        {agent || server || skill || builtIns.length || provider ? (
           <span className="dim">
-            {agent ? "Agent" : server ? "MCP" : skill ? "Skill" : "Provider"} /
+            {agent
+              ? "Agent"
+              : server
+                ? "MCP"
+                : skill || builtIns.length
+                  ? "Skill"
+                  : "Provider"}{" "}
+            /
           </span>
         ) : null}
         {agent ? <AgentMark id={agent.id} size={15} /> : null}
@@ -97,7 +114,14 @@ export function Inspector({
           />
         ) : null}
         <span className="title" ref={headRef} tabIndex={-1}>
-          {agent?.name ?? server?.name ?? overviewName ?? skill?.name ?? provider?.name ?? finding?.title ?? "Selection"}
+          {agent?.name ??
+            server?.name ??
+            overviewName ??
+            skill?.name ??
+            builtIns[0]?.name ??
+            provider?.name ??
+            finding?.title ??
+            "Selection"}
         </span>
         <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close inspector">
           ✕
@@ -145,6 +169,14 @@ export function Inspector({
             onNavigate={onNavigate}
             onViewManifest={setManifestPath}
           />
+        ) : builtIns.length ? (
+          <BuiltInSkillPanel
+            snapshot={snapshot}
+            builtIns={builtIns}
+            onSelect={onSelect}
+            onNavigate={onNavigate}
+            onViewManifest={setManifestPath}
+          />
         ) : null}
 
         {provider ? (
@@ -166,7 +198,11 @@ export function Inspector({
         ) : null}
       </div>
       {manifestPath ? (
-        <SkillManifestSheet path={manifestPath} onClose={() => setManifestPath(null)} />
+        <SkillManifestSheet
+          path={manifestPath}
+          onClose={() => setManifestPath(null)}
+          agentNames={(id) => agentName(snapshot.agents, id)}
+        />
       ) : null}
     </aside>
   );

@@ -79,17 +79,33 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
         })
         .collect();
 
+    // Skills a vendor ships with its agent. Read and printed apart from the
+    // inventory: they are not installed, so they carry no state and no count.
+    let built_in: Vec<&atb_core::model::BuiltInSkill> = snap
+        .built_in_skills
+        .iter()
+        .filter(|s| agent.as_deref().map(|a| s.agent == a).unwrap_or(true))
+        .collect();
+
     if json {
         emit_json(&serde_json::json!({
             "skills": snap.skills,
+            "built_in_skills": snap.built_in_skills,
             "filtered": filtered,
         }));
         return 0;
     }
 
-    if skills.is_empty() {
+    if skills.is_empty() && built_in.is_empty() {
         println!("{}", p.dim("No skills found in any probed location."));
         return 0;
+    }
+
+    if skills.is_empty() {
+        println!(
+            "{}",
+            p.dim("No installed skills; the agents below ship their own.")
+        );
     }
 
     let rows: Vec<Vec<String>> = skills
@@ -144,20 +160,45 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
             ]
         })
         .collect();
-    table(
-        &rows,
-        &[
-            "",
-            "skill",
-            "state",
-            "place",
-            "copies",
-            "agents",
-            "real path",
-        ],
-        p,
-        &[],
-    );
+    if !skills.is_empty() {
+        table(
+            &rows,
+            &[
+                "",
+                "skill",
+                "state",
+                "place",
+                "copies",
+                "agents",
+                "real path",
+            ],
+            p,
+            &[],
+        );
+    }
+
+    if !built_in.is_empty() {
+        println!();
+        println!(
+            "{}",
+            p.dim("Built in · shipped with the agent, not installed by you")
+        );
+        let rows: Vec<Vec<String>> = built_in
+            .iter()
+            .map(|s| {
+                vec![
+                    s.name.clone(),
+                    atb_core::registry::agent(&s.agent)
+                        .map(|a| a.name)
+                        .unwrap_or(s.agent.as_str())
+                        .to_string(),
+                    s.bytes.to_string(),
+                    s.dir.clone(),
+                ]
+            })
+            .collect();
+        table(&rows, &["skill", "agent", "bytes", "address"], p, &[]);
+    }
     0
 }
 

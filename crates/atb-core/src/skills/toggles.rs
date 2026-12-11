@@ -429,6 +429,20 @@ pub(super) fn skill_disabled(
         .is_some_and(|set| switches_off(set, name, &dirs))
 }
 
+/// A built-in has no copy row, so it is matched by its name and the directory
+/// the vendor ships it in. The same settings file switches it off: the app does
+/// not care whether the skill came with it or was installed.
+pub(super) fn builtin_disabled(
+    toggles: &BTreeMap<&'static str, ToggleSet>,
+    agent: &str,
+    name: &str,
+    dir: &str,
+) -> bool {
+    toggles
+        .get(agent)
+        .is_some_and(|set| switches_off(set, name, &[dir]))
+}
+
 /// The copy stamp stays with the owning app: another agent's copy of the same
 /// skill is not switched off by this app. The per-agent fact is `disabled_in`
 /// on the skill.
@@ -519,6 +533,31 @@ mod tests {
         }
     }
 
+    /// A built-in is switched off by the same name list that switches off an
+    /// installed copy, and only for the app whose settings name it.
+    #[test]
+    fn a_builtin_skill_is_switched_off_by_its_name() {
+        let toggles = toggles_for("codex", &["skill-creator"]);
+        assert!(builtin_disabled(
+            &toggles,
+            "codex",
+            "skill-creator",
+            "~/.codex/skills/.system/skill-creator"
+        ));
+        assert!(!builtin_disabled(
+            &toggles,
+            "codex",
+            "other",
+            "~/.codex/skills/.system/other"
+        ));
+        assert!(!builtin_disabled(
+            &toggles,
+            "claude",
+            "skill-creator",
+            "~/.claude/builtin/skills/skill-creator"
+        ));
+    }
+
     /// The copy stamp belongs to the app that owns the copy: another agent's
     /// copy of the same name is not switched off by it.
     #[test]
@@ -548,16 +587,16 @@ mod tests {
     /// reads it from the hub and owns no copy.
     #[test]
     fn a_shared_skill_is_off_for_the_reader_that_names_it() {
-        let toggles = toggles_for("gemini", &["demo"]);
+        let toggles = toggles_for("antigravity-cli", &["demo"]);
         let copies = [
-            test_copy("~/.agents/skills/demo", &["gemini", "claude"], &[]),
+            test_copy("~/.agents/skills/demo", &["antigravity-cli", "claude"], &[]),
             test_copy("~/.claude/skills/demo", &["claude"], &["claude"]),
         ];
-        let off: Vec<&str> = ["gemini", "claude"]
+        let off: Vec<&str> = ["antigravity-cli", "claude"]
             .into_iter()
             .filter(|agent| skill_disabled(&toggles, agent, "demo", &copies))
             .collect();
-        assert_eq!(off, ["gemini"]);
+        assert_eq!(off, ["antigravity-cli"]);
     }
 
     /// Copilot CLI and Qwen Code match a name in any letter case; the others do
@@ -573,11 +612,11 @@ mod tests {
             },
         )]);
         assert!(skill_disabled(&toggles, "qwen", "Demo", &[]));
-        let exact = toggles_for("gemini", &["demo"]);
-        assert!(!skill_disabled(&exact, "gemini", "Demo", &[]));
+        let exact = toggles_for("antigravity-cli", &["demo"]);
+        assert!(!skill_disabled(&exact, "antigravity-cli", "Demo", &[]));
     }
 
-    /// Gemini, Qwen, Copilot and Crush list names in JSON. A missing key is no
+    /// Antigravity, Qwen, Copilot and Crush list names in JSON. A missing key is no
     /// opinion; another shape is unknown, not "all on".
     #[test]
     fn a_json_list_names_the_disabled_skills() {

@@ -4,7 +4,7 @@
 //! gets. The text is not a config being edited, so nothing is redacted; a skill
 //! is a document the user installed and can open in any editor.
 
-use crate::model::{InstallCheck, InstallSource};
+use crate::model::{BuiltInSkill, InstallCheck, InstallSource};
 use crate::paths;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -31,6 +31,17 @@ pub struct SkillManifest {
     /// while the panel marks the skill as changed or unverified.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_check: Option<InstallCheck>,
+    /// The agent whose installation ships this skill. Set only for a built-in:
+    /// there is no record to show, and saying which agent carries it is the
+    /// true answer where "no install record" would read as an unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub built_in: Option<ManifestBuiltIn>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ManifestBuiltIn {
+    /// Registry id of the agent that ships it.
+    pub agent: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -41,7 +52,16 @@ pub struct ManifestField {
 
 /// Read the manifest of the copy at `path`, plus its install record.
 pub fn read(path: &str) -> Result<SkillManifest, String> {
-    let (skill, copy) = super::copy_at(path)?;
+    let (skill, copy) = match super::copy_at(path) {
+        Ok(found) => found,
+        // A skill the agent ships has no copy in the scan, so it is not found
+        // among them: the declared built-in sources are the other place it can
+        // sit, and its panel offers the same button.
+        Err(not_a_copy) => match built_in_at(path) {
+            Some(built) => return read_shipped(&built),
+            None => return Err(not_a_copy),
+        },
+    };
     if copy.broken {
         return Err(format!(
             "{} is a broken link; there is no SKILL.md to read",
@@ -76,6 +96,44 @@ pub fn read(path: &str) -> Result<SkillManifest, String> {
         body,
         installed_from,
         install_check,
+        built_in: None,
+    })
+}
+
+/// The vendor entry whose directory this is, when the directory is one of the
+/// declared built-in sources. Read through the same reader the Skills table
+/// uses, so only a directory it calls built in can open this way.
+fn built_in_at(path: &str) -> Option<BuiltInSkill> {
+    let wanted = paths::expand(path);
+    super::read_builtin()
+        .skills
+        .into_iter()
+        .find(|skill| paths::expand(&skill.dir) == wanted)
+}
+
+/// A shipped skill's document. Nothing was installed, so there is no record and
+/// no verdict: the sheet names the agent that carries it instead of claiming
+/// nothing knows where it came from.
+fn read_shipped(built: &BuiltInSkill) -> Result<SkillManifest, String> {
+    let file = paths::expand(&built.dir).join("SKILL.md");
+    let text = fs::read_to_string(&file)
+        .map_err(|error| format!("cannot read {}: {error}", paths::display(&file)))?;
+    let (fields, body) = split_frontmatter(&text);
+    let name = fields
+        .iter()
+        .find(|entry| entry.key == "name")
+        .map(|entry| entry.value.clone())
+        .unwrap_or_else(|| built.name.clone());
+    Ok(SkillManifest {
+        file: paths::display(&file),
+        name,
+        fields,
+        body,
+        installed_from: None,
+        install_check: None,
+        built_in: Some(ManifestBuiltIn {
+            agent: built.agent.clone(),
+        }),
     })
 }
 
@@ -236,6 +294,43 @@ mod tests {
         assert_eq!(fields[2].key, "metadata");
         assert_eq!(fields[2].value, "author: me\nsite: x");
         assert_eq!(body, "body\n");
+    }
+
+    /// A shipped skill opens its own SKILL.md: the panel's Show button points at
+    /// a directory the scan does not hold as a copy, and that directory is in a
+    /// declared built-in source. The sheet then says which agent carries it, not
+    /// that no install record was found.
+    #[test]
+    fn a_shipped_skill_opens_without_an_install_record() {
+        let home =
+            std::env::temp_dir().join(format!("atb-builtin-manifest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let dir = home.join(".codex/skills/.system/demo");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: demo\ndescription: A shipped one\n---\n# Demo\n",
+        )
+        .unwrap();
+
+        let manifest = crate::paths::with_home(&home, || read(&crate::paths::display(&dir)))
+            .expect("a built-in opens");
+        assert_eq!(manifest.name, "demo");
+        assert_eq!(manifest.body, "# Demo\n");
+        assert!(manifest.installed_from.is_none());
+        assert!(manifest.install_check.is_none());
+        assert_eq!(
+            manifest.built_in.as_ref().map(|built| built.agent.as_str()),
+            Some("codex")
+        );
+
+        // A directory outside the declared sources still says it is not a copy.
+        let stray = crate::paths::with_home(&home, || {
+            read(&crate::paths::display(&home.join("elsewhere")))
+        });
+        assert!(stray.unwrap_err().starts_with("no skill copy at"));
+
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]

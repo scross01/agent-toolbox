@@ -157,8 +157,8 @@ pub const MCP_SOURCES: &[McpSource] = &[
         path: common("~/.gemini/settings.json"),
         format: McpFormat::Json,
         key: "mcpServers",
-        owners: &["gemini"],
-        label: "Gemini CLI",
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
     },
     McpSource {
         path: common("~/.copilot/mcp-config.json"),

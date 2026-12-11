@@ -185,6 +185,24 @@ export type SkillCopy =
 
 export type InstallCheck = "match" | "changed" | "unverified";
 
+/**
+ * A skill a vendor ships with its agent. Never counted as installed: it has no
+ * state, no copy count and no place in the totals. It shares the skills table
+ * with the installed rows, marked apart by its agent's built-in tint.
+ */
+export interface BuiltInSkill {
+  name: string;
+  description?: string;
+  /** The agent whose installation carries it. */
+  agent: string;
+  /** The skill directory, as `~`-relative display text. */
+  dir: string;
+  /** The agent's own settings switch this built-in off; the row stays, muted. */
+  disabled?: boolean;
+  bytes: number;
+  lines: number;
+}
+
 export interface Skill {
   name: string;
   description?: string;
@@ -255,6 +273,8 @@ export interface SkillManifest {
   installed_from?: InstallSource;
   /** The record's verdict, as in the panel: changed, unverified or match. */
   install_check?: InstallCheck;
+  /** Set for a skill the agent ships: the registry id that carries it. */
+  built_in?: { agent: string };
 }
 
 export interface Finding {
@@ -361,6 +381,8 @@ export interface Snapshot {
   /** Model providers grouped by normalised endpoint; absent in older snapshots. */
   providers?: ModelProvider[];
   skills: Skill[];
+  /** Skills each vendor ships with its agent; never in `skills` or its counters. */
+  built_in_skills: BuiltInSkill[];
   findings: Finding[];
   probes: Probe[];
   /** Read with the scan; absent when a caller scanned without it. */

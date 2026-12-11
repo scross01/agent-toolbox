@@ -2,11 +2,24 @@ import { useState } from "react";
 import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
 import { reveal } from "../reveal";
-import { InstallMark, NameMismatch, Reach } from "../skill-parts";
-import type { Skill } from "../types";
-import { FilterBar, FilterChips, ViewProps, agentName, useRowKeys } from "../view-shared";
+import { BuiltInLamp, CopyCount, InstallMark, NameMismatch, Reach } from "../skill-parts";
+import type { BuiltInSkill, Skill } from "../types";
+import {
+  FilterBar,
+  FilterChips,
+  SortHeader,
+  ViewProps,
+  agentName,
+  compareRows,
+  useRowKeys,
+} from "../view-shared";
 
 type SkillFilter = "all" | Skill["state"];
+type SortKey = "name" | "state" | "reach" | "copies" | "source";
+
+/// Skill states in the order the panel lists them, problems first. A skill a
+/// vendor ships has no state of its own, so it sorts after all four.
+const STATE_RANK: Record<string, number> = { drift: 0, duplicate: 1, shared: 2, single: 3 };
 
 const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
   { id: "all", word: "All" },
@@ -16,39 +29,144 @@ const SKILL_FILTERS: { id: SkillFilter; word: string }[] = [
   { id: "duplicate", word: "Duplicate" },
 ];
 
+/// One table row: an installed skill, a skill a vendor ships with its agent, or
+/// both. A built-in joins the row of the install it shares a name with, so the
+/// table lists a skill once however many ways the machine has it; its agent
+/// then wears the doubled mark rather than the name appearing twice.
+export interface Row {
+  name: string;
+  /// Absent on a row that only names something a vendor ships.
+  skill?: Skill;
+  builtIns: BuiltInSkill[];
+}
+
+export function rowsFor(skills: Skill[], builtIns: BuiltInSkill[]): Row[] {
+  const byName = new Map<string, BuiltInSkill[]>();
+  for (const built of builtIns) {
+    byName.set(built.name, [...(byName.get(built.name) ?? []), built]);
+  }
+  const rows: Row[] = skills.map((skill) => ({
+    name: skill.name,
+    skill,
+    builtIns: byName.get(skill.name) ?? [],
+  }));
+  // A shipped skill with no install keeps the table's order: installed names
+  // first, as the core lists them, then the shipped-only ones by name.
+  for (const name of Array.from(byName.keys()).sort((a, b) => a.localeCompare(b))) {
+    if (rows.some((row) => row.name === name)) continue;
+    rows.push({ name, builtIns: byName.get(name) ?? [] });
+  }
+  return rows;
+}
+
+/// Every agent a row involves, whether it installed the skill or ships it.
+function agentsIn(row: Row): string[] {
+  return Array.from(
+    new Set([...(row.skill?.agents ?? []), ...row.builtIns.map((built) => built.agent)]),
+  );
+}
+
+/// The one value each column sorts on. A cell with nothing to say — copies on a
+/// shipped-only row, an install with no record — is unknown, not zero:
+/// `compareRows` puts it last in either direction.
+function sortValue(row: Row, key: SortKey): string | number | null {
+  switch (key) {
+    case "name":
+      return row.name;
+    case "state":
+      return STATE_RANK[row.skill?.state ?? ""] ?? 4;
+    case "reach":
+      return agentsIn(row).length;
+    case "copies":
+      return row.skill ? row.skill.copies.length : null;
+    case "source":
+      return row.skill?.installed_from?.source ?? null;
+  }
+}
+
+/// A row with nothing left switched on: the install is off for every agent that
+/// reads it, and every vendor that ships the skill has it off too. One live
+/// copy, or one live built-in, keeps the row — the skill is still there, so the
+/// table still lists it.
+///
+/// This is the row's own state, not one agent's setting: a copy switched off in
+/// one app is the muted mark in Reach, and hiding the row would hide the app
+/// that still loads it.
+export function switchedOffEverywhere(row: Row): boolean {
+  const off = row.skill?.disabled_in ?? [];
+  const agents = row.skill?.agents ?? [];
+  const installOff =
+    row.skill !== undefined && agents.length > 0 && agents.every((id) => off.includes(id));
+  const builtOff = row.builtIns.length > 0 && row.builtIns.every((built) => built.disabled);
+  if (row.skill && row.builtIns.length > 0) return installOff && builtOff;
+  return row.skill ? installOff : builtOff;
+}
+
 export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<SkillFilter>("all");
+  // Show/hide, not state. The shipped class starts hidden: the table answers
+  // "what did I install" until the reader asks for the rest. Either chip takes
+  // its class out of the table without touching a count.
+  const [showBuiltIn, setShowBuiltIn] = useState(false);
+  const [showDisabled, setShowDisabled] = useState(true);
+  // Name first: an inventory is read by looking things up.
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [query, setQuery] = useState("");
 
+  const builtIns = snapshot.built_in_skills ?? [];
+  const rows = rowsFor(snapshot.skills, builtIns);
+
   // The search covers what the row shows: the name, the install source, the
-  // copies' paths and the agents in Reach. Description stays out — it is not
-  // on the table.
+  // copies' paths, the shipped directories and the agents in Reach.
+  // Description stays out — it is not on the table.
   const q = query.trim().toLowerCase();
-  const skills = snapshot.skills.filter((skill) => {
-    if (filter !== "all" && skill.state !== filter) return false;
-    if (!q) return true;
-    if (skill.name.toLowerCase().includes(q)) return true;
-    if (skill.installed_from?.source.toLowerCase().includes(q)) return true;
-    if (
-      skill.copies.some(
-        (copy) => copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
-      )
-    ) {
-      return true;
-    }
-    return skill.agents.some((id) =>
-      agentName(snapshot.agents, id).toLowerCase().includes(q),
-    );
-  });
+  const visible = rows
+    // Hiding the built-in class drops the rows that exist only because a vendor
+    // ships the skill, and the built-in marks from the rows that stay: the
+    // table then reads as the installed inventory alone.
+    .map((row) => (showBuiltIn ? row : { ...row, builtIns: [] }))
+    .filter((row) => {
+      if (!row.skill && !showBuiltIn) return false;
+      if (!showDisabled && switchedOffEverywhere(row)) return false;
+      // A built-in has no state of its own, so the chips narrow installed
+      // skills; a row that also has an install is shown by that install's state.
+      if (filter !== "all" && row.skill?.state !== filter) return false;
+      if (!q) return true;
+      if (row.name.toLowerCase().includes(q)) return true;
+      if (row.skill?.installed_from?.source.toLowerCase().includes(q)) return true;
+      if (
+        row.skill?.copies.some(
+          (copy) =>
+            copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
+        )
+      ) {
+        return true;
+      }
+      if (row.builtIns.some((built) => built.dir.toLowerCase().includes(q))) return true;
+      return agentsIn(row).some((id) =>
+        agentName(snapshot.agents, id).toLowerCase().includes(q),
+      );
+    });
 
-  const selectedIndex = skills.findIndex(
-    (skill) => selection?.kind === "skill" && selection.name === skill.name,
+  // Sorting follows the filter, so `j` and `k` walk the table as it is drawn.
+  // Ties fall back to the name, so the order never shifts between scans.
+  const sorted = [...visible].sort((a, b) =>
+    compareRows(
+      a,
+      b,
+      (row) => sortValue(row, sort.key),
+      sort.dir,
+      (x, y) => x.name.localeCompare(y.name),
+    ),
   );
-  useRowKeys(skills.length, selectedIndex, (index) =>
-    onSelect({ kind: "skill", name: skills[index].name }),
+  const selectedIndex = sorted.findIndex(
+    (row) => selection?.kind === "skill" && selection.name === row.name,
+  );
+  useRowKeys(sorted.length, selectedIndex, (index) =>
+    onSelect({ kind: "skill", name: sorted[index].name }),
   );
 
-  if (snapshot.skills.length === 0) {
+  if (rows.length === 0) {
     return (
       <div className="canvas-inner">
         <h1 className="page-title">Skills</h1>
@@ -72,7 +190,21 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
     );
   }
 
-  const narrowed = filter !== "all" || q.length > 0;
+  // The shipped class off is the default view, so it is not a narrowing — the
+  // chip already says so. A hidden state is. The total follows the same scope,
+  // so "shown of" compares like with like.
+  const narrowed = filter !== "all" || q.length > 0 || !showDisabled;
+  const scope = showBuiltIn ? rows : rows.filter((row) => row.skill);
+
+  const head = (key: SortKey, label: string, numeric = false) => (
+    <SortHeader
+      label={label}
+      numeric={numeric}
+      active={sort.key === key}
+      dir={sort.dir}
+      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+    />
+  );
 
   return (
     <div className="canvas-inner">
@@ -80,6 +212,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
         <h1 className="page-title">Skills</h1>
         <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
           {snapshot.counters.skills} names
+          {builtIns.length > 0 ? ` · ${builtIns.length} built in` : ""}
         </span>
       </div>
 
@@ -99,14 +232,47 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
             {state.word}
           </button>
         ))}
+        <span className="chip-sep" aria-hidden="true" />
+        {/* Show/hide, not state: both start on, and each takes its class out
+            of the table without touching the counts. */}
+        <button
+          className={`chip ${showBuiltIn ? "on" : ""}`}
+          onClick={() => setShowBuiltIn((value) => !value)}
+          aria-pressed={showBuiltIn}
+          title={
+            showBuiltIn
+              ? "Hide the skills agents ship with, leaving the installed inventory"
+              : "Show the skills agents ship with"
+          }
+        >
+          Built in
+        </button>
+        <button
+          className={`chip ${showDisabled ? "on" : ""}`}
+          onClick={() => setShowDisabled((value) => !value)}
+          aria-pressed={showDisabled}
+          title={
+            showDisabled
+              ? "Hide skills every app that has them has switched off"
+              : "Show skills switched off everywhere"
+          }
+        >
+          Disabled
+        </button>
       </FilterChips>
 
       {narrowed ? (
-        <FilterBar shown={skills.length} total={snapshot.counters.skills}>
+        <FilterBar shown={visible.length} total={scope.length}>
           Filter: <b>{filter === "all" ? "all states" : filter}</b>
           {q ? (
             <>
-              {" "}matching <b>“{query.trim()}”</b>
+              {" "}
+              matching <b>“{query.trim()}”</b>
+            </>
+          ) : null}
+          {!showDisabled ? (
+            <>
+              {" "}· hiding <b>disabled</b>
             </>
           ) : null}
         </FilterBar>
@@ -116,61 +282,79 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
         <table className="data">
           <thead>
             <tr>
-              <th scope="col">Skill</th>
-              <th scope="col">State</th>
-              <th scope="col">Reach</th>
-              <th scope="col">Copies</th>
-              <th scope="col">Installed from</th>
+              {head("name", "Skill")}
+              {head("state", "State")}
+              {head("reach", "Reach")}
+              {head("copies", "Copies", true)}
+              {head("source", "Installed from")}
             </tr>
           </thead>
           <tbody>
-            {skills.map((skill) => {
-              const isSelected = selection?.kind === "skill" && selection.name === skill.name;
+            {sorted.map((row) => {
+              const isSelected = selection?.kind === "skill" && selection.name === row.name;
+              const select = () => onSelect({ kind: "skill", name: row.name });
+              const installedFrom = row.skill?.installed_from;
               return (
                 <tr
-                  key={skill.name}
+                  key={row.name}
                   ref={isSelected ? reveal : undefined}
                   className={isSelected ? "selected" : ""}
                   tabIndex={0}
-                  onClick={() => onSelect({ kind: "skill", name: skill.name })}
+                  onClick={select}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      onSelect({ kind: "skill", name: skill.name });
+                      select();
                     }
                   }}
                 >
                   <td className="strong">
-                    {skill.name}
-                    <NameMismatch skill={skill} />
-                    <InstallMark skill={skill} />
+                    {row.name}
+                    {row.skill ? (
+                      <>
+                        <NameMismatch skill={row.skill} />
+                        <InstallMark skill={row.skill} />
+                      </>
+                    ) : null}
                   </td>
                   <td>
-                    <SkillStateLamp skill={skill} />
+                    {row.skill ? (
+                      <SkillStateLamp skill={row.skill} />
+                    ) : (
+                      // A shipped skill is not installed, so it has none of the
+                      // four states: the lamp says what it is instead.
+                      <BuiltInLamp />
+                    )}
                   </td>
                   <td>
-                    <Reach skill={skill} allAgents={snapshot.agents} />
+                    <Reach
+                      skill={row.skill}
+                      allAgents={snapshot.agents}
+                      builtIns={row.builtIns}
+                    />
                   </td>
-                  <td className="num">{skill.copies.length}</td>
+                  <td className="num">
+                    <CopyCount skill={row.skill} />
+                  </td>
                   <td
                     className="mono"
                     title={
-                      skill.installed_from
-                        ? `${skill.installed_from.source}${
-                            skill.installed_from.commit
-                              ? ` · ${skill.installed_from.commit}`
-                              : ""
+                      installedFrom
+                        ? `${installedFrom.source}${
+                            installedFrom.commit ? ` · ${installedFrom.commit}` : ""
                           }`
-                        : "No install record"
+                        : row.skill
+                          ? "No install record"
+                          : "Shipped with the agent: you did not install it, so no record names it."
                     }
                   >
-                    {skill.installed_from ? (
+                    {installedFrom ? (
                       <>
-                        {skill.installed_from.source}
-                        {skill.installed_from.commit ? (
+                        {installedFrom.source}
+                        {installedFrom.commit ? (
                           <span style={{ color: "var(--ink-faint)" }}>
                             {" · "}
-                            {skill.installed_from.commit.slice(0, 10)}
+                            {installedFrom.commit.slice(0, 10)}
                           </span>
                         ) : null}
                       </>
@@ -185,7 +369,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
         </table>
       </div>
 
-      {skills.length === 0 ? (
+      {visible.length === 0 && rows.length > 0 ? (
         <EmptyState title="No skill matches this filter">
           {snapshot.counters.skills} names are in the inventory; none match the current filter. Clear
           it to see them all.

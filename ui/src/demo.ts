@@ -113,6 +113,14 @@ export function demoSnapshot(): Snapshot {
       { name: "openhue", description: "Control Philips Hue lights, scenes, rooms via the OpenHue CLI.", state: "single", agents: ["codex"], owners: ["codex"], disabled_in: ["codex"], copies: [{ dir: "~/.codex/skills/openhue", real_path: "~/.codex/skills/openhue", hash: "f", agents: ["codex"], owners: ["codex"], is_symlink: false, place: "config", valid: true, disabled: true, removable: true }], bytes: 2140, lines: 52 },
       { name: "handoff", description: "Unused.", state: "single", agents: ["kilo"], owners: ["kilo"], copies: [{ dir: "~/.kilocode/skills/handoff", real_path: "~/.kilocode/skills/handoff", hash: "", agents: ["kilo"], owners: ["kilo"], is_symlink: true, broken: true, valid: false, problem: "does not resolve", removable: true }], bytes: 0, lines: 0 },
     ] satisfies Skill[],
+    // Vendor-shipped skills: rows of the same table, outside the skill total. The
+    // fixture carries one of each shape — shipped only, shipped and switched
+    // off, and shipped alongside an install, which doubles that agent's mark.
+    built_in_skills: [
+      { name: "skill-creator", description: "Create and edit skills.", agent: "codex", dir: "~/.codex/skills/.system/skill-creator", bytes: 5120, lines: 96 },
+      { name: "review-agent", description: "Review a change before it lands.", agent: "codex", dir: "~/.codex/skills/.system/review-agent", disabled: true, bytes: 3440, lines: 71 },
+      { name: "impeccable", description: "Design and critique frontend interfaces.", agent: "claude", dir: "~/.claude/builtin/skills/impeccable", bytes: 3940, lines: 88 },
+    ],
     findings: [
       { severity: "blocker" as const, kind: "secret_in_plaintext" as const, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml. The value is redacted everywhere Agent Toolbox reports it.", evidence: { file: "~/.codex/config.toml", line: 80 } },
       { severity: "attention" as const, kind: "skill_drift" as const, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },

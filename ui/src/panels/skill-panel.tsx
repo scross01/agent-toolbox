@@ -12,7 +12,7 @@ import {
   redundantAgents,
   sortedAgents,
 } from "../skill-parts";
-import type { Selection, Skill, Snapshot, View } from "../types";
+import type { BuiltInSkill, Selection, Skill, Snapshot, View } from "../types";
 import { agentName as agentNameIn } from "../view-shared";
 import { FileActions } from "../file-actions";
 
@@ -298,6 +298,112 @@ export function SkillPanel({
         <span className="micro">Size</span>
         <span className="value">
           {skill.lines} lines · {(skill.bytes / 1024).toFixed(1)} KB
+        </span>
+      </div>
+    </>
+  );
+}
+
+/// A skill a vendor ships, on a row with no install of that name: the same
+/// questions the skills panel answers — who carries it, where it sits, what is
+/// switched off — without copies, an install record or a state, none of which
+/// exist for a skill that came with the agent.
+///
+/// Every vendor that carries the name gets its own block: one skill can be
+/// shipped by two agents, and their directories and off-switches differ.
+export function BuiltInSkillPanel({
+  snapshot,
+  builtIns,
+  onSelect,
+  onNavigate,
+  onViewManifest,
+}: {
+  snapshot: Snapshot;
+  builtIns: BuiltInSkill[];
+  onSelect: (selection: Selection) => void;
+  onNavigate: (view: View) => void;
+  onViewManifest: (dir: string) => void;
+}) {
+  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
+  const description = builtIns.find((built) => built.description)?.description;
+  const off = builtIns.filter((built) => built.disabled).length;
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <Lamp tone="faint" glyph="◇">
+          Built in
+        </Lamp>
+        <span className="micro">
+          ships with {builtIns.length === 1 ? "its agent" : `${builtIns.length} agents`} · not
+          installed by you
+        </span>
+      </div>
+      {description ? (
+        <div className="field">
+          <span className="micro">Description</span>
+          <span className="value plain">{description}</span>
+        </div>
+      ) : null}
+      <div className="field">
+        <span className="micro">Shipped by</span>
+        {builtIns.map((built) => (
+          <div className="copyblock" key={`${built.agent}:${built.dir}`}>
+            <span
+              className="copykind"
+              title="A skill the agent ships inside its own installation: an update replaces it."
+            >
+              <FileIcon />
+              <span className="micro">Built in</span>
+            </span>
+            <span className="copyagents">
+              <button
+                type="button"
+                className="agentchip"
+                title={`Open ${agentName(built.agent)}`}
+                onClick={() => {
+                  onSelect({ kind: "agent", id: built.agent });
+                  onNavigate("agents");
+                }}
+              >
+                <AgentMark id={built.agent} size={11} />
+                {agentName(built.agent)}
+              </button>
+              <span className="micro" style={{ color: "var(--ink-faint)" }}>
+                {built.lines} lines · {(built.bytes / 1024).toFixed(1)} KB
+              </span>
+              {built.disabled ? (
+                <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+                  off in the app
+                </span>
+              ) : null}
+            </span>
+            <span className="pathrow">
+              <span className="value" style={{ flex: 1, minWidth: 0 }}>
+                {built.dir}
+              </span>
+              <CopyPath text={built.dir} label="built-in directory" />
+            </span>
+            <span className="fileactions-row">
+              <FileActions file={built.dir} onShow={() => onViewManifest(built.dir)} />
+            </span>
+          </div>
+        ))}
+      </div>
+      {off > 0 ? (
+        <div className="field">
+          <span className="micro">Switched off</span>
+          <span className="value plain">
+            {off === builtIns.length
+              ? "Every agent that ships it has it switched off in its own settings; the files stay."
+              : `${off} of ${builtIns.length} agents have it switched off in their own settings; the files stay.`}
+          </span>
+        </div>
+      ) : null}
+      <div className="field">
+        <span className="micro">Counted</span>
+        <span className="value plain">
+          Not in the installed total: it arrives with the agent, so there is no copy here and no
+          install record to check.
         </span>
       </div>
     </>

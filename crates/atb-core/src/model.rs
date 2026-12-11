@@ -514,6 +514,29 @@ pub struct Skill {
     pub lines: u64,
 }
 
+/// A skill a vendor ships inside its own installation.
+///
+/// Reported apart from `Skill`: the user did not install it, an update
+/// replaces it, and counting it as a copy would claim an install that never
+/// happened. Every row names the agent that ships it and the directory it
+/// lives in, so a built-in never looks like a user skill.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuiltInSkill {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Registry id of the agent whose installation carries it.
+    pub agent: String,
+    /// The skill directory as display text (`~/…`).
+    pub dir: String,
+    /// The agent's own settings switch this built-in off. It still ships with
+    /// the installation, so the row is muted rather than dropped.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
+    pub bytes: u64,
+    pub lines: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub severity: Severity,
@@ -687,6 +710,11 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<ModelProvider>,
     pub skills: Vec<Skill>,
+    /// Skills each vendor ships with its agent. Outside `skills` and its
+    /// counters: this is what the agent already carries, not what was
+    /// installed.
+    #[serde(default)]
+    pub built_in_skills: Vec<BuiltInSkill>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
     /// Present when the scan ran with usage, as the shells and `atb doctor`

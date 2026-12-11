@@ -64,7 +64,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 |---|---|---|
 | aider | `~/.aider.conf.yml` | one `model` + `openai-api-base` + key |
 | aider-desk | `~/.aider-desk/settings.json` | `providers[]` profiles |
-| antigravity-cli | `~/.gemini/antigravity-cli/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
+| antigravity-cli | `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
 | augure-cli | `~/.augure/config.toml` | Codex `[model_providers.*]`, command auth |
 | cherry | `…/CherryStudio/Data/cherrystudio.sqlite` | `user_provider`/`user_model` tables (snake_case; legacy `providers` on old builds); a row counts when it holds a key or is enabled with a declared endpoint |
 | claude | `~/.claude.json`, `~/.claude/settings.json` | `oauthAccount` presence; `ANTHROPIC_BASE_URL`/credential env |
@@ -79,7 +79,6 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | deepseek-harness | `~/.dsh/settings.yaml` | `llm-pi-ai.providers`, `llm-deepseek` |
 | factory | `~/.factory/settings.json` | `customModels[]` with `baseUrl` |
 | forge | `~/.forge/.forge.toml` | `[[providers]]` with `id` + `url` |
-| gemini | `~/.gemini/settings.json` | `security.auth.selectedType` (discontinued; leftover config counts) |
 | goose | `~/.config/goose/config.yaml` (+ `custom_providers/*.json`) | `GOOSE_PROVIDER`, `providers:`, `<X>_HOST` |
 | gptme | `~/.config/gptme/config.toml` | `[[providers]]` with `base_url` |
 | grok | `~/.grok/config.toml` | `[model_providers.*]` and `[model.*]` |

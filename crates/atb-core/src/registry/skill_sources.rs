@@ -5,11 +5,14 @@ use super::{SkillSource, SkillToggleFormat, SkillToggleSource};
 use crate::platform::{common, linux, macos, unix, windows};
 
 /// Skill libraries that group skills into category folders instead of one
-/// directory per skill. Augure's CLI keeps its built-ins under a hidden
-/// `.system` folder, and its desktop app nests skills up to two categories deep
-/// (`mlops/inference/...`), so neither is readable one level down. Every other
-/// source is flat and must stay that way: descending into a skill's own
-/// `references/` could count example skills as installed ones.
+/// directory per skill. Augure's CLI and desktop app nest skills up to two
+/// categories deep (`mlops/inference/...`), so neither is readable one level
+/// down. Every other source is flat and must stay that way: descending into a
+/// skill's own `references/` could count example skills as installed ones.
+///
+/// A catalog walk may descend into a vendor's hidden `.system` folder; those
+/// skills are read as built-in and never counted as installed copies (see
+/// `BUILTIN_SKILL_SOURCES`).
 pub(super) const CATALOG_SKILL_SOURCES: &[&str] = &[
     "~/.augure/skills",
     "~/.augure-desktop/skills",
@@ -77,10 +80,17 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["kilo"],
         label: "Kilo",
     },
+    // Antigravity CLI (agy) reads two skill directories: the one Gemini CLI
+    // used, and its own under the shared `.gemini` config directory.
     SkillSource {
         path: common("~/.gemini/skills"),
-        owners: &["gemini"],
-        label: "Gemini CLI",
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
+    },
+    SkillSource {
+        path: common("~/.gemini/config/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
     },
     SkillSource {
         path: common("~/.vibe/skills"),
@@ -381,6 +391,55 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
     },
 ];
 
+/// Skills a vendor ships inside its own installation, read so an agent's own
+/// library is not mistaken for skills the user installed.
+///
+/// They never enter `SKILL_SOURCES`: a built-in has no user copy, no install
+/// record and no drift, so reading one as a copy would invent an install. Every
+/// path must still sit under the owner's declared root. Augure is absent on
+/// purpose: its built-ins live under `.system` inside a catalog source, which
+/// already reads them.
+pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
+    // MiniMax Code seeds its library on first run and rewrites it on update.
+    SkillSource {
+        path: common("~/.minimax/.builtin-skills"),
+        owners: &["minimax"],
+        label: "MiniMax Code",
+    },
+    // Augure's catalog source walks its own `.system` folder, so the folder is
+    // declared here as well: that is what sets those skills aside as built-in
+    // instead of counting them as installed copies.
+    SkillSource {
+        path: unix("~/.augure/skills/.system"),
+        owners: &["augure-cli"],
+        label: "Augure CLI",
+    },
+    SkillSource {
+        path: macos("~/.augure-desktop/skills/.system"),
+        owners: &["augure-desktop"],
+        label: "Augure Desktop",
+    },
+    // Codex keeps its bundled skills one level below its skills directory, in a
+    // hidden `.system` folder; the ordinary walk reads one directory per skill
+    // and stops at `.system`, so they are only visible here.
+    SkillSource {
+        path: common("~/.codex/skills/.system"),
+        owners: &["codex"],
+        label: "Codex",
+    },
+    // Antigravity CLI ships its own skills and a contributed set beside them.
+    SkillSource {
+        path: common("~/.gemini/antigravity-cli/builtin/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
+    },
+    SkillSource {
+        path: common("~/.gemini/antigravity-cli/builtin/contrib/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
+    },
+];
+
 pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
     SkillToggleSource {
         path: unix("~/.augure-desktop/config.yaml"),
@@ -409,11 +468,11 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
     },
     SkillToggleSource {
         path: common("~/.gemini/settings.json"),
-        agent: "gemini",
+        agent: "antigravity-cli",
         key: "skills.disabled",
         format: SkillToggleFormat::JsonNames,
         ignore_case: false,
-        label: "Gemini CLI",
+        label: "Antigravity CLI",
     },
     SkillToggleSource {
         path: common("~/.qwen/settings.json"),

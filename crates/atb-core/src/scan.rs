@@ -59,12 +59,14 @@ fn scan_with(
     let agents = detect::detect_all(&tables, usage.as_ref());
     let mcp_readout = mcp::read_all(&tables);
     let skills_readout = skills::read_all(&tables);
+    let builtin_readout = skills::read_builtin();
     let provider_readout = providers::read_all(&tables);
 
     assemble(
         agents,
         mcp_readout,
         skills_readout,
+        builtin_readout,
         provider_readout,
         usage,
         started,
@@ -78,6 +80,7 @@ fn assemble(
     mut agents: Vec<Agent>,
     mut mcp_readout: McpReadout,
     mut skills_readout: SkillsReadout,
+    builtin_readout: skills::BuiltInReadout,
     provider_readout: ProviderReadout,
     usage: Option<UsageState>,
     started: Instant,
@@ -113,6 +116,7 @@ fn assemble(
     let mut findings: Vec<Finding> = Vec::new();
     findings.extend(mcp_readout.findings);
     findings.extend(skills_readout.findings);
+    findings.extend(builtin_readout.findings);
     findings.extend(provider_readout.findings);
 
     if matches!(usage.as_ref(), Some(usage) if usage.available) {
@@ -229,6 +233,7 @@ fn assemble(
         mcp: mcp_readout.servers,
         providers: provider_readout.providers,
         skills: skills_readout.skills,
+        built_in_skills: builtin_readout.skills,
         findings,
         probes,
         usage,
@@ -563,6 +568,11 @@ mod tests {
             agents,
             mcp,
             skills,
+            skills::BuiltInReadout {
+                skills: Vec::new(),
+                findings: Vec::new(),
+                probes: Vec::new(),
+            },
             ProviderReadout {
                 providers: Vec::new(),
                 declarations: Vec::new(),

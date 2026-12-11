@@ -123,6 +123,15 @@ agent's MCP count is unknown, not zero.
 symlink and copy relationships between them, duplicate and drift findings,
 frontmatter validity, and metadata.
 
+**Built-in skills.** Skills a vendor ships inside its agent's own installation
+(MiniMax Code's `.builtin-skills`, Codex's and Augure's `.system`, Antigravity
+CLI's `builtin/skills`), listed in the skills table itself, with the agent's
+mark in the built-in tint and the directory each lives in. They carry no state
+and no count: the user did not install them, and an update can replace them. An
+agent that has the skill both ways wears one doubled mark, the built-in copy
+layered behind the installed one, and a shipped skill the agent's own settings
+switch off keeps its muted mark.
+
 **Model providers.** Which model providers each agent is configured with,
 grouped by normalised endpoint — the endpoint (OpenAI/Codex style: scheme,
 host, port, path prefix, operation suffix and trailing API version removed) is the provider's unique
@@ -342,8 +351,8 @@ should drive examples, screenshots and test data:
 - **10 MCP config files**, including `~/.claude.json` (context7, solidcraft),
   `~/.codex/config.toml` (node_repl, computer-use, context7, firecrawl,
   solidcraft), `~/.cursor/mcp.json`, `~/.agents/mcp.json`,
-  `Code/User/mcp.json` for VS Code, and configs for opencode, gemini, copilot
-  and kimi.
+  `Code/User/mcp.json` for VS Code, and configs for opencode, antigravity (agy),
+  copilot and kimi.
 - **12 skills directories**, with a working symlink pattern
   (`.claude/skills/impeccable → ../../.agents/skills/impeccable`) and duplicated
   skill sets across `.agents`, `.zcode`, `.vibe`, `.kilocode`, `.cursor`,

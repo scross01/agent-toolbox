@@ -3,6 +3,7 @@ import fixture from "./snapshot.fixture.json";
 import type {
   Agent,
   AgentUsage,
+  BuiltInSkill,
   Counters,
   Finding,
   InstallSource,
@@ -52,6 +53,9 @@ export type RootKeys = Assert<Equals<keyof RootInfo, keyof AgentRow["roots"][num
 export type McpKeys = Assert<Equals<keyof McpServer, keyof McpRow>>;
 export type ProvenanceKeys = Assert<Equals<keyof Provenance, keyof McpRow["source"]>>;
 export type SkillKeys = Assert<Equals<keyof Skill, keyof SkillRow>>;
+export type BuiltInKeys = Assert<
+  Equals<keyof BuiltInSkill, keyof Root["built_in_skills"][number]>
+>;
 export type CopyKeys = Assert<Equals<keyof SkillCopy, keyof SkillRow["copies"][number]>>;
 export type InstallKeys = Assert<
   Equals<keyof InstallSource, keyof SkillRow["installed_from"]>

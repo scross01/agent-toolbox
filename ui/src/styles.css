@@ -44,6 +44,9 @@
   --lamp-attention: #dfa23c;
   --lamp-broken: #d5655c;
   --lamp-disabled: #7fa9c9;
+  /* A skill the agent ships with, not one installed: a hue of its own, so a
+     built-in mark never reads as a provenance tint. */
+  --lamp-builtin: #a795dc;
   --selection: #1f2a27;
   --grid-ink: rgba(231, 227, 217, 0.04);
   --scrim: rgba(0, 0, 0, 0.35);
@@ -83,6 +86,7 @@
   --lamp-attention: #8a5a10;
   --lamp-broken: #a3342c;
   --lamp-disabled: #33587a;
+  --lamp-builtin: #5b3fa0;
   --selection: #dde1d9;
   --grid-ink: rgba(23, 28, 26, 0.05);
   --scrim: rgba(20, 24, 22, 0.25);
@@ -1150,6 +1154,26 @@ table.jack tbody tr.rowsel:hover th.name {
   color: var(--ink);
 }
 
+/* A built-in skill: the agent ships it, you did not install it. Its mark takes
+   the built-in tint, and a muted form of that same tint where the app's own
+   settings skip the skill. The tint sits on the mark, not the chip, because a
+   chip can carry both ways at once. */
+.reach .init .agentmark.builtin,
+.reach .init .agentmark.dual .layer.behind {
+  color: var(--lamp-builtin);
+}
+
+.reach .init .agentmark.builtin.off,
+.reach .init .agentmark.dual.off .layer.behind {
+  color: color-mix(in srgb, var(--lamp-builtin) 42%, var(--ink-faint));
+}
+
+/* Both ways at once: one wider chip for the doubled mark, so the strip still
+   reads as one agent with a layered glyph rather than two agents. */
+.reach .init.dual {
+  width: 19px;
+}
+
 /* The shared hub is read by most agents, so one capsule carries their count in
    place of their marks: wider than a mark but no wider for thirty agents than
    for three, and tinted by the same provenance rule as the marks. */
@@ -1289,6 +1313,29 @@ table.jack tbody tr.rowsel:hover th.name {
 
 .agentmark svg {
   display: block;
+}
+
+/* The doubled mark: the built-in copy behind and slightly to the right of the
+   installed one, the way two sheets of a page overlap. Absolute layers, so the
+   span keeps the width the caller set and the chip stays a fixed size. */
+.agentmark.dual {
+  position: relative;
+}
+
+.agentmark.dual .layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+}
+
+.agentmark.dual .layer.behind {
+  transform: translateX(3px);
+  color: var(--lamp-builtin);
+}
+
+.agentmark.dual.off .layer.behind {
+  color: color-mix(in srgb, var(--lamp-builtin) 42%, var(--ink-faint));
 }
 
 .namecell {
@@ -1554,6 +1601,7 @@ button.listname:hover {
   gap: 6px;
   min-width: 0;
 }
+
 
 /* Left-to-right on purpose: a path is read from its root, and rtl bidi
    reordering moves the leading ~ and / to the wrong end. Long paths wrap

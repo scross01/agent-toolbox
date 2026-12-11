@@ -262,13 +262,13 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         auth_path: None,
         label: "Zed",
     },
-    // Gemini CLI and Qwen Code share the settings shape.
+    // Antigravity CLI and Qwen Code share the settings shape.
     ProviderSource {
         path: common("~/.gemini/settings.json"),
         format: ProviderFormat::GeminiSettings,
-        agent: "gemini",
+        agent: "antigravity-cli",
         auth_path: None,
-        label: "Gemini CLI",
+        label: "Antigravity CLI",
     },
     ProviderSource {
         path: common("~/.qwen/settings.json"),

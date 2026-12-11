@@ -85,6 +85,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--lamp-attention` | `#DFA23C` | drift, config-only, stale, divergent definitions |
 | `--lamp-broken` | `#D5655C` | secret exposed, broken link, parse failure |
 | `--lamp-disabled` | `#7FA9C9` | declared but disabled: present in config, not running |
+| `--lamp-builtin` | `#A795DC` | shipped with the agent, not installed by you |
 | `--selection` | `#1F2A27` | selected table row fill |
 | `--grid-ink` | `rgba(231,227,217,0.04)` | engraved dot grid |
 
@@ -105,6 +106,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 | `--lamp-attention` | `#8A5A10` |
 | `--lamp-broken` | `#A3342C` |
 | `--lamp-disabled` | `#33587A` |
+| `--lamp-builtin` | `#5B3FA0` |
 | `--selection` | `#DDE1D9` |
 
 ### Colour rules
@@ -246,7 +248,8 @@ field, not a table with ticks.
 The same port vocabulary appears at smaller scale in the skills **reach strip**:
 agent marks tinted by how that agent reaches the skill — `--lamp-ok` through the
 global shared directory, `--lamp-attention` read from another agent's directory,
-`--lamp-disabled` through a local symlink, `--ink` through a local copy. An owned
+`--lamp-disabled` through a local symlink, `--ink` through a local copy, and
+`--lamp-builtin` for a skill the agent ships with its own installation. An owned
 entry wins over one the agent merely reads, and a shared directory wins over a
 borrowed vendor directory the agent also reads — the same copy the agent panel's
 "Also reads" rows name, since both read the one rule. The inherited tint
@@ -254,6 +257,48 @@ therefore means a skill reachable *only* through another agent's directory. A
 mark's tooltip names the agent, the kind and the copy, adding "invalid copy"
 where the frontmatter does not parse, and "broken link" where the link does not
 resolve.
+
+A skill a vendor ships with its agent is a row of the same table, never a
+section below it: one table answers "what does this machine have" without the
+reader checking a second list. Every agent a row involves is a mark in its
+reach strip, so a shipped skill has one there too.
+
+- **Shipped only** — a mark in `--lamp-builtin`, and a `Built in` lamp in the
+  state column in place of the four installed states. The copies and install
+  columns read `—`, never `0`: there is no installed copy and no install
+  record. The skill total and the state chips do not include it.
+- **Shipped and switched off** — the same mark in a muted built-in tint. The
+  skill still ships; the vendor's own settings skip it.
+- **Shipped and installed** — one agent mark, widened: the built-in copy sits
+  behind and slightly to the right of the installed one, like two sheets of one
+  page. It is one glyph on one row, not two marks, because the row is one skill
+  seen once per agent. Each layer keeps its own tint, and an off built-in mutes
+  only the layer behind. The tooltip names both directories.
+
+The table opens on the installed inventory alone: the `Built in` chip beside the
+state chips brings the shipped rows in, and `Disabled` hides rows with nothing
+left switched on. Both are presentation — no count moves — and the shipped chip
+off is the default, so it is not a narrowing and shows no filter line. Rows sort
+by name on open; every column heading re-sorts by click, with unknowns last in
+either direction. Selecting a shipped row opens its own panel: the vendors that
+carry it, each directory with its copy and file actions, and whether that agent
+has it switched off. `Show` reads the `SKILL.md` from that directory; the sheet
+says `Ships with <agent>` where an installed skill shows its record, because a
+shipped skill has no record to show.
+
+The agent panel has three skill sections, each titled with its own count and
+with no summary line above them: `Skills` (what the agent installed in its own
+directories), `Shared skills` (what it reads from somewhere else — the old
+`Also reads` sub-label, which told a different story and needed its own fold),
+and `Built in skills` (what its installation ships, closed until opened, since
+they are reference rather than the agent's wiring). Each built-in row is drawn like
+the panel's own skill rows: a leading mark, the name, the `off` stamp where the
+vendor's settings skip it, and the directory beneath. The mark is the page a
+real directory copy wears — a shipped skill is a directory too, and the
+section's label already says where it came from — so no agent mark is repeated
+down a list of one agent's skills. A name there opens the built-in panel in
+place: the Skills table hides that class by default, so there is no row to
+travel to.
 
 Marks sit in agent-name order. Most agents read the `~/.agents` hub, so that
 group is not drawn mark by mark: one **capsule** stands for it at the end of the
@@ -307,7 +352,7 @@ row `OFF` beside its copy stamp, so its skill list does not read as "all of
 these load". The copy is installed, still counted, and may
 still be loaded by another agent, so nothing is added to the row's lamp, its
 copy count or its size. The core reads the setting from the app's own file —
-Augure Desktop and Hermes list names, Gemini, Qwen, Copilot and Crush list names
+Augure Desktop and Hermes list names, Antigravity, Qwen, Copilot and Crush list names
 in JSON, Claude Code maps a name to `off`, Codex names a skill or the path of
 its `SKILL.md`, and Mistral Vibe lists exact, glob or `re:` patterns — and
 applies it to the app, not only to a copy it owns: a skill the app reads from
@@ -317,7 +362,7 @@ read too. The per-agent fact is `disabled_in` on the skill; the copy stamp stays
 with the owning app.
 
 Grey is never the only signal: the mark's title and accessible name say the
-fact, the inspector's copy line names the app (`switched off in Gemini CLI`),
+fact, the inspector's copy line names the app (`switched off in Antigravity CLI`),
 and `atb skills` appends `· off in Augure Desktop` to the state word. Off is not a sixth lamp and
 not a severity: a switched-off skill keeps whatever state its copies earn.
 
@@ -430,7 +475,7 @@ declared name; unknown is never dressed as an address.
   endpoint so the same gateway wears the same face everywhere. Marks
   appear in this table, in the provider panel, and in the agent panel.
 - The agent panel lists the providers that agent itself configures above
-  its Wiring summary, before its MCP servers: mark, name (opens the provider
+  its sections, before its MCP servers: mark, name (opens the provider
   here, in this view), an `Active` stamp for the default, the auth word and
   env-var name, then the endpoint. The panels name providers, not their
   models; model lists live in the Providers table. An agent whose configuration

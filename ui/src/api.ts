@@ -108,6 +108,7 @@ function emptySnapshot(): Snapshot {
     mcp: [],
     providers: [],
     skills: [],
+    built_in_skills: [],
     findings: [],
     probes: [],
   };

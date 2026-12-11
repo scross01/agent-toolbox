@@ -22,7 +22,6 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   iflow: "iflow",
   omp: "omp",
   chatgpt: "openai",
-  gemini: "geminicli",
   copilot: "copilot",
   cursor: "cursor",
   zed: "zedindustries",
@@ -173,6 +172,61 @@ export function AgentMark({
   return (
     <span className="agentmark" title={title} aria-label={title} role={title ? "img" : undefined}>
       <MarkSvg mark={BRAND_FOR_AGENT[id] ?? ""} id={id} size={size} />
+    </span>
+  );
+}
+
+/// A mark in the built-in tint: the skill ships inside the agent's own
+/// installation rather than having been installed by the reader. `off` is the
+/// vendor's own setting switching that skill off, which mutes the tint instead
+/// of removing the mark — the skill still ships.
+///
+/// The tint is a class, not a colour prop, so the palette stays in the
+/// stylesheet with every other lamp.
+export function BuiltInAgentMark({
+  id,
+  size = 11,
+  off = false,
+}: {
+  id: string;
+  size?: number;
+  off?: boolean;
+}) {
+  return (
+    <span className={`agentmark builtin${off ? " off" : ""}`}>
+      <MarkSvg mark={BRAND_FOR_AGENT[id] ?? ""} id={id} size={size} />
+    </span>
+  );
+}
+
+/// An agent carrying one skill both ways, drawn as one wider mark: the built-in
+/// copy sits behind and slightly to the right of the installed one, as two
+/// sheets of a doubled page. Each layer keeps its own tint, so the pair says
+/// which copy is which, and an off built-in mutes only its own layer.
+///
+/// One mark and not two: the row is one skill, seen once per agent, and a wider
+/// glyph keeps the strip a provenance line instead of a list of agents.
+export function DualAgentMark({
+  id,
+  size = 11,
+  off = false,
+}: {
+  id: string;
+  size?: number;
+  off?: boolean;
+}) {
+  const mark = BRAND_FOR_AGENT[id] ?? "";
+  return (
+    <span
+      className={`agentmark dual${off ? " off" : ""}`}
+      style={{ width: size + 3, height: size }}
+    >
+      <span className="layer behind">
+        <MarkSvg mark={mark} id={id} size={size} />
+      </span>
+      <span className="layer">
+        <MarkSvg mark={mark} id={id} size={size} />
+      </span>
     </span>
   );
 }

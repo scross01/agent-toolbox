@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { AgentMark } from "./agent-mark";
+import { AgentMark, BuiltInAgentMark, DualAgentMark } from "./agent-mark";
 import { shortPath } from "./format";
 import { agentName } from "./view-shared";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "./icons";
-import type { Agent, InstallCheck, Skill, SkillCopy } from "./types";
+import { Lamp } from "./lamps";
+import type { Agent, BuiltInSkill, InstallCheck, Skill, SkillCopy } from "./types";
 
 const SYMLINK_KINDS = {
   hub: { note: "Resolves into the shared ~/.agents skills directory." },
@@ -104,6 +105,30 @@ const SKILL_STATE_ORDER = ["drift", "duplicate", "shared", "single"];
 /// so a drift or duplicate is labelled where it is rather than under a group
 /// heading, and the copy kind is one mark before the name so both fit on the
 /// line.
+/// The state column of a skill a vendor ships. It has none of the four
+/// installed states, so the lamp says what it is; the Skills table and the
+/// agent panel both draw it here, so one fact never wears two faces.
+///
+/// A vendor's own settings switching the skill off does not change this: the
+/// skill still ships, and the mark beside it is the one that mutes.
+export function BuiltInLamp() {
+  return (
+    <Lamp tone="faint" glyph="◇">
+      Built in
+    </Lamp>
+  );
+}
+
+/// The copies column: how many installed copies exist, or an em dash for a
+/// skill the agent ships. It has no copy to count, and `0` would claim one.
+export function CopyCount({ skill }: { skill?: Skill }) {
+  return skill ? (
+    <>{skill.copies.length}</>
+  ) : (
+    <span title="Shipped inside the agent; there is no installed copy to count.">—</span>
+  );
+}
+
 export function SkillList({
   entries,
   agentId,
@@ -453,31 +478,52 @@ function ReachCapsule({
   );
 }
 
-export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }) {
-  const copies = skill.copies;
+export function Reach({
+  skill,
+  allAgents,
+  builtIns = [],
+}: {
+  /// The installed row. Absent on a row that only names a skill a vendor ships:
+  /// there are no copies, so there is no reach to strip.
+  skill?: Skill;
+  allAgents: Agent[];
+  /// The agents whose installation ships this skill. One agent can appear in
+  /// both this list and the copies, which is the dual mark.
+  builtIns?: BuiltInSkill[];
+}) {
+  const copies = skill?.copies ?? [];
+  const shipped = useMemo(
+    () => new Map(builtIns.map((built) => [built.agent, built] as const)),
+    [builtIns],
+  );
   // The reach of every agent is the same for every mark, so it is computed once
-  // per copy list rather than once per mark per row.
+  // per copy list rather than once per mark per row. An agent that only ships
+  // the skill reaches no copy, so the ids are the union of the two.
   const { ids, reach } = useMemo(() => {
-    const next = Array.from(new Set(copies.flatMap((copy) => copy.agents)));
+    const next = Array.from(
+      new Set([...copies.flatMap((copy) => copy.agents), ...shipped.keys()]),
+    );
     return {
       ids: next,
       reach: new Map(next.map((id) => [id, reachFor(copies, id)] as const)),
     };
-  }, [copies]);
+  }, [copies, shipped]);
   // Marks name agents in a stable order; one lookup table serves the sort and
   // the labels.
   const agentById = useMemo(
     () => new Map(allAgents.map((agent) => [agent.id, agent.name])),
     [allAgents],
   );
-  const off = skill.disabled_in ?? [];
+  const off = skill?.disabled_in ?? [];
   // The ~/.agents hub is read by most agents, so its agents are one capsule with
   // a count rather than a wall of brand marks: the strip stays a provenance
   // line. An agent an app switched off is not part of the group — it is drawn on
   // its own, muted, because the capsule means "loads this skill".
   const hub = copies.find((copy) => !copy.owners.length && copy.place === "hub");
   const hubIds = hub ? ids.filter((id) => reach.get(id)?.copy === hub) : [];
-  const grouped = hubIds.filter((id) => !off.includes(id));
+  // An agent that also ships the skill built-in is drawn on its own: folding it
+  // into the hub count would hide the second way it has the skill.
+  const grouped = hubIds.filter((id) => !off.includes(id) && !shipped.has(id));
   const capsule = hub && grouped.length > 1 ? { copy: hub, agents: grouped } : null;
   const inCapsule = new Set(capsule?.agents ?? []);
   const nameOf = (id: string) => agentById.get(id) ?? id;
@@ -495,6 +541,28 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
     <span className="reach" aria-label={`Visible to ${ids.length} agents`}>
       {marks.map((id) => {
         const found = reach.get(id);
+        const built = shipped.get(id);
+        if (!found && !built) return null;
+        const name = nameOf(id);
+        // Shipped with the agent and nothing installed here: one mark in the
+        // built-in tint, muted where the app's settings skip the skill.
+        if (!found && built) {
+          return (
+            <span
+              className="init builtin"
+              key={id}
+              title={`${name} · shipped with the agent · ${built.dir}${
+                built.disabled ? " · switched off in the app" : ""
+              }`}
+              role="img"
+              aria-label={`${name}: shipped with the agent${
+                built.disabled ? " · switched off in the app" : ""
+              }`}
+            >
+              <BuiltInAgentMark id={id} size={11} off={built.disabled} />
+            </span>
+          );
+        }
         if (!found) return null;
         const { copy, kind } = found;
         // The setting lives in the app's own file, so the mark for that agent
@@ -507,20 +575,29 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
             : copy.mismatch
               ? " · name ≠ dir"
               : "";
-        const name = nameOf(id);
+        // The agent also ships this skill, so the mark is the doubled one and
+        // its tooltip names both places rather than only the copy it reaches.
+        const reachNote = `${REACH_WORD[kind]} · ${copy.dir}${note}${
+          switchedOff ? " · switched off in the app" : ""
+        }`;
+        const shippedNote = built
+          ? `; also shipped with the agent at ${built.dir}${
+              built.disabled ? " · built-in switched off in the app" : ""
+            }`
+          : "";
         return (
           <span
-            className={`init ${kind}${switchedOff ? " off" : ""}`}
+            className={`init ${kind}${switchedOff ? " off" : ""}${built ? " dual" : ""}`}
             key={id}
-            title={`${name} · ${REACH_WORD[kind]} · ${copy.dir}${note}${
-              switchedOff ? " · switched off in the app" : ""
-            }`}
+            title={`${name} · ${reachNote}${shippedNote}`}
             role="img"
-            aria-label={`${name}: ${REACH_WORD[kind]}${note}${
-              switchedOff ? " · switched off in the app" : ""
-            }`}
+            aria-label={`${name}: ${reachNote}${shippedNote}`}
           >
-            <AgentMark id={id} size={11} />
+            {built ? (
+              <DualAgentMark id={id} size={11} off={built.disabled} />
+            ) : (
+              <AgentMark id={id} size={11} />
+            )}
           </span>
         );
       })}

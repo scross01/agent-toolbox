@@ -124,17 +124,6 @@ pub const AGENTS: &[AgentDef] = &[
         app: "Ollama",
         linux_app: "",
     },
-    // Retired by its vendor. Kept for leftover configuration only; see
-    // `discontinued`.
-    AgentDef {
-        id: "gemini",
-        name: "Gemini CLI",
-        kind: AgentKind::Cli,
-        bins: &["gemini"],
-        roots: &[common(".gemini")],
-        app: "",
-        linux_app: "",
-    },
     AgentDef {
         id: "copilot",
         name: "GitHub Copilot CLI",
@@ -550,7 +539,9 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Antigravity CLI",
         kind: AgentKind::Cli,
         bins: &["agy", "~/.local/bin/agy"],
-        roots: &[],
+        // agy superseded Gemini CLI and reads the `.gemini` home: its skills,
+        // MCP servers, providers and skill toggles all live there.
+        roots: &[common(".gemini")],
         app: "",
         linux_app: "",
     },

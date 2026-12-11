@@ -6,8 +6,8 @@
 //! the same real path is *shared*, never duplicated.
 
 use crate::model::{
-    CopyPlace, Finding, FindingKind, InstallCheck, Probe, ProbeResult, Provenance, Skill,
-    SkillCopy, SkillState,
+    BuiltInSkill, CopyPlace, Finding, FindingKind, InstallCheck, Probe, ProbeResult, Provenance,
+    Skill, SkillCopy, SkillState,
 };
 use crate::paths;
 use crate::registry;
@@ -28,14 +28,117 @@ pub use verify::{verify, verify_all, InstallVerification, VerifyState};
 
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
-    copy_disabled, read_codex_skill_config, read_disabled, read_json_names, read_skill_overrides,
-    read_vibe_filters, skill_disabled, ToggleRead, ToggleSet,
+    builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled, read_json_names,
+    read_skill_overrides, read_vibe_filters, skill_disabled, ToggleRead, ToggleSet,
 };
 
 pub struct SkillsReadout {
     pub skills: Vec<Skill>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
+}
+
+pub struct BuiltInReadout {
+    pub skills: Vec<BuiltInSkill>,
+    pub findings: Vec<Finding>,
+    pub probes: Vec<Probe>,
+}
+
+/// Read the skills each vendor ships with its agent.
+///
+/// Deliberately separate from `read_all`: a built-in is not an installed copy,
+/// so it gets no state and no copy count, and never adds to the installed
+/// totals. It is read so a skill the agent already carries is reported as such,
+/// not taken for something the user installed, and so an interface can put it
+/// beside the installs it belongs with. Each directory is flat, one folder per
+/// skill, and a child without a readable `SKILL.md` is not a skill.
+pub fn read_builtin() -> BuiltInReadout {
+    let mut out = BuiltInReadout {
+        skills: Vec::new(),
+        findings: Vec::new(),
+        probes: Vec::new(),
+    };
+    // A vendor's own settings file switches its built-ins off, and it is the
+    // file the installed reader reads. Its findings are left to that reader: one
+    // unreadable settings file is one finding per scan, not two.
+    let toggles = read_toggles(&mut Vec::new());
+    for source in registry::BUILTIN_SKILL_SOURCES
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(dir) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
+        let display = paths::display(&dir);
+        if !paths::exists(&dir) {
+            out.probes.push(Probe {
+                path: display,
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            continue;
+        }
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) => {
+                out.probes.push(Probe {
+                    path: display.clone(),
+                    label: source.label.to_string(),
+                    result: ProbeResult::Unreadable,
+                    detail: Some(err.to_string()),
+                });
+                out.findings.push(
+                    Finding::new(
+                        FindingKind::ConfigUnreadable,
+                        format!("{} built-in skills cannot be read", source.label),
+                        format!("{display}: {err}. Its bundled skills are unknown, not none."),
+                        Provenance::new(display, None),
+                        None,
+                    )
+                    .about(source.owners.iter().copied()),
+                );
+                continue;
+            }
+        };
+        out.probes.push(Probe {
+            path: display,
+            label: source.label.to_string(),
+            result: ProbeResult::Found,
+            detail: None,
+        });
+        let Some(agent) = source.owners.first() else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        children.sort();
+        for path in children {
+            if !path.is_dir() {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(path.join("SKILL.md")) else {
+                continue;
+            };
+            let dir = paths::display(&path);
+            let dir_name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let front = parse_frontmatter(&text, &dir_name);
+            out.skills.push(BuiltInSkill {
+                name: front.name.clone(),
+                description: front.description,
+                agent: agent.to_string(),
+                dir: dir.clone(),
+                disabled: builtin_disabled(&toggles, agent, &front.name, &dir),
+                bytes: text.len() as u64,
+                lines: text.lines().count() as u64,
+            });
+        }
+    }
+    out.skills
+        .sort_by(|a, b| a.agent.cmp(&b.agent).then_with(|| a.name.cmp(&b.name)));
+    out
 }
 
 struct Acc {
@@ -70,41 +173,10 @@ fn removable_copy(
     matches!(place, Some(CopyPlace::Hub | CopyPlace::Config)) && inside(resolved)
 }
 
-/// Read every skills source from one registry table (see `mcp::read_all`).
-pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
-    let mut out = SkillsReadout {
-        skills: Vec::new(),
-        findings: Vec::new(),
-        probes: Vec::new(),
-    };
-    let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
-    let home = paths::home();
-    let home_real = fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
-    let installs = manifest::install_lock();
-    // The one shared skills directory every agent is encouraged to link into.
-    let shared_root = {
-        let dir = paths::expand("~/.agents/skills");
-        fs::canonicalize(&dir).unwrap_or(dir)
-    };
-    // Each owning agent's declared roots, canonicalised like a copy's real path
-    // so the two compare directly. The registry is the only source of this list.
-    let mut agent_roots: BTreeMap<&'static str, Vec<PathBuf>> = BTreeMap::new();
-    for source in tables.skills() {
-        for &owner in source.owners {
-            if agent_roots.contains_key(owner) {
-                continue;
-            }
-            let roots = registry::declared_roots_of(tables, owner, crate::platform::Os::current())
-                .into_iter()
-                .map(|raw| {
-                    let path = paths::root(raw);
-                    fs::canonicalize(&path).unwrap_or(path)
-                })
-                .collect();
-            agent_roots.insert(owner, roots);
-        }
-    }
-
+/// The per-app skill off-switches, read once. Both readers use the map: the
+/// settings file that switches an installed copy off also switches off a skill
+/// the vendor ships, so a built-in needs the same answer.
+fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet> {
     // Settings files that switch a skill off for one app. An entry in that file
     // leaves the skill installed: only that app skips it, so the skill is marked
     // rather than dropped from the inventory. An app can name a shared skill it
@@ -128,7 +200,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
         let raw = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) => {
-                out.findings.push(
+                findings.push(
                     Finding::new(
                         FindingKind::ConfigUnreadable,
                         format!("{} skill settings cannot be read", source.label),
@@ -181,7 +253,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 set.deny.extend(entries.deny);
             }
             Err(detail) => {
-                out.findings.push(
+                findings.push(
                     Finding::new(
                         FindingKind::ConfigUnrecognised,
                         format!(
@@ -197,6 +269,46 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
             }
         }
     }
+
+    toggles
+}
+
+/// Read every skills source from one registry table (see `mcp::read_all`).
+pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
+    let mut out = SkillsReadout {
+        skills: Vec::new(),
+        findings: Vec::new(),
+        probes: Vec::new(),
+    };
+    let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
+    let home = paths::home();
+    let home_real = fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
+    let installs = manifest::install_lock();
+    // The one shared skills directory every agent is encouraged to link into.
+    let shared_root = {
+        let dir = paths::expand("~/.agents/skills");
+        fs::canonicalize(&dir).unwrap_or(dir)
+    };
+    // Each owning agent's declared roots, canonicalised like a copy's real path
+    // so the two compare directly. The registry is the only source of this list.
+    let mut agent_roots: BTreeMap<&'static str, Vec<PathBuf>> = BTreeMap::new();
+    for source in tables.skills() {
+        for &owner in source.owners {
+            if agent_roots.contains_key(owner) {
+                continue;
+            }
+            let roots = registry::declared_roots_of(tables, owner, crate::platform::Os::current())
+                .into_iter()
+                .map(|raw| {
+                    let path = paths::root(raw);
+                    fs::canonicalize(&path).unwrap_or(path)
+                })
+                .collect();
+            agent_roots.insert(owner, roots);
+        }
+    }
+
+    let toggles = read_toggles(&mut out.findings);
 
     for source in tables
         .skills()
@@ -249,6 +361,12 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
         });
 
         for path in paths {
+            // A vendor's shipped library sits inside a hidden `.system` folder
+            // (Augure's CLI). It is read as built-in, never as an installed
+            // copy: the user did not put it there and an update replaces it.
+            if is_vendor_builtin(&path) {
+                continue;
+            }
             let meta = match fs::symlink_metadata(&path) {
                 Ok(m) => m,
                 Err(_) => continue,
@@ -638,6 +756,14 @@ pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
     Err(format!("no skill copy at {}", paths::display(&wanted)))
 }
 
+/// Whether a path belongs to a vendor's shipped library. By convention that is
+/// a hidden `.system` folder inside the agent's skills directory; the folders
+/// themselves are declared as built-in sources, so the same skill is never both
+/// installed and built in.
+fn is_vendor_builtin(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == ".system")
+}
+
 /// How deep a catalog may nest categories. Augure Desktop groups skills under
 /// one category, and a few under a second (`mlops/inference/<skill>`); the extra
 /// levels leave headroom without letting a malformed tree walk forever.
@@ -700,10 +826,74 @@ mod tests {
         .unwrap();
     }
 
-    /// Augure's libraries are category folders, not one directory per skill;
-    /// its built-ins sit under a hidden `.system`. A catalog walk must find both
-    /// and must stop at a skill root, or an example skill under `references/`
-    /// would be counted as installed.
+    /// A vendor's bundled skills are reported apart from the inventory: the
+    /// row carries the agent that ships it and the directory it lives in, and
+    /// the installed table does not gain a copy for it.
+    #[test]
+    fn a_builtin_source_reports_its_skills_without_a_copy() {
+        let home = std::env::temp_dir().join(format!("atb-skills-builtin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write_skill(
+            &home.join(".codex/skills/.system/skill-creator"),
+            "skill-creator",
+        );
+        crate::paths::with_home(&home, || {
+            let builtin = read_builtin();
+            let row = builtin
+                .skills
+                .iter()
+                .find(|skill| skill.name == "skill-creator")
+                .expect("the bundled skill is reported");
+            assert_eq!(row.agent, "codex");
+            assert_eq!(row.dir, "~/.codex/skills/.system/skill-creator");
+
+            // It is not in the installed inventory, and it has no copy there.
+            let tables = registry::tables_in(&crate::config::dir());
+            let installed = read_all(&tables);
+            assert!(!installed
+                .skills
+                .iter()
+                .any(|skill| skill.name == "skill-creator"));
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A catalog groups skills into category folders and must stop at a skill
+    /// root, or an example skill under `references/` would be counted as
+    /// installed. A hidden `.system` folder is still walked here; `read_all`
+    /// then sets it aside as built-in.
+    #[test]
+    fn a_vendors_system_folder_is_builtin_not_installed() {
+        let home = std::env::temp_dir().join(format!("atb-skills-system-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write_skill(
+            &home.join(".augure/skills/.system/review-agent"),
+            "review-agent",
+        );
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let installed = read_all(&tables);
+            assert!(
+                !installed
+                    .skills
+                    .iter()
+                    .any(|skill| skill.name == "review-agent"),
+                "a vendor system folder is not an installed copy"
+            );
+
+            let builtin = read_builtin();
+            let row = builtin
+                .skills
+                .iter()
+                .find(|skill| skill.name == "review-agent")
+                .expect("the built-in is reported");
+            assert_eq!(row.agent, "augure-cli");
+            assert_eq!(row.dir, "~/.augure/skills/.system/review-agent");
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// Augure's libraries are category folders, not one directory per skill.
     #[test]
     fn a_catalog_reads_category_folders_but_not_skill_resources() {
         let root = std::env::temp_dir().join(format!("atb-skills-catalog-{}", std::process::id()));
