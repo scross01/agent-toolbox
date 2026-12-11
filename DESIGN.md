@@ -33,7 +33,8 @@ search. A 212px left rail of engraved nav items, each with a tabular count. In
 the canvas: a four-counter state strip divided by vertical rules, one sentence of
 scan provenance beneath it, then the findings list — the exposed bearer token in
 `~/.codex/config.toml` sits first, in seal-red, with its path in mono. Below it,
-the dense agent table begins and continues past the fold. A 336px inspector on
+the agent grid: one mark per agent, tinted by install state, then the
+model-provider grid. A 336px inspector on
 the right shows the selected row's source file and line. No hero, no large
 illustration, no empty decorative space.
 
@@ -190,6 +191,9 @@ rescan is a defect.
 right-aligned tabular count in `--ink-muted`. Active item is marked by a 2px
 `--ink` left edge and `--ink` text, not a filled block. Footer holds scan
 provenance: `Scanned 14 locations · 3 min ago` plus a `Rescan` action.
+The Overview landing canvas is not a seventh destination: the rail masthead and
+the breadcrumb's `Agent Toolbox` both return to it, underlined on hover, so no
+destination is a dead end.
 
 Counts are **unfiltered totals** (see *Severity and state*, below): narrowing a
 table or the matrix never moves a rail count, so the badge can always be trusted
@@ -213,6 +217,17 @@ selected row, focus moves to the panel title rather than the page, and Escape
 returns to the view the click left.
 When nothing is selected it shows the scan's own provenance: which registry
 entries were probed and which paths were absent.
+
+**Overview.** The landing canvas does not repeat the inventory tables. After the
+state strip, provenance and the first findings, it shows two mark grids. The
+Agents grid has one tile per agent — the agent's own mark above its name —
+tinted by install state and nothing else: `--lamp-ok` installed, `--lamp-attention`
+config only, `--ink-faint` not installed, with a legend giving each count, and
+tiles ordered installed, config only, not installed. The Model providers grid
+follows, one tile per normalised endpoint, in the mark's own ink: a provider has
+no install state. Selecting a tile opens the destination that holds the row
+(Agents or Providers), selects that row so it scrolls into view, and opens the
+inspector — a tile promises details, so it reopens a panel closed with `⌘I`.
 
 **Navigation is flat.** Six destinations, no nesting, no tabs inside pages.
 Detail lives in the inspector, so the table never loses its place.
@@ -530,7 +545,8 @@ A deliberately small vocabulary; nothing is styled ad hoc.
   Sessions column is a count when Agents View reports one, a muted `×` when none of its
   providers parses that product, and `—` when it parses the product
   but reports no count. The mark means *unwatched*, the dash *unknown*, and
-  neither is a zero.
+  neither is a zero. When Agents View is unavailable the column is absent: with
+  no API to ask, every cell would say the same unknown.
 - **Matrix / JackField** — as specified above.
 - **Lamp** — glyph + word; the only status primitive.
 - **Stamp** — a compact engraved block in two roles: the three install states

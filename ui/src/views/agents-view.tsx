@@ -4,7 +4,7 @@ import { EmptyState } from "../empty-state";
 import { SURFACE_WORD, shortBinary } from "../format";
 import { Stamp } from "../lamps";
 import { reveal } from "../reveal";
-import type { Agent, Selection, Surface } from "../types";
+import type { Agent, Selection, Surface, UsageState } from "../types";
 import {
   compareRows,
   FilterBar,
@@ -40,14 +40,18 @@ export function AgentTable({
   agents,
   selection,
   onSelect,
-  compact,
+  usage,
 }: {
   agents: Agent[];
   selection: Selection;
   onSelect: (selection: Selection) => void;
-  compact?: boolean;
+  usage?: UsageState;
 }) {
   const [sort, setSort] = useState<{ key: keyof Agent | "state"; dir: 1 | -1 }>({ key: "name", dir: 1 });
+  // With Agents View unavailable there is nothing to report: every cell would
+  // be a dash or an unwatched mark, so the column goes rather than repeating
+  // the same unknown down the table.
+  const showSessions = usage?.available === true;
 
   const rows = useMemo(() => {
     const copy = [...agents];
@@ -93,9 +97,9 @@ export function AgentTable({
             {header("mcp_servers", "MCP", true)}
             {header("model_providers", "Providers", true)}
             {header("skills", "Skills", true)}
-            {header("sessions", "Sessions", true)}
-            {compact ? null : <th scope="col">Binary</th>}
-            {compact ? null : header("last_used", "Last used")}
+            {showSessions ? header("sessions", "Sessions", true) : null}
+            <th scope="col">Binary</th>
+            {header("last_used", "Last used")}
           </tr>
         </thead>
         <tbody>
@@ -174,28 +178,28 @@ export function AgentTable({
                     <span className="micro"> +{agent.skills_shared}</span>
                   ) : null}
                 </td>
-                <td className="num">
-                  {agent.sessions !== undefined ? (
-                    agent.sessions
-                  ) : agent.monitored === false ? (
-                    <span
-                      className="monitored-x"
-                      role="img"
-                      title="Agents View does not monitor this agent"
-                      aria-label="Not monitored by Agents View"
-                    >
-                      ×
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                {compact ? null : (
-                  <td className="mono" title={agent.binary ?? undefined}>
-                    {agent.binary ? shortBinary(agent.binary) : "—"}
+                {showSessions ? (
+                  <td className="num">
+                    {agent.sessions !== undefined ? (
+                      agent.sessions
+                    ) : agent.monitored === false ? (
+                      <span
+                        className="monitored-x"
+                        role="img"
+                        title="Agents View does not monitor this agent"
+                        aria-label="Not monitored by Agents View"
+                      >
+                        ×
+                      </span>
+                    ) : (
+                      "—"
+                    )}
                   </td>
-                )}
-                {compact ? null : <td className="mono">{agent.last_used ?? "—"}</td>}
+                ) : null}
+                <td className="mono" title={agent.binary ?? undefined}>
+                  {agent.binary ? shortBinary(agent.binary) : "—"}
+                </td>
+                <td className="mono">{agent.last_used ?? "—"}</td>
               </tr>
             );
           })}
@@ -304,7 +308,12 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
       ) : null}
 
       <div className="section" style={{ marginTop: "var(--space-5)" }}>
-        <AgentTable agents={agents} selection={selection} onSelect={onSelect} />
+        <AgentTable
+          agents={agents}
+          selection={selection}
+          onSelect={onSelect}
+          usage={snapshot.usage}
+        />
         {agents.length === 0 ? (
           narrowed ? (
             <EmptyState title="No agent matches this filter">

@@ -35,13 +35,23 @@ export function CommandPalette({
   }, []);
 
   const entries = useMemo<PaletteEntry[]>(() => {
-    // The same destinations the rail shows, in the same order.
-    const list: PaletteEntry[] = NAV.map(({ view, label }) => ({
-      id: `view-${view}`,
-      label,
-      kind: "Destination",
-      run: () => onNavigate(view),
-    }));
+    // The same destinations the rail shows, in the same order. Overview is not
+    // one of them (it is the landing canvas), so the palette names it first,
+    // where the rail masthead would take a reader back to it.
+    const list: PaletteEntry[] = [
+      {
+        id: "view-overview",
+        label: "Overview",
+        kind: "Destination",
+        run: () => onNavigate("overview"),
+      },
+      ...NAV.map(({ view, label }) => ({
+        id: `view-${view}`,
+        label,
+        kind: "Destination",
+        run: () => onNavigate(view),
+      })),
+    ];
     for (const agent of snapshot.agents.filter((a) => a.state !== "not_found")) {
       list.push({
         id: `agent-${agent.id}`,

@@ -200,6 +200,22 @@ button {
   font-weight: 550;
 }
 
+/* The breadcrumb's root is the way back to the Overview landing canvas: a
+   crumb, not a page action, so it keeps the crumb's type and gains an
+   underline on hover rather than a button frame. */
+.crumb-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--ink-muted);
+}
+
+.crumb-home:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .searchbox {
   margin-left: auto;
   display: flex;
@@ -297,7 +313,17 @@ button {
   padding: 0 16px 16px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 2px;
+  width: 100%;
+  text-align: left;
+}
+
+/* The masthead is the way back to Overview; underline it on hover so the
+   affordance is visible without a frame around the brand. */
+.rail-brand:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .rail-brand .name {
@@ -418,6 +444,75 @@ button {
 h2.title,
 h3.title {
   margin: 0;
+}
+
+/* ---------- overview mark grids ---------- */
+
+/* The landing canvas shows marks, not rows: one tile per agent and per model
+   provider, a shortcut into the destination table rather than a second copy
+   of it. Tiles keep the 6px region radius; only controls are 3px. */
+.markgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin-top: var(--space-3);
+}
+
+.marktile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 76px;
+  padding: 10px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--panel-inset);
+  color: var(--ink-muted);
+}
+
+.marktile:hover {
+  border-color: var(--rule-strong);
+  background: var(--panel-raised);
+  color: var(--ink);
+}
+
+.marktile.selected {
+  border-color: var(--ink);
+  background: var(--selection);
+}
+
+.marktile .tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ink-muted);
+}
+
+.marktile:hover .tile-name {
+  color: var(--ink);
+}
+
+/* The tint is the install state and nothing else, so the grid reads as a
+   status map: the mark carries the lamp, the name stays ink. */
+.marktile.installed .agentmark {
+  color: var(--lamp-ok);
+}
+
+.marktile.config_only .agentmark {
+  color: var(--lamp-attention);
+}
+
+.marktile.not_found .agentmark {
+  color: var(--ink-faint);
+}
+
+.marktile.not_found .tile-name {
+  color: var(--ink-faint);
 }
 
 .sr-only {

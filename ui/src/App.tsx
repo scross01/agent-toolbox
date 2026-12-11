@@ -265,6 +265,14 @@ export default function App() {
     setView(step.view);
     setReturnView(step.returnView);
   }, []);
+  // The Overview tiles promise details, not just a selection: the inspector
+  // may have been closed with ⌘I, and a selection it does not show is not what
+  // the tile meant. Only the landing canvas reopens it; a table row keeps the
+  // reader's choice.
+  const selectInInspector = useCallback((next: Selection) => {
+    setSelection(next);
+    setInspectorOpen(true);
+  }, []);
   const followFromPanel = useCallback(
     (next: View) => {
       const step = followView(view, next, returnView);
@@ -360,7 +368,20 @@ export default function App() {
     <div className={`app ${inspectorOpen ? "" : "inspector-closed"}`}>
       <header className="topstrip">
         <div className="breadcrumb">
-          <span>Agent Toolbox</span>
+          {/* The brand is the way back to the landing canvas: the rail's six
+              destinations leave it, and Escape only undoes a name click. */}
+          {view === "overview" ? (
+            <span>Agent Toolbox</span>
+          ) : (
+            <button
+              type="button"
+              className="crumb-home"
+              title="Back to Overview"
+              onClick={() => goTo("overview")}
+            >
+              Agent Toolbox
+            </button>
+          )}
           <span aria-hidden="true">/</span>
           <b>{NAV.find((item) => item.view === view)?.label ?? "Overview"}</b>
           {word ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {word.toLowerCase()}</span> : null}
@@ -404,10 +425,16 @@ export default function App() {
       </header>
 
       <aside className="rail" aria-label="Navigation rail">
-        <div className="rail-brand">
+        <button
+          type="button"
+          className="rail-brand"
+          title="Back to Overview"
+          aria-label="Overview"
+          onClick={() => goTo("overview")}
+        >
           <span className="name">Agent Toolbox</span>
           <span className="ver">atb 0.1.0 · {snapshot.host}</span>
-        </div>
+        </button>
         <nav className="rail-nav" aria-label="Destinations">
           {NAV.map((item) => {
             const count =
@@ -474,7 +501,7 @@ export default function App() {
         {/* Keyed by the destination: a caught render error belongs to the
             view that threw and must not follow the user to the next one. */}
         <Boundary label="This view" key={view}>
-          {view === "overview" ? <Overview {...shared} /> : null}
+          {view === "overview" ? <Overview {...shared} onSelect={selectInInspector} /> : null}
           {view === "agents" ? <AgentsView {...shared} /> : null}
           {view === "mcp" ? <McpView {...shared} /> : null}
           {view === "providers" ? <ProvidersView {...shared} /> : null}
