@@ -358,6 +358,11 @@ button {
   margin-top: 32px;
 }
 
+::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
 .section-head {
   display: flex;
   align-items: center;
@@ -371,6 +376,24 @@ button {
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
+}
+
+/* A section title is a heading in the outline and a span on screen. */
+h2.title,
+h3.title {
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* state strip */
@@ -847,7 +870,7 @@ table.jack th.agent-col.on {
   background: var(--selection);
 }
 
-table.jack td.name .servername {
+table.jack th.name .servername {
   max-width: 100%;
   overflow: hidden;
   font-family: inherit;
@@ -858,7 +881,7 @@ table.jack td.name .servername {
   white-space: nowrap;
 }
 
-table.jack td.name .servername:hover {
+table.jack th.name .servername:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -880,7 +903,7 @@ table.jack th.agent-col .short {
   letter-spacing: 0.04em;
 }
 
-table.jack td.name {
+table.jack th.name {
   position: sticky;
   left: 0;
   z-index: 1;
@@ -893,7 +916,7 @@ table.jack td.name {
   border-right: 1px solid var(--rule);
 }
 
-table.jack tbody tr:hover td.name {
+table.jack tbody tr:hover th.name {
   background: var(--panel-raised);
 }
 
@@ -901,7 +924,7 @@ table.jack tbody tr:hover td.name {
    selections must not look alike: a row tints the whole line, a port wears a
    ring. */
 table.jack tbody tr.rowsel td,
-table.jack tbody tr.rowsel:hover td.name {
+table.jack tbody tr.rowsel:hover th.name {
   background: var(--selection);
 }
 
@@ -1908,7 +1931,7 @@ button.listname:hover {
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--scrim);
 }
 
 .manifest {

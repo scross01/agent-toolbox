@@ -14,7 +14,7 @@ export function EmptyState({
 }) {
   return (
     <div className="empty">
-      <span className="title">{title}</span>
+      <h2 className="title">{title}</h2>
       <p>{children}</p>
       {action}
     </div>

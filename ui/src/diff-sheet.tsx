@@ -65,7 +65,7 @@ export function DiffSheet({
           Cancel
         </button>
         <button className="btn primary" disabled={busy} onClick={onApply}>
-          {busy ? "Applying…" : "Apply diff"}
+          {busy ? <span role="status">Applying…</span> : "Apply diff"}
         </button>
       </div>
     </div>

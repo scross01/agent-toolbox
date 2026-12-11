@@ -134,7 +134,9 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
         onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
       >
         {label}
-        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+        {sort.key === key ? (
+          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
+        ) : null}
       </button>
     </th>
   );
@@ -233,7 +235,6 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                             endpoint={provider.endpoint}
                             name={provider.name}
                             size={14}
-                            title={provider.name}
                           />
                           {provider.name}
                         </span>
@@ -272,7 +273,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                                       onNavigate("agents");
                                     }}
                                   >
-                                    <AgentMark id={id} size={14} title={agentName(id)} />
+                                    <AgentMark id={id} size={14} />
                                   </button>
                                   <span>{agentName(id)}</span>
                                 </span>

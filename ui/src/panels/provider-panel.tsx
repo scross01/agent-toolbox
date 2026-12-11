@@ -138,7 +138,11 @@ export function ProviderPanel({
       ))}
 
       {openError ? (
-        <p className="mono" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        <p
+          role="alert"
+          className="mono"
+          style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+        >
           {openError}
         </p>
       ) : null}

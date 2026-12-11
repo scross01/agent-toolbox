@@ -65,12 +65,16 @@ export function SkillManifestSheet({ path, onClose }: { path: string; onClose: (
 
         <div className="manifest-body">
           {error ? (
-            <p className="value plain" style={{ color: "var(--lamp-broken)" }}>
+            <p role="alert" className="value plain" style={{ color: "var(--lamp-broken)" }}>
               {error}
             </p>
           ) : null}
 
-          {!error && !manifest ? <p className="dim">Reading SKILL.md…</p> : null}
+          {!error && !manifest ? (
+            <p role="status" className="dim">
+              Reading SKILL.md…
+            </p>
+          ) : null}
 
           {manifest ? (
             <>

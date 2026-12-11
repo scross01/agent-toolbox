@@ -90,6 +90,7 @@ export function AgentPanel({
           .map((surface) => (
             <span key={surface.surface} className={`stamp ${surface.state}`}>
               {SURFACE_WORD[surface.surface]}
+              {surface.state === "config_only" ? " · config only" : ""}
             </span>
           ))}
       </div>

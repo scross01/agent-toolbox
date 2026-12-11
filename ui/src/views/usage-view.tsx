@@ -163,7 +163,7 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
   return (
     <div className="section" style={{ marginTop: "var(--space-7)" }}>
       <div className="section-head">
-        <span className="title">Agents View endpoint</span>
+        <h2 className="title">Agents View endpoint</h2>
         <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
           {config.agentsview_url ? "set in config" : "auto-detected"}
         </span>
@@ -182,6 +182,8 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
       >
         <input
           aria-label="Agents View endpoint"
+          aria-invalid={Boolean(error)}
+          aria-describedby="endpoint-error"
           className="endpoint-input"
           placeholder={config.default_url}
           spellCheck={false}
@@ -204,11 +206,16 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
         </button>
       </form>
       {error ? (
-        <p className="faint" style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}>
+        <p
+          id="endpoint-error"
+          role="alert"
+          className="faint"
+          style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}
+        >
           {error}
         </p>
       ) : saved ? (
-        <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+        <p role="status" className="faint" style={{ marginTop: "var(--space-2)" }}>
           Saved. The endpoint takes effect on the next scan.
         </p>
       ) : null}
@@ -262,7 +269,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
 
         <div className="section" style={{ marginTop: "var(--space-5)" }}>
           <div className="section-head">
-            <span className="title">{copy.title}</span>
+            <h2 className="title">{copy.title}</h2>
           </div>
           <p className="dim" style={{ marginTop: "var(--space-3)" }}>
             {copy.body}
@@ -359,7 +366,9 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
       >
         {label}
-        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+        {sort.key === key ? (
+          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
+        ) : null}
       </button>
     </th>
   );
@@ -480,7 +489,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
                   <tr key={agent.id}>
                     <td className="strong">
                       <span className="namecell">
-                        <AgentMark id={agent.id} size={14} title={agent.name} />
+                        <AgentMark id={agent.id} size={14} />
                         {agent.name}
                       </span>
                     </td>

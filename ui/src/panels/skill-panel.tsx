@@ -266,6 +266,7 @@ export function SkillPanel({
                     {redundant.length ? (
                       <span
                         className="redundant"
+                        role="note"
                         tabIndex={0}
                         title={`${redundant.map(agentName).join(", ")} already ${
                           redundant.length === 1 ? "reaches" : "reach"

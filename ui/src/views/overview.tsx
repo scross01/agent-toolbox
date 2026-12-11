@@ -79,7 +79,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
 
       <div className="section">
         <div className="section-head">
-          <span className="title">Agents</span>
+          <h2 className="title">Agents</h2>
           <span className="micro" style={{ marginLeft: "auto" }}>
             {agents.length} detected
           </span>

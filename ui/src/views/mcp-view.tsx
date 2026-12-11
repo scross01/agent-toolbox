@@ -181,6 +181,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
       <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <div className="matrix-wrap">
           <table className="jack" ref={tableRef} onKeyDown={onPortKey}>
+            <caption className="sr-only">MCP servers by agent</caption>
             <thead>
               <tr>
                 <th className="corner" scope="col">
@@ -196,7 +197,6 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       className="agent-head"
                       title={`Open ${agent.name}`}
                       aria-label={`Open ${agent.name}`}
-                      aria-pressed={agentSelected(agent.id)}
                       onClick={() => {
                         onSelect({ kind: "agent", id: agent.id });
                         onNavigate("agents");
@@ -212,11 +212,10 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
               {names.map((name) => {
                 return (
                 <tr key={name} className={rowSelected(name) ? "rowsel" : ""}>
-                  <td className="name">
+                  <th scope="row" className="name">
                     <button
                       className="servername"
                       title={`Overview of ${name}`}
-                      aria-pressed={rowSelected(name)}
                       onClick={() => onSelect({ kind: "server_overview", name })}
                     >
                       {name}
@@ -233,7 +232,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                         </Lamp>
                       </span>
                     ) : null}
-                  </td>
+                  </th>
                   {agents.map((agent) => {
                     const server = lookup(name, agent.id);
                     const state: PortState = portState(server, divergent.has(name));

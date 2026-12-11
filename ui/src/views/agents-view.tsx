@@ -22,6 +22,7 @@ function SurfaceChips({ agent }: { agent: Agent }) {
           className={`stamp ${installed.length ? "installed" : "config_only"}`}
         >
           {SURFACE_WORD[surface.surface]}
+          {installed.length ? "" : " · config only"}
         </span>
       ))}
     </span>
@@ -80,7 +81,9 @@ export function AgentTable({
         onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
       >
         {label}
-        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+        {sort.key === key ? (
+          <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span>
+        ) : null}
       </button>
     </th>
   );
@@ -122,7 +125,7 @@ export function AgentTable({
               >
                 <td className="strong">
                   <span className="namecell">
-                    <AgentMark id={agent.id} size={14} title={agent.name} />
+                    <AgentMark id={agent.id} size={14} />
                     {agent.name}
                     {agent.discontinued ? (
                       <span className="micro">discontinued</span>

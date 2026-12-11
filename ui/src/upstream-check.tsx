@@ -33,11 +33,15 @@ export function UpstreamCheck({ path }: { path: string }) {
         {busy ? "Checking…" : "Check upstream"}
       </button>
       {error ? (
-        <span className="checkresult" style={{ color: "var(--lamp-broken)" }}>
+        <span className="checkresult" role="alert" style={{ color: "var(--lamp-broken)" }}>
           {error}
         </span>
       ) : null}
-      {result ? <CheckResult check={result} /> : null}
+      {result ? (
+        <span role="status">
+          <CheckResult check={result} />
+        </span>
+      ) : null}
     </span>
   );
 }

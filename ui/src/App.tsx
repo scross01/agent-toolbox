@@ -98,7 +98,9 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [applying, setApplying] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  // A failure is an alert, a confirmation a status: a screen reader should not
+  // read "Apply failed" as quietly as "Applied".
+  const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   // Only the newest request of each kind may install its result: an older
   // response arriving late must not replace a newer snapshot or diff.
   const scanGeneration = useRef(0);
@@ -122,7 +124,7 @@ export default function App() {
       setSelection((current) => reconcileSelection(current, next.snapshot));
     } catch (error) {
       if (mine !== scanGeneration.current) return;
-      setToast(`Scan failed: ${String(error)}`);
+      setToast({ text: `Scan failed: ${String(error)}`, error: true });
     } finally {
       if (mine === scanGeneration.current) setScanning(false);
     }
@@ -181,7 +183,8 @@ export default function App() {
       const next = await build();
       if (mine === planGeneration.current) setPlan(next);
     } catch (error) {
-      if (mine === planGeneration.current) setToast(`Cannot compute a diff: ${String(error)}`);
+      if (mine === planGeneration.current)
+        setToast({ text: `Cannot compute a diff: ${String(error)}`, error: true });
     }
   }, []);
 
@@ -216,12 +219,13 @@ export default function App() {
       const op = plan.op;
       const applied = await applyPlan(plan.id);
       setPlan(null);
-      setToast(
-        `Applied ${op}. Backup kept${applied.backup ? ` at ${applied.backup}` : ""}; undo with atb undo.`,
-      );
+      setToast({
+        text: `Applied ${op}. Backup kept${applied.backup ? ` at ${applied.backup}` : ""}; undo with atb undo.`,
+        error: false,
+      });
       await refresh();
     } catch (error) {
-      setToast(`Apply failed: ${String(error)}`);
+      setToast({ text: `Apply failed: ${String(error)}`, error: true });
     } finally {
       setApplying(false);
     }
@@ -331,6 +335,8 @@ export default function App() {
           className="iconbtn"
           onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}
           title="Row density"
+          aria-label="Row density"
+          aria-pressed={density === "compact"}
         >
           {density === "compact" ? "Compact" : "Comfortable"}
         </button>
@@ -338,6 +344,8 @@ export default function App() {
           className="iconbtn"
           onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           title="Theme"
+          aria-label="Theme"
+          aria-pressed={theme === "light"}
         >
           {theme === "dark" ? "Daylight" : "Night"}
         </button>
@@ -355,7 +363,7 @@ export default function App() {
         </button>
       </header>
 
-      <aside className="rail">
+      <aside className="rail" aria-label="Navigation rail">
         <div className="rail-brand">
           <span className="name">Agent Toolbox</span>
           <span className="ver">atb 0.1.0 · {snapshot.host}</span>
@@ -464,8 +472,8 @@ export default function App() {
       ) : null}
 
       {toast ? (
-        <div className="toast" role="status">
-          <span>{toast}</span>
+        <div className="toast" role={toast.error ? "alert" : "status"}>
+          <span>{toast.text}</span>
           <button className="iconbtn" onClick={() => setToast(null)}>
             Dismiss
           </button>

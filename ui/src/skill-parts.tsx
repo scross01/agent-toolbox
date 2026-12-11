@@ -497,7 +497,10 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
             title={`${name} · ${REACH_WORD[kind]} · ${copy.dir}${note}${
               switchedOff ? " · switched off in the app" : ""
             }`}
-            aria-label={switchedOff ? `${name}: switched off in the app` : undefined}
+            role="img"
+            aria-label={`${name}: ${REACH_WORD[kind]}${note}${
+              switchedOff ? " · switched off in the app" : ""
+            }`}
           >
             <AgentMark id={id} size={11} />
           </span>
