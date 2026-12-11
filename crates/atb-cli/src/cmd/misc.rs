@@ -5,7 +5,9 @@ use atb_core::{scan, write};
 use std::path::PathBuf;
 
 pub(crate) fn snapshot(out: Option<PathBuf>) -> i32 {
-    let snap = scan::scan();
+    // The same snapshot the window and the server hand the interface, so
+    // `--out` writes a file the static build can read without losing usage.
+    let snap = scan::scan_with_usage(atb_core::usage::fetch());
     let text = serde_json::to_string_pretty(&snap).unwrap_or_default();
     match out {
         Some(path) => {

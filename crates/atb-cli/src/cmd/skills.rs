@@ -331,22 +331,9 @@ fn verify_every(json: bool, p: &Paint) -> i32 {
     every_code(&checks)
 }
 
-/// Changed outranks not-checked: a difference is a fact, an unreachable GitHub
-/// is a limit.
+/// The aggregate policy lives in the core, beside the per-check code.
 fn every_code(checks: &[skills::InstallVerification]) -> i32 {
-    if checks
-        .iter()
-        .any(|check| check.state == skills::VerifyState::Changed)
-    {
-        1
-    } else if checks
-        .iter()
-        .any(|check| check.state == skills::VerifyState::Unknown)
-    {
-        3
-    } else {
-        0
-    }
+    skills::verify::every_exit_code(checks.iter().map(|check| check.state))
 }
 
 /// Print one skill's SKILL.md as the panel's viewer shows it: the frontmatter

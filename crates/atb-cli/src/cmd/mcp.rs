@@ -258,7 +258,7 @@ fn delegate_delete(
             return 3;
         }
     };
-    let code = run_delegated(vendor, &["mcp", "remove", name]);
+    let code = run_delegated(vendor, &["mcp", "remove", name], json);
     if code != 0 {
         if let Err(error) = guard.rollback() {
             eprintln!("atb: could not restore the file after {vendor} failed: {error}");
@@ -268,7 +268,7 @@ fn delegate_delete(
     match guard.commit() {
         Ok(applied) => {
             if json {
-                emit_json(&view_json(&view, true, Some(&applied.id), None));
+                emit_json(&view_json(&view, true, Some(&applied), None));
             } else {
                 eprintln!(
                     "atb: applied · journal {} · backup {}",
@@ -313,7 +313,7 @@ pub(crate) fn show_and_apply(
     match write::apply(&plan) {
         Ok(applied) => {
             if json {
-                emit_json(&view_json(&view, true, Some(&applied.id), None));
+                emit_json(&view_json(&view, true, Some(&applied), None));
             } else {
                 print_plan(&view, p);
                 eprintln!(
@@ -337,7 +337,7 @@ pub(crate) fn show_and_apply(
 fn view_json(
     view: &PlanView,
     applied: bool,
-    id: Option<&str>,
+    result: Option<&atb_core::write::Applied>,
     error: Option<&str>,
 ) -> serde_json::Value {
     let mut value = serde_json::json!({
@@ -347,8 +347,15 @@ fn view_json(
         "redactions": view.redactions,
         "applied": applied,
     });
-    if let Some(id) = id {
-        value["id"] = serde_json::json!(id);
+    // The applied write serializes itself, so this envelope carries the same
+    // `id`, `target` and `backup` the window and the server return, and no
+    // shell can leave the backup out.
+    if let Some(result) = result {
+        if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(result) {
+            for (key, field) in fields {
+                value[key] = field;
+            }
+        }
     }
     if let Some(error) = error {
         value["error"] = serde_json::json!(error);
@@ -392,11 +399,17 @@ fn delegable(change: Change) -> bool {
 /// so a server name with a space stays one name. Only a vendor exit of 0 is a
 /// success: the rest is an operation that did not complete, never a finding
 /// severity this tool did not compute.
-fn run_delegated(program: &str, args: &[&str]) -> i32 {
+fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
     let shown: Vec<&str> = std::iter::once(program)
         .chain(args.iter().copied())
         .collect();
-    println!("$ {}", shown.join(" "));
+    // With `--json` stdout carries the envelope alone; the command line is for
+    // a reader, so it goes to stderr.
+    if json {
+        eprintln!("$ {}", shown.join(" "));
+    } else {
+        println!("$ {}", shown.join(" "));
+    }
     match std::process::Command::new(program).args(args).status() {
         Ok(status) if status.success() => 0,
         Ok(status) => {
@@ -418,7 +431,31 @@ fn run_delegated(program: &str, args: &[&str]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{delegable, Change};
+    use super::{delegable, view_json, Change};
+    use atb_core::edit::PlanView;
+    use atb_core::write::Applied;
+
+    /// An apply envelope names the journal entry and the backup, exactly as the
+    /// window and the server do.
+    #[test]
+    fn an_apply_envelope_carries_the_backup() {
+        let view = PlanView {
+            id: "plan-1".into(),
+            target: "~/.claude.json".into(),
+            op: "disable brave".into(),
+            diff: Vec::new(),
+            redactions: 0,
+        };
+        let applied = Applied {
+            id: "journal-7".into(),
+            target: "~/.claude.json".into(),
+            backup: "/tmp/atb/backup-7".into(),
+        };
+        let value = view_json(&view, true, Some(&applied), None);
+        assert_eq!(value["applied"], true);
+        assert_eq!(value["id"], "journal-7");
+        assert_eq!(value["backup"], "/tmp/atb/backup-7");
+    }
 
     /// Only an explicit delete is delegated. A disable is a toggle in the file;
     /// the vendor would remove the definition instead.

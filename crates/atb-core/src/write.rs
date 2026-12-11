@@ -176,7 +176,9 @@ impl Plan {
     }
 }
 
-#[derive(Debug)]
+/// What one applied write produced. Serialized by every shell, so the JSON of
+/// an apply cannot differ between the CLI, the window and the server.
+#[derive(Debug, Serialize)]
 pub struct Applied {
     pub id: String,
     pub target: String,
@@ -932,6 +934,21 @@ pub fn diff_lines(before: &str, after: &str) -> Vec<DiffLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every shell serializes this one shape, so all three name the journal
+    /// entry and the backup the same way.
+    #[test]
+    fn applied_serializes_its_id_target_and_backup() {
+        let applied = Applied {
+            id: "journal-3".into(),
+            target: "/home/u/.claude.json".into(),
+            backup: "/home/u/.agent-toolbox/backups/3".into(),
+        };
+        let value = serde_json::to_value(&applied).unwrap();
+        assert_eq!(value["id"], "journal-3");
+        assert_eq!(value["target"], "/home/u/.claude.json");
+        assert_eq!(value["backup"], "/home/u/.agent-toolbox/backups/3");
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("atb-write-{name}-{}", std::process::id()));

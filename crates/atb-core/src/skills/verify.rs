@@ -79,6 +79,21 @@ impl VerifyState {
     }
 }
 
+/// One code for a set of checks: changed outranks unknown, because a difference
+/// is a fact and an unreachable upstream is a limit. Kept beside the per-check
+/// code so the aggregate cannot drift from it.
+pub fn every_exit_code(states: impl IntoIterator<Item = VerifyState>) -> i32 {
+    let mut code = 0;
+    for state in states {
+        match state.exit_code() {
+            1 => return 1,
+            3 => code = 3,
+            _ => {}
+        }
+    }
+    code
+}
+
 /// One file that differs, and every way it differs. A file can be wrong in
 /// more than one way at once: an edited script whose bit also changed names
 /// both, so one run is enough to know what to fix.
@@ -884,5 +899,27 @@ mod tests {
         assert_eq!(VerifyState::Match.exit_code(), 0);
         assert_eq!(VerifyState::Changed.exit_code(), 1);
         assert_eq!(VerifyState::Unknown.exit_code(), 3);
+    }
+
+    #[test]
+    fn the_aggregate_is_changed_then_unknown_then_match() {
+        assert_eq!(every_exit_code([]), 0);
+        assert_eq!(every_exit_code([VerifyState::Match]), 0);
+        assert_eq!(
+            every_exit_code([VerifyState::Match, VerifyState::Unknown]),
+            3
+        );
+        assert_eq!(
+            every_exit_code([VerifyState::Unknown, VerifyState::Changed]),
+            1
+        );
+        assert_eq!(
+            every_exit_code([
+                VerifyState::Match,
+                VerifyState::Unknown,
+                VerifyState::Changed
+            ]),
+            1
+        );
     }
 }
