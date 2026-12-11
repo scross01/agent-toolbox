@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
@@ -6,6 +7,28 @@ import { ProviderMark, providerAuthWord } from "../provider-mark";
 import { SkillList } from "../skill-parts";
 import type { Agent, McpServer, Selection, Snapshot, View } from "../types";
 import { providerKey } from "../view-shared";
+
+/// A part of the panel that folds. The header stays, so a long list of servers
+/// or skills cannot push the next section out of reach.
+function FoldSection({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="fold">
+      <button
+        type="button"
+        className="foldhead micro"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <span className={open ? "caret open" : "caret"} aria-hidden="true">
+          ▸
+        </span>
+        {label}
+      </button>
+      {open ? <div className="foldbody">{children}</div> : null}
+    </section>
+  );
+}
 
 /// The agent's own panel: what it is, where it lives, and what it wires up.
 export function AgentPanel({
@@ -177,8 +200,7 @@ export function AgentPanel({
         </span>
       </div>
 
-      <div className="field">
-        <span className="micro">MCP servers · {agentMcp.length} own</span>
+      <FoldSection label={`MCP servers · ${agentMcp.length} own`}>
         {agentMcp.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None configured in this agent's own files.
@@ -201,10 +223,7 @@ export function AgentPanel({
             }
           />
         )}
-      </div>
-
-      <div className="field">
-        <span className="micro">
+        <span className="micro dim">
           Also reads · {agentMcpShared.length} MCP{" "}
           {agentMcpShared.length === 1 ? "server" : "servers"}
         </span>
@@ -228,41 +247,41 @@ export function AgentPanel({
             }
           />
         )}
-      </div>
+      </FoldSection>
 
-      <div className="field">
-        <span className="micro">Skills · {agentSkills.length} own</span>
+      <FoldSection label={`Skills · ${agentSkills.length} own`}>
         {agentSkills.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             None installed in this agent's own directories.
           </span>
         ) : (
-          <SkillList
-            entries={agentSkills}
-            agentId={agent.id}
-            appName={agent.name}
-            onDelete={onSkillDelete}
-            onUnlink={onSkillUnlink}
-            onOpen={(name) => open({ kind: "skill", name }, "skills")}
-          />
+          <div className="skillrows">
+            <SkillList
+              entries={agentSkills}
+              agentId={agent.id}
+              appName={agent.name}
+              onDelete={onSkillDelete}
+              onUnlink={onSkillUnlink}
+              onOpen={(name) => open({ kind: "skill", name }, "skills")}
+            />
+          </div>
         )}
-      </div>
-
-      <div className="field">
-        <span className="micro">Also reads · {agentSkillsShared.length} skills</span>
+        <span className="micro dim">Also reads · {agentSkillsShared.length} skills</span>
         {agentSkillsShared.length === 0 ? (
           <span className="value plain" style={{ color: "var(--ink-faint)" }}>
             No other agent's skills directory is read.
           </span>
         ) : (
-          <SkillList
-            entries={agentSkillsShared}
-            agentId={agent.id}
-            appName={agent.name}
-            onOpen={(name) => open({ kind: "skill", name }, "skills")}
-          />
+          <div className="skillrows">
+            <SkillList
+              entries={agentSkillsShared}
+              agentId={agent.id}
+              appName={agent.name}
+              onOpen={(name) => open({ kind: "skill", name }, "skills")}
+            />
+          </div>
         )}
-      </div>
+      </FoldSection>
     </>
   );
 }

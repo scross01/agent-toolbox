@@ -1129,6 +1129,51 @@ table.jack tbody tr.rowsel:hover td.name {
   gap: 4px;
 }
 
+/* A folded part of the panel. The rule above it marks where its own setup
+   starts; the header stays when the rows fold away, so the counts do too. */
+.fold {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.foldhead {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--heading);
+  cursor: pointer;
+}
+
+.foldhead:hover {
+  color: var(--ink);
+}
+
+/* The caret points right when folded and down when open. */
+.foldhead .caret {
+  display: inline-block;
+  font-size: 9px;
+  transition: transform 120ms ease;
+}
+
+.foldhead .caret.open {
+  transform: rotate(90deg);
+}
+
+.foldbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
 .field .value {
   font-family: var(--mono);
   font-size: 11.5px;
@@ -1395,6 +1440,12 @@ button.listname:hover {
 
 .inspectrow + .inspectrow {
   border-top: 1px solid var(--rule);
+}
+
+/* The agent panel's skill rows carry no rule of their own: the fold and its
+   group labels already separate them, so the list reads as one block. */
+.skillrows .inspectrow + .inspectrow {
+  border-top: 0;
 }
 
 .inspecttop {
