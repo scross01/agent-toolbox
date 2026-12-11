@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AgentMark } from "./agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./format";
 import { agentName } from "./view-shared";
@@ -186,16 +186,31 @@ export function FindingList({
   /** Rows to show; the array itself stays complete. */
   limit?: number;
 }) {
-  const shown = limit === undefined ? findings : findings.slice(0, limit);
+  // One pass builds both the per-severity groups and the position map: the
+  // groups used to re-filter the whole list per severity, and each row looked
+  // its index up with indexOf.
   const groups: Array<{ severity: Severity; label: string }> = [
     { severity: "blocker", label: "Blockers" },
     { severity: "attention", label: "Attention" },
     { severity: "note", label: "Notes" },
   ];
+  const { grouped, position } = useMemo(() => {
+    const shown = limit === undefined ? findings : findings.slice(0, limit);
+    const by = new Map<Severity, Finding[]>([
+      ["blocker", []],
+      ["attention", []],
+      ["note", []],
+    ]);
+    for (const finding of shown) by.get(finding.severity)?.push(finding);
+    return {
+      grouped: by,
+      position: new Map(findings.map((finding, index) => [finding, index])),
+    };
+  }, [findings, limit]);
   return (
     <div>
       {groups.map(({ severity, label }) => {
-        const group = shown.filter((f) => f.severity === severity);
+        const group = grouped.get(severity) ?? [];
         const total = totals?.[severity] ?? group.length;
         if (total === 0) return null;
         return (
@@ -211,7 +226,7 @@ export function FindingList({
               ) : null}
             </div>
             {group.map((finding) => {
-              const index = findings.indexOf(finding);
+              const index = position.get(finding) ?? 0;
               return (
                 <FindingRow
                   key={`${finding.kind}-${finding.evidence.file}-${index}`}

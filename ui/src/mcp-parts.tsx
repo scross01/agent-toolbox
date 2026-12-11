@@ -3,6 +3,21 @@ import { shortPath, TRANSPORT_WORD } from "./format";
 import { PowerIcon, TrashIcon } from "./icons";
 import type { McpServer } from "./types";
 
+/// Every declaration of one server name for one agent, keyed `${name}:${agent}`.
+/// The matrix asks this once per cell and once per arrow-key step, so it is
+/// built once per snapshot instead of filtering the whole list each time.
+/// Declarations keep their input order: the first is the port's target.
+export function indexServers(servers: McpServer[]): Map<string, McpServer[]> {
+  const index = new Map<string, McpServer[]>();
+  for (const server of servers) {
+    const key = `${server.name}:${server.agent}`;
+    const rows = index.get(key);
+    if (rows) rows.push(server);
+    else index.set(key, [server]);
+  }
+  return index;
+}
+
 /// MCP servers use the same two-line rows as skills. The state is the group
 /// heading (a disabled server is not an error, just off), which leaves the row
 /// free for the name, the transport and the file it came from.

@@ -450,18 +450,32 @@ function ReachCapsule({
 
 export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }) {
   const copies = skill.copies;
-  const ids = Array.from(new Set(copies.flatMap((copy) => copy.agents)));
+  // The reach of every agent is the same for every mark, so it is computed once
+  // per copy list rather than once per mark per row.
+  const { ids, reach } = useMemo(() => {
+    const next = Array.from(new Set(copies.flatMap((copy) => copy.agents)));
+    return {
+      ids: next,
+      reach: new Map(next.map((id) => [id, reachFor(copies, id)] as const)),
+    };
+  }, [copies]);
+  // Marks name agents in a stable order; one lookup table serves the sort and
+  // the labels.
+  const agentById = useMemo(
+    () => new Map(allAgents.map((agent) => [agent.id, agent.name])),
+    [allAgents],
+  );
   const off = skill.disabled_in ?? [];
   // The ~/.agents hub is read by most agents, so its agents are one capsule with
   // a count rather than a wall of brand marks: the strip stays a provenance
   // line. An agent an app switched off is not part of the group — it is drawn on
   // its own, muted, because the capsule means "loads this skill".
   const hub = copies.find((copy) => !copy.owners.length && copy.place === "hub");
-  const hubIds = hub ? ids.filter((id) => reachFor(copies, id)?.copy === hub) : [];
+  const hubIds = hub ? ids.filter((id) => reach.get(id)?.copy === hub) : [];
   const grouped = hubIds.filter((id) => !off.includes(id));
   const capsule = hub && grouped.length > 1 ? { copy: hub, agents: grouped } : null;
   const inCapsule = new Set(capsule?.agents ?? []);
-  const nameOf = (id: string) => agentName(allAgents, id);
+  const nameOf = (id: string) => agentById.get(id) ?? id;
   // Marks read in agent-name order, and the group comes last: the capsule is the
   // remainder of the strip, not the first agent in it.
   const marks = ids
@@ -475,10 +489,9 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
   return (
     <span className="reach" aria-label={`Visible to ${ids.length} agents`}>
       {marks.map((id) => {
-        const agent = allAgents.find((a) => a.id === id);
-        const reach = reachFor(copies, id);
-        if (!reach) return null;
-        const { copy, kind } = reach;
+        const found = reach.get(id);
+        if (!found) return null;
+        const { copy, kind } = found;
         // The setting lives in the app's own file, so the mark for that agent
         // greys out; the row keeps its state and the copy is still counted.
         const switchedOff = off.includes(id);
@@ -489,7 +502,7 @@ export function Reach({ skill, allAgents }: { skill: Skill; allAgents: Agent[] }
             : copy.mismatch
               ? " · name ≠ dir"
               : "";
-        const name = agent?.name ?? id;
+        const name = nameOf(id);
         return (
           <span
             className={`init ${kind}${switchedOff ? " off" : ""}`}

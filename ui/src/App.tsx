@@ -142,9 +142,17 @@ export default function App() {
     document.documentElement.style.setProperty("--row", density === "compact" ? "28px" : "36px");
   }, [density]);
 
+  // The key listener is subscribed once. What Escape should do is read from a
+  // ref, so opening the palette does not tear down and rebuild the listener.
+  const keyState = useRef({ palette, plan: plan !== null, returnView });
+  useEffect(() => {
+    keyState.current = { palette, plan: plan !== null, returnView };
+  });
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
+      const { palette, plan, returnView } = keyState.current;
       if (meta && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPalette((open) => !open);
@@ -172,7 +180,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette, plan, returnView]);
+  }, []);
 
   /// Every plan request goes through here: only the latest may open the sheet,
   /// so clicking two rows quickly cannot preview the older one.
@@ -289,16 +297,19 @@ export default function App() {
   // A rail or palette jump is a fresh destination, not a place to come back
   // to; a name click in the panel is, and records the view it leaves. The
   // decision lives here alone, so the inspector only asks for a view.
-  const goTo = (next: View) => {
+  const goTo = useCallback((next: View) => {
     const step = jumpTo(next);
     setView(step.view);
     setReturnView(step.returnView);
-  };
-  const followFromPanel = (next: View) => {
-    const step = followView(view, next, returnView);
-    setView(step.view);
-    setReturnView(step.returnView);
-  };
+  }, []);
+  const followFromPanel = useCallback(
+    (next: View) => {
+      const step = followView(view, next, returnView);
+      setView(step.view);
+      setReturnView(step.returnView);
+    },
+    [view, returnView],
+  );
 
   const shared = {
     snapshot,

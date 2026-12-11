@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
@@ -59,13 +59,26 @@ export function AgentPanel({
     onNavigate(view);
   };
   // Own configuration first, then what the agent merely also reads.
-  const agentMcp = snapshot.mcp.filter((server) => server.agent === agent.id && !server.shared);
-  const agentMcpShared = snapshot.mcp.filter(
-    (server) => server.agent === agent.id && server.shared,
+  // Memoised at the producer: the lists below group and sort these arrays, and
+  // those memos can never hit while the filters hand them a fresh array.
+  const agentMcp = useMemo(
+    () => snapshot.mcp.filter((server) => server.agent === agent.id && !server.shared),
+    [snapshot.mcp, agent.id],
   );
-  const agentSkills = snapshot.skills.filter((entry) => entry.owners.includes(agent.id));
-  const agentSkillsShared = snapshot.skills.filter(
-    (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
+  const agentMcpShared = useMemo(
+    () => snapshot.mcp.filter((server) => server.agent === agent.id && server.shared),
+    [snapshot.mcp, agent.id],
+  );
+  const agentSkills = useMemo(
+    () => snapshot.skills.filter((entry) => entry.owners.includes(agent.id)),
+    [snapshot.skills, agent.id],
+  );
+  const agentSkillsShared = useMemo(
+    () =>
+      snapshot.skills.filter(
+        (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
+      ),
+    [snapshot.skills, agent.id],
   );
   // This agent's own provider declarations, active first. The provider row
   // behind each one is the normalised endpoint group it belongs to.

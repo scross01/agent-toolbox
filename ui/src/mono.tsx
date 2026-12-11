@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function copyText(text: string) {
   if (navigator.clipboard?.writeText) {
@@ -71,6 +71,13 @@ export function PathLine({
 
 export function MonoBlock({ text, lines }: { text: string; lines?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const hide = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (hide.current) clearTimeout(hide.current);
+    },
+    [],
+  );
   return (
     <div className="mono-block">
       <button
@@ -78,7 +85,8 @@ export function MonoBlock({ text, lines }: { text: string; lines?: boolean }) {
         onClick={() => {
           copyText(text);
           setCopied(true);
-          setTimeout(() => setCopied(false), 1200);
+          if (hide.current) clearTimeout(hide.current);
+          hide.current = setTimeout(() => setCopied(false), 1200);
         }}
       >
         {copied ? "Copied" : "Copy"}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { ProviderMark } from "../provider-mark";
@@ -10,7 +10,6 @@ import {
   providerKey,
   FilterChips,
   ViewProps,
-  agentName as agentNameIn,
   useRowKeys,
 } from "../view-shared";
 
@@ -91,8 +90,14 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
     key: "endpoint",
     dir: 1,
   });
-  const all = snapshot.providers ?? [];
-  const agentName = (id: string) => agentNameIn(snapshot.agents, id);
+  const all = useMemo(() => snapshot.providers ?? [], [snapshot.providers]);
+  // The name lookup is a memo too, so a change to the agent list is a real
+  // dependency of the filter below rather than a closed-over value.
+  const names = useMemo(
+    () => new Map(snapshot.agents.map((agent) => [agent.id, agent.name])),
+    [snapshot.agents],
+  );
+  const agentName = useCallback((id: string) => names.get(id) ?? id, [names]);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -110,9 +115,8 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
             .toLowerCase()
             .includes(needle)),
     );
-    // agentName reads the snapshot, which is fixed for this render.
     return sortProviders(filtered, sort.key, sort.dir);
-  }, [all, query, authFilter, sort]);
+  }, [all, query, authFilter, sort, agentName]);
 
   const selectedIndex = rows.findIndex(
     (provider) => selection?.kind === "provider" && selection.key === providerKey(provider),

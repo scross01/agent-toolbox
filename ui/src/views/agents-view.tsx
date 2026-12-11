@@ -228,7 +228,9 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         : [...current, surface],
     );
 
-  const agents = snapshot.agents.filter((agent) => {
+  // Memoised at the producer: `rows` below memoises a sort over this list, and
+  // that memo can never hit while this filter hands it a fresh array.
+  const agents = useMemo(() => snapshot.agents.filter((agent) => {
     if (filter !== "all" && agent.state !== filter) return false;
     if (
       surfaces.length > 0 &&
@@ -245,7 +247,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
       (agent.binary ?? "").toLowerCase().includes(q) ||
       agent.roots.some((root) => root.path.toLowerCase().includes(q))
     );
-  });
+  }), [snapshot.agents, filter, surfaces, query]);
 
   const narrowed = filter !== "all" || surfaces.length > 0 || query.trim().length > 0;
 

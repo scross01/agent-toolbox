@@ -565,6 +565,7 @@ h3.title {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .finding .action {
@@ -847,7 +848,7 @@ table.data tbody tr.muted td.mono {
   line-height: 15px;
   color: var(--ink);
   white-space: pre;
-  overflow: hidden;
+  overflow: auto;
 }
 
 table.jack {
@@ -1777,6 +1778,10 @@ button.listname:hover {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--ink-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .diffsheet-body {
@@ -1895,7 +1900,7 @@ button.listname:hover {
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 720px;
+  max-width: min(720px, calc(100vw - 32px));
   padding: 8px 12px;
   background: var(--panel-raised);
   border: 1px solid var(--rule-strong);
@@ -1904,6 +1909,10 @@ button.listname:hover {
   color: var(--ink);
   z-index: 60;
   animation: rise 120ms var(--ease);
+}
+
+.toast span {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1100px) {

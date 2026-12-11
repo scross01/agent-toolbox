@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { Lamp } from "../lamps";
-import { divergenceFields, portState, type PortState } from "../mcp-parts";
+import { divergenceFields, indexServers, portState, type PortState } from "../mcp-parts";
 import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
@@ -24,9 +24,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   }, [snapshot.mcp]);
 
   /// Every declaration one agent makes of one name. A few agents list the same
-  /// server in two files, and each declaration is its own target.
+  /// server in two files, and each declaration is its own target. The index is
+  /// built once per snapshot; a cell is a lookup, not a scan.
+  const index = useMemo(() => indexServers(snapshot.mcp), [snapshot.mcp]);
   const declaredIn = (name: string, agentId: string) =>
-    snapshot.mcp.filter((server) => server.name === name && server.agent === agentId);
+    index.get(`${name}:${agentId}`) ?? [];
 
   /// The row a port stands for. A selection that already names a file keeps it,
   /// so the cell does not jump to the other declaration while the panel is open.
