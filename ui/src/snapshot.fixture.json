@@ -210,7 +210,21 @@
         "sessions": 4,
         "tokens": 1200,
         "cost_usd": 0.25,
-        "last_used": "2026-12-09T10:00:00Z"
+        "last_used": "2026-12-09T10:00:00Z",
+        "windows": {
+          "d7": {
+            "tokens": 40,
+            "cost_usd": 0.02
+          },
+          "d30": {
+            "tokens": 400,
+            "cost_usd": 0.08
+          },
+          "d365": {
+            "tokens": 1100,
+            "cost_usd": 0.22
+          }
+        }
       }
     },
     "unmapped": [

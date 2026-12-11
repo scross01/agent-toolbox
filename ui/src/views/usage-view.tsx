@@ -3,8 +3,85 @@ import { AgentMark } from "../agent-mark";
 import { loadConfig, saveConfig } from "../api";
 import type { AppConfig } from "../api";
 import { copyText } from "../mono";
-import type { UsageCause } from "../types";
+import type { Agent, AgentUsage, UsageCause } from "../types";
 import type { ViewProps } from "../view-shared";
+
+export type UsageSortKey = "agent" | "sessions" | "tokens" | "cost" | "last_used";
+export type UsagePeriod = "all" | "d365" | "d30" | "d7";
+
+export const USAGE_PERIODS: Array<{ id: UsagePeriod; word: string; label: string }> = [
+  { id: "all", word: "All time", label: "all time" },
+  { id: "d365", word: "Last year", label: "the last year" },
+  { id: "d30", word: "Last 30 days", label: "the last 30 days" },
+  { id: "d7", word: "Last 7 days", label: "the last 7 days" },
+];
+
+function windowValue(agent: Agent, byAgent: Record<string, AgentUsage | undefined>, period: UsagePeriod, key: "tokens" | "cost_usd"): number | null | undefined {
+  if (period === "all") {
+    return key === "tokens" ? agent.tokens : agent.cost_usd;
+  }
+  const window = byAgent[agent.id]?.windows?.[period];
+  return window ? window[key] : undefined;
+}
+
+function sortValue(
+  agent: Agent,
+  byAgent: Record<string, AgentUsage | undefined>,
+  key: UsageSortKey,
+  period: UsagePeriod,
+): string | number | null | undefined {
+  switch (key) {
+    case "agent":
+      return agent.name;
+    case "sessions":
+      return agent.sessions;
+    case "tokens":
+      return windowValue(agent, byAgent, period, "tokens");
+    case "cost":
+      return windowValue(agent, byAgent, period, "cost_usd");
+    case "last_used":
+      return agent.last_used;
+  }
+}
+
+/// Rows in the table's order. An unknown value sorts after every known one
+/// in either direction — a dash is not a small number.
+export function sortUsageAgents(
+  agents: Agent[],
+  byAgent: Record<string, AgentUsage | undefined>,
+  key: UsageSortKey,
+  dir: 1 | -1,
+  period: UsagePeriod,
+): Agent[] {
+  const copy = [...agents];
+  copy.sort((a, b) => {
+    const av = sortValue(a, byAgent, key, period);
+    const bv = sortValue(b, byAgent, key, period);
+    const aUnknown = av === undefined || av === null;
+    const bUnknown = bv === undefined || bv === null;
+    if (aUnknown && bUnknown) return a.name.localeCompare(b.name);
+    if (aUnknown) return 1;
+    if (bUnknown) return -1;
+    if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+    return String(av).localeCompare(String(bv)) * dir;
+  });
+  return copy;
+}
+
+/// Whether an agent belongs in a period's result set. With daily data, an
+/// agent absent from the window had no activity in it and drops out; with
+/// none at all (the analytics fallback), every row stays and its windowed
+/// values read as dashes — unknown is not inactive.
+export function usageVisible(
+  agent: Agent,
+  byAgent: Record<string, AgentUsage | undefined>,
+  period: UsagePeriod,
+): boolean {
+  if (period === "all") return true;
+  const windows = byAgent[agent.id]?.windows;
+  if (!windows) return true;
+  return windows[period] !== undefined;
+}
 
 const CAUSE_COPY: Record<
   UsageCause,
@@ -140,6 +217,11 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
 }
 
 export function UsageView({ snapshot, onRescan }: ViewProps) {
+  const [sort, setSort] = useState<{ key: UsageSortKey; dir: 1 | -1 }>({
+    key: "sessions",
+    dir: -1,
+  });
+  const [period, setPeriod] = useState<UsagePeriod>("all");
   const usage = snapshot.usage;
 
   if (!usage) {
@@ -220,15 +302,58 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   // its session count is unknown: a failed agents list still leaves tokens.
   const withUsage = snapshot.agents.filter((agent) => usage.by_agent[agent.id] !== undefined);
   const withTokens = snapshot.agents.filter((agent) => agent.tokens !== undefined);
+  const anyWindows = withUsage.some((agent) => usage.by_agent[agent.id]?.windows !== undefined);
+  const periodWord = USAGE_PERIODS.find((p) => p.id === period)?.label ?? "all time";
+  const visible = sortUsageAgents(
+    withUsage.filter((agent) => usageVisible(agent, usage.by_agent, period)),
+    usage.by_agent,
+    sort.key,
+    sort.dir,
+    period,
+  );
+  const tokensOf = (agent: Agent): number | undefined =>
+    period === "all"
+      ? agent.tokens
+      : usage.by_agent[agent.id]?.windows?.[period]?.tokens;
+  const costOf = (agent: Agent): number | undefined =>
+    period === "all"
+      ? agent.cost_usd
+      : usage.by_agent[agent.id]?.windows?.[period]?.cost_usd;
   // An unknown written as a zero is a lie: an agent without recorded usage is a
   // dash, not zero sessions. The core's session total is there only when every
   // reported agent had a count; output tokens use the daemon's total and fall
-  // back to summing rows only when it sends none.
+  // back to summing rows only when it sends none. In a period the daemon
+  // sends no fleet total, so the counter sums the visible rows and dashes
+  // when any of them is unknown.
   const totalSessions = usage.total_sessions ?? null;
   const summedTokens: number | null = withTokens.length
     ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;
-  const totalTokens: number | null = usage.total_tokens ?? summedTokens;
+  const periodTokens: number | null = (() => {
+    if (period === "all" || !anyWindows) return null;
+    if (visible.length === 0) return 0;
+    if (visible.some((agent) => tokensOf(agent) === undefined)) return null;
+    return visible.reduce((sum, agent) => sum + (tokensOf(agent) ?? 0), 0);
+  })();
+  const totalTokens: number | null =
+    period === "all" ? (usage.total_tokens ?? summedTokens) : periodTokens;
+
+  const header = (key: UsageSortKey, label: string, numeric = false) => (
+    <th
+      scope="col"
+      className={numeric ? "num" : undefined}
+      aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        className="th-sort"
+        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
+      >
+        {label}
+        {sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      </button>
+    </th>
+  );
 
   return (
     <div className="canvas-inner">
@@ -255,11 +380,13 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             {totalTokens === null ? "—" : totalTokens.toLocaleString()}
           </span>
           <span className="micro" style={{ color: "var(--ink-faint)" }}>
-            {usage.total_tokens !== undefined
-              ? "reported by Agents View"
-              : totalTokens === null
-                ? "not reported per agent"
-                : "summed from agents"}
+            {period !== "all"
+              ? `in ${periodWord}`
+              : usage.total_tokens !== undefined
+                ? "reported by Agents View"
+                : totalTokens === null
+                  ? "not reported per agent"
+                  : "summed from agents"}
           </span>
         </div>
         <div className="counter">
@@ -290,49 +417,74 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <p className="provenance-line">
         Read-only from Agents View's API at <span className="mono">{usage.endpoint}</span>. Its
         database was not opened. <span className="mono">{withUsage.length}</span> agents reported
-        usage, and tokens and cost cover every session in its archive.
+        usage
+        {period === "all"
+          ? ", and tokens and cost cover every session in its archive."
+          : `; tokens and cost below cover ${periodWord}, summed from its daily breakdowns.`}
       </p>
 
+      <div className="chips" style={{ marginTop: "var(--space-5)" }} role="group" aria-label="Usage period">
+        <span className="micro" style={{ alignSelf: "center", color: "var(--ink-faint)" }}>
+          period
+        </span>
+        {USAGE_PERIODS.map((p) => (
+          <button
+            key={p.id}
+            className={`chip ${period === p.id ? "on" : ""}`}
+            onClick={() => setPeriod(p.id)}
+            aria-pressed={period === p.id}
+          >
+            {p.word}
+          </button>
+        ))}
+      </div>
+
+      {period !== "all" ? (
+        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+          {anyWindows
+            ? `Showing ${periodWord}: agents with no activity in the period drop out, and tokens and cost are period sums. Sessions stay archive totals — Agents View reports no per-period session count.`
+            : "Period totals are unavailable: this daemon's summary carries no daily breakdown, so token and cost values cannot be narrowed to a period."}
+        </p>
+      ) : null}
+
       <div className="tablewrap" style={{ marginTop: "var(--space-6)" }}>
-        <table className="data">
-          <thead>
-            <tr>
-              <th scope="col">Agent</th>
-              <th scope="col" className="num">
-                Sessions
-              </th>
-              <th scope="col" className="num">
-                Output tokens
-              </th>
-              <th scope="col" className="num">
-                Cost
-              </th>
-              <th scope="col">Last used</th>
-            </tr>
-          </thead>
-          <tbody>
-            {withUsage
-              .sort((a, b) => (b.sessions ?? 0) - (a.sessions ?? 0))
-              .map((agent) => (
-                <tr key={agent.id}>
-                  <td className="strong">
-                    <span className="namecell">
-                      <AgentMark id={agent.id} size={14} title={agent.name} />
-                      {agent.name}
-                    </span>
-                  </td>
-                  <td className="num">{agent.sessions ?? "—"}</td>
-                  <td className="num">
-                    {agent.tokens === undefined ? "—" : agent.tokens.toLocaleString()}
-                  </td>
-                  <td className="num">
-                    {agent.cost_usd === undefined ? "—" : `$${agent.cost_usd.toFixed(2)}`}
-                  </td>
-                  <td className="mono">{agent.last_used ?? "—"}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        {visible.length === 0 ? (
+          <p className="dim" style={{ padding: "var(--space-5) 0" }}>
+            No agent reported usage in this period.
+          </p>
+        ) : (
+          <table className="data">
+            <thead>
+              <tr>
+                {header("agent", "Agent")}
+                {header("sessions", "Sessions", true)}
+                {header("tokens", "Output tokens", true)}
+                {header("cost", "Cost", true)}
+                {header("last_used", "Last used")}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((agent) => {
+                const tokens = tokensOf(agent);
+                const cost = costOf(agent);
+                return (
+                  <tr key={agent.id}>
+                    <td className="strong">
+                      <span className="namecell">
+                        <AgentMark id={agent.id} size={14} title={agent.name} />
+                        {agent.name}
+                      </span>
+                    </td>
+                    <td className="num">{agent.sessions ?? "—"}</td>
+                    <td className="num">{tokens === undefined ? "—" : tokens.toLocaleString()}</td>
+                    <td className="num">{cost === undefined ? "—" : `$${cost.toFixed(2)}`}</td>
+                    <td className="mono">{agent.last_used ?? "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {usage.unmapped && usage.unmapped.length > 0 ? (
@@ -354,7 +506,8 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
         {totalSessions === null ? "Sessions unknown" : `${totalSessions.toLocaleString()} sessions`}{" "}
         and {totalTokens === null ? "an unreported token total" : `${totalTokens.toLocaleString()} output tokens`}{" "}
-        across the fleet. A dash means Agents View did not report a value, not that it is zero.
+        across the fleet{period !== "all" ? ` in ${periodWord} (sessions are the archive total)` : ""}. A dash means Agents View
+        did not report a value, not that it is zero.
       </p>
 
       <EndpointSetting onRescan={onRescan} />

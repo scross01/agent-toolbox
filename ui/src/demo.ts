@@ -138,9 +138,9 @@ export function demoSnapshot(): Snapshot {
       endpoint: "http://127.0.0.1:8081",
       path: "~/.agentsview",
       by_agent: {
-        claude: { sessions: 4, tokens: 0, cost_usd: 0 },
-        codex: { sessions: 29, tokens: 0, cost_usd: 0 },
-        opencode: { sessions: 268, tokens: 0, cost_usd: 0 },
+        claude: { sessions: 4, tokens: 12000, cost_usd: 0.4, windows: { d7: { tokens: 3000, cost_usd: 0.1 }, d30: { tokens: 8000, cost_usd: 0.3 }, d365: { tokens: 12000, cost_usd: 0.4 } } },
+        codex: { sessions: 29, tokens: 48000, cost_usd: 1.2, windows: { d7: { tokens: 9000, cost_usd: 0.3 }, d30: { tokens: 21000, cost_usd: 0.6 }, d365: { tokens: 45000, cost_usd: 1.1 } } },
+        opencode: { sessions: 268, tokens: 320000, cost_usd: 9.6, windows: { d7: { tokens: 41000, cost_usd: 1.4 }, d30: { tokens: 150000, cost_usd: 4.8 }, d365: { tokens: 300000, cost_usd: 9.1 } } },
       },
     },
   };
