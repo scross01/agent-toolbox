@@ -236,10 +236,17 @@ export const BRAND_SHAPES: Record<string, MarkShape[]> = {
   tabnine: [
     { tag: "path", attrs: { "d": "M20 12L8 18.75M20 12L8 5.25M20 12V7.473L12 3L8 5.25M20 12v4.5L12 21l-4-2.25m0-13.5L4 7.472V16.5l4 2.25L20 12", "fill": "none", "stroke": "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" } },
   ],
-  // JCode's favicon donut: the traced silhouette path, nested transforms
-  // baked into the 24-box, even-odd for the hole.
+  // JCode's brand is a halftone donut (a raymarched torus screened through a
+  // 45-degree lattice). At mark sizes the dots fold into a ring, so the mark
+  // is drawn clean: a torus silhouette, even-odd for the hole.
   jcode: [
-    { tag: "path", attrs: { "d": "M11.937,2 c-1.786,0.198 -3.23,1.554 -3.631,3.413 c-0.09,0.417 -0.085,1.366 0.008,1.808 c0.66,3.069 3.91,4.761 6.552,3.413 c1.876,-0.959 2.735,-3.212 2.029,-5.334 c-0.713,-2.147 -2.8,-3.536 -4.957,-3.3 Z m1.077,2.875 c1.18,0.304 1.765,1.876 1.007,2.717 c-0.723,0.804 -2.12,0.314 -2.521,-0.886 c-0.379,-1.13 0.432,-2.109 1.514,-1.831 Z", "fill-rule": "evenodd" } },
+    { tag: "path", attrs: { "d": "M22.8 12a10.8 10.8 0 1 1-21.6 0 10.8 10.8 0 0 1 21.6 0Zm-6.8 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z", "fill-rule": "evenodd" } },
+  ],
+  // Nod's favicon: a ring with a small offset dot — the node accent, not
+  // the parent n8n mark.
+  nod: [
+    { tag: "path", attrs: { "d": "M19.2 12a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 0 1 14.4 0Zm-2.4 0a4.8 4.8 0 1 1-9.6 0 4.8 4.8 0 0 1 9.6 0Z", "fill-rule": "evenodd" } },
+    { tag: "path", attrs: { "d": "M19.8 6a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0Z" } },
   ],
   // Hanzo's favicon glyph without its squircle shell: four squares and the
   // diagonal bridge, scaled from the 1024 box.

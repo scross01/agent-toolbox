@@ -7,7 +7,8 @@ import { BRAND_PATHS, BRAND_SHAPES } from "./agent-marks";
 /// The 2026 audit added the remaining agents from the same sets, from vendor
 /// favicon glyphs (Hanzo, JCode), and — where neither exists — marks authored
 /// from each product's branding (see `agent-marks.ts`). Rovo Dev and Nod wear
-/// their parent brands, Atlassian and n8n; DeepSeek Harness wears DeepSeek.
+/// their parent brands, Atlassian; Nod carries its own mark; DeepSeek
+/// Harness wears DeepSeek.
 export const BRAND_FOR_AGENT: Record<string, string> = {
   claude: "claude",
   codex: "codex",
@@ -70,7 +71,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   nanocoder: "nanocoder",
   jan: "jan",
   openworker: "openworker",
-  nod: "n8n",
+  nod: "nod",
   jcode: "jcode",
   smallcode: "smallcode",
   hanzo: "hanzo",
