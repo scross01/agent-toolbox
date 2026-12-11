@@ -193,7 +193,10 @@ export function SkillList({
                 </span>
               ) : null}
               <NameMismatch skill={entry} />
-              <InstallMark skill={entry} />
+              {/* These rows list what an agent loads, so they mark a skill that
+                  changed and stay quiet about one that is merely unchecked:
+                  the skill's own panel carries that verdict. */}
+              {entry.install_check !== "unverified" ? <InstallMark skill={entry} /> : null}
               {/* The row's own action: unlink a symlink, delete a real
                   directory. The same plans the skills panel runs, so the diff
                   sheet, the backup and the undo are the same. */}
@@ -329,10 +332,10 @@ export function InstallMark({ skill }: { skill: Skill }) {
   return <InstallCheckMark check={skill.install_check} />;
 }
 
-/// The record's verdict, wherever the record is shown: the list, the panel and
-/// the SKILL.md sheet. `changed` is an amber stamp; `unverified` is a muted
-/// marker, like `NAME ≠ DIR`, because the files are not known to be wrong —
-/// only unchecked. Neither is ever drawn when there is no record.
+/// The record's verdict, wherever the record is shown: the skills view, the
+/// panel and the SKILL.md sheet. `changed` is an amber stamp; `unverified` is a
+/// muted marker, like `NAME ≠ DIR`, because the files are not known to be wrong
+/// — only unchecked. Neither is ever drawn when there is no record.
 export function InstallCheckMark({ check }: { check?: InstallCheck }) {
   if (check === "changed") {
     return (
