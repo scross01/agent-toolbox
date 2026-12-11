@@ -45,6 +45,11 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
         );
         return 3;
     }
+    // `--apply` writes a plan this command made; without a verb there is none.
+    if verbs == 0 && apply {
+        eprintln!("atb: --apply needs --delete or --unlink");
+        return 3;
+    }
     if let Some(path) = show.as_deref() {
         return show_skill(path, json, p);
     }

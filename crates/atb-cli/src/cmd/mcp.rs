@@ -48,6 +48,12 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
         (.., Some(name)) => Some((name, Change::Delete)),
         _ => None,
     };
+    // A flag that only makes sense with a verb must not be ignored silently: the
+    // user would believe an apply or a delegated removal happened.
+    if requested.is_none() && (apply || delegate || file.is_some()) {
+        eprintln!("atb: --apply/--delegate/--file need --disable, --enable or --delete");
+        return 3;
+    }
     if let Some((name, change)) = requested {
         let Some(agent_id) = agent.as_deref() else {
             eprintln!("atb: --agent is required with --disable/--enable/--delete");
@@ -191,7 +197,10 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
     let plan = match planned {
         Ok(plan) => plan,
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!(
+                "atb: {}",
+                atb_core::secrets::redact_text(&error.to_string())
+            );
             return 3;
         }
     };
@@ -254,7 +263,10 @@ fn delegate_delete(
     let guard = match atb_core::write::begin_external(&plan.target, &plan.op) {
         Ok(guard) => guard,
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!(
+                "atb: {}",
+                atb_core::secrets::redact_text(&error.to_string())
+            );
             return 3;
         }
     };
@@ -278,7 +290,10 @@ fn delegate_delete(
             0
         }
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!(
+                "atb: {}",
+                atb_core::secrets::redact_text(&error.to_string())
+            );
             3
         }
     }

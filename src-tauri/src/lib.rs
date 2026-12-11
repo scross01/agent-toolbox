@@ -141,8 +141,9 @@ async fn edit(path: String) -> Result<(), ShellError> {
 }
 
 /// One opener for both actions. The panel sends the label form (`~/…`) it
-/// displays; the `~` is expanded here, where the filesystem is owned. Nothing
-/// still relative or missing reaches a shell.
+/// displays; the `~` is expanded here, where the filesystem is owned. The rule
+/// is the same as for writes: an absolute path inside `$HOME` that exists.
+/// Nothing still relative, outside home or missing reaches a shell.
 fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
     let expanded = atb_core::paths::expand(path);
     let target = Path::new(&expanded);
@@ -153,6 +154,11 @@ fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
     }
     if !target.exists() {
         return Err(ShellError::from_message(format!("{path} does not exist")));
+    }
+    if !atb_core::paths::within_home(target) {
+        return Err(ShellError::from_message(format!(
+            "{path} is outside the home directory; Agent Toolbox does not open it"
+        )));
     }
 
     #[cfg(target_os = "macos")]

@@ -146,15 +146,21 @@ pub(crate) fn render_table(
     p: &Paint,
     muted: &[bool],
 ) -> Vec<String> {
-    let mut widths = vec![0usize; header.len()];
+    // A row may carry more cells than the header (a widened evidence column), so
+    // the widths cover the widest of both rather than the header alone.
+    let columns = rows
+        .iter()
+        .map(Vec::len)
+        .max()
+        .unwrap_or(0)
+        .max(header.len());
+    let mut widths = vec![0usize; columns];
     for (i, h) in header.iter().enumerate() {
         widths[i] = h.chars().count();
     }
     for row in rows {
         for (i, cell) in row.iter().enumerate() {
-            if i < widths.len() {
-                widths[i] = widths[i].max(width_of(cell));
-            }
+            widths[i] = widths[i].max(width_of(cell));
         }
     }
     let line = |cells: &[String]| {
@@ -232,6 +238,16 @@ mod tests {
             short_binary("/home/u/Applications/OpenCode.AppImage"),
             "/home/u/Applications/OpenCode.AppImage"
         );
+    }
+
+    /// A row with more cells than the header renders every cell; sizing the
+    /// widths from the header alone used to index past the end.
+    #[test]
+    fn a_row_wider_than_the_header_renders_its_last_cell() {
+        let p = Paint { on: false };
+        let rows = vec![vec!["a".into(), "b".into(), "c".into()]];
+        let lines = render_table(&rows, &["one", "two"], &p, &[false]);
+        assert!(lines[1].contains('c'), "{lines:?}");
     }
 
     #[test]

@@ -99,6 +99,8 @@ enum Command {
     /// Report findings grouped by severity (exit 2 blocker, 1 attention)
     Doctor,
     /// Show Agents View usage, read from its HTTP API
+    ///
+    /// Exit 1 means the answer could not be read, not an atb finding.
     Usage {
         /// Explicitly start the Agents View daemon. Never done implicitly.
         #[arg(long)]
@@ -126,11 +128,15 @@ enum Command {
         dir: PathBuf,
     },
     /// Undo a previous write by restoring its backup
+    ///
+    /// Exit 1 means there was nothing to undo, not an atb finding.
     Undo {
         #[arg(long)]
         id: Option<String>,
     },
     /// List the write journal
+    ///
+    /// Exit 1 means the journal could not be read, not an atb finding.
     Journal,
 }
 

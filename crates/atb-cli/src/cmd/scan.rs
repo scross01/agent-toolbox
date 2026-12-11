@@ -7,7 +7,18 @@ use std::path::PathBuf;
 pub(crate) fn run(out: Option<PathBuf>, json: bool, p: &Paint) -> i32 {
     let snap = scan::scan();
     if let Some(path) = out {
-        let text = serde_json::to_string_pretty(&snap).unwrap_or_default();
+        // A serialization failure is an operation that did not complete. Writing
+        // an empty file instead would look like a scan that found nothing.
+        let text = match serde_json::to_string_pretty(&snap) {
+            Ok(text) => text,
+            Err(error) => {
+                eprintln!("atb: cannot serialize the scan: {error}");
+                return 3;
+            }
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
         if let Err(e) = std::fs::write(&path, text) {
             eprintln!("atb: cannot write {}: {e}", path.display());
             return 3;
