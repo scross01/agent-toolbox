@@ -1514,7 +1514,10 @@ fn read_opencode_map(
     for (id, kind) in auth_types {
         // Compare squashed ids: a provider declared in the config map keeps
         // its entry there even when the auth store also holds its key.
-        if out.iter().any(|raw_decl| squash(&raw_decl.decl.name) == squash(id)) {
+        if out
+            .iter()
+            .any(|raw_decl| squash(&raw_decl.decl.name) == squash(id))
+        {
             continue;
         }
         let active = active_id.as_deref() == Some(id.as_str());
@@ -1574,8 +1577,7 @@ fn auth_entry_snippet(auth_path: &std::path::Path, id: &str) -> (String, Option<
     let Some(entry) = map.get(id) else {
         return (String::new(), line);
     };
-    let snippet = serde_json::to_string_pretty(&redact_value(entry))
-        .unwrap_or_default();
+    let snippet = serde_json::to_string_pretty(&redact_value(entry)).unwrap_or_default();
     (snippet, line)
 }
 
@@ -1585,8 +1587,7 @@ fn auth_entry_snippet(auth_path: &std::path::Path, id: &str) -> (String, Option<
 fn redact_value(value: &Value) -> Value {
     match value {
         Value::Object(map) => Value::Object(
-            map
-                .iter()
+            map.iter()
                 .map(|(k, v)| (k.clone(), redact_entry_value(k, v)))
                 .collect(),
         ),
@@ -5137,7 +5138,10 @@ mod tests {
             .iter()
             .find(|d| d.decl.name == "Charm Hyper")
             .expect("hyper from the auth store only");
-        assert_eq!(hyper.decl.endpoint.as_deref(), Some("https://hyper.charm.land"));
+        assert_eq!(
+            hyper.decl.endpoint.as_deref(),
+            Some("https://hyper.charm.land")
+        );
         // The source is the auth store, not the config.
         assert_eq!(
             hyper.decl.source.file,
