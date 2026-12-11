@@ -67,8 +67,21 @@ fn same_file(row: &str, asked: &str) -> bool {
 /// user can act on. `verb` is what the caller plans to do to it, so an
 /// app-database refusal reads as "remove it inside the app".
 fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<Target, String> {
-    let snapshot = crate::scan::scan();
-    let server = pick(&snapshot.mcp, agent_id, name, file)?;
+    locate_in(&registry::tables(), agent_id, name, file, verb)
+}
+
+/// The gate against one table set: an MCP-only read, not a whole-home scan.
+/// Nothing else a scan collects — skills, providers, desktop entries — is used
+/// here, and the rows `mcp::read_all` returns are the ones `scan().mcp` carries.
+fn locate_in(
+    tables: &registry::Merged,
+    agent_id: &str,
+    name: &str,
+    file: Option<&str>,
+    verb: &str,
+) -> Result<Target, String> {
+    let servers = crate::mcp::read_all(tables).servers;
+    let server = pick(&servers, agent_id, name, file)?;
 
     if server.read_only {
         let label = app_database_label(&server.source.file).unwrap_or("its application");
@@ -104,7 +117,7 @@ fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<
     let before = std::fs::read_to_string(&path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
 
-    let source = registry::tables()
+    let source = tables
         .mcp()
         .iter()
         .find(|source| {
@@ -314,9 +327,9 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
 /// Whether a vendor command can be delegated for this row: the vendor edits its
 /// own default file, so the name must be declared exactly once here.
 pub fn delegation_allowed(agent_id: &str, name: &str) -> bool {
-    let snapshot = crate::scan::scan();
-    snapshot
-        .mcp
+    let tables = registry::tables();
+    crate::mcp::read_all(&tables)
+        .servers
         .iter()
         .filter(|server| server.agent == agent_id && server.name == name)
         .count()
@@ -647,6 +660,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch directory");
         dir
+    }
+
+    /// The gate reads the registry through the same seam a whole-scan test
+    /// uses, so the row comes from the fixture home and the developer's files
+    /// are unreachable.
+    #[test]
+    fn a_toggle_previews_from_the_registry_without_a_whole_scan() {
+        let home = scratch("locate-home");
+        let config = r#"{"mcpServers":{"s":{"command":"run"}}}"#;
+        std::fs::write(home.join(".claude.json"), config).expect("fixture config");
+        crate::paths::with_home(&home, || {
+            let tables = crate::registry::tables_in(&crate::config::dir());
+            let target = locate_in(&tables, "claude", "s", None, "enable or disable")
+                .expect("the fixture row is locatable");
+            assert_eq!(target.before, config);
+            assert_eq!(target.source.key, "mcpServers");
+        });
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     fn server(name: &str, agent: &str, file: &str) -> McpServer {
