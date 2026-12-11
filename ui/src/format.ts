@@ -64,7 +64,8 @@ export function shortPath(path: string, kind: "file" | "dir") {
 
 /// The binary column's path. A macOS app's binary sits inside its bundle, and
 /// the bundle is what was installed, so the path stops at `.app`. A CLI and a
-/// Linux AppImage are one file already, so they show as they stand.
+/// Linux AppImage are one file already, so they show as they stand. The CLI's
+/// `short_binary` keeps the same rule.
 export function shortBinary(path: string) {
   const bundle = path.indexOf(".app/");
   return bundle === -1 ? path : path.slice(0, bundle + 4);

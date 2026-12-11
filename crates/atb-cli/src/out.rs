@@ -64,9 +64,9 @@ pub(crate) fn lamp_for_state(state: InstallState, p: &Paint) -> String {
     }
 }
 
-/// The executable a given surface runs, or a dash when it is not installed.
-/// A vendor can have one of each: a CLI binary on `PATH` and a separate
-/// executable inside its app bundle.
+/// The executable a given surface runs — for a macOS app, its bundle — or a dash
+/// when it is not installed. A vendor can have one of each: a CLI binary on
+/// `PATH` and a separate executable inside its app bundle.
 pub(crate) fn surface_binary(
     agent: &atb_core::model::Agent,
     want: &[atb_core::model::Surface],
@@ -75,8 +75,19 @@ pub(crate) fn surface_binary(
         .surfaces
         .iter()
         .find(|s| want.contains(&s.surface) && s.state == InstallState::Installed)
-        .and_then(|s| s.binary.clone())
+        .and_then(|s| s.binary.as_deref())
+        .map(short_binary)
         .unwrap_or_else(|| "—".to_string())
+}
+
+/// A binary inside a macOS app bundle is the app: the executable within it is
+/// an implementation detail, and the bundle is what was installed. The Agents
+/// page's `shortBinary` keeps the same rule.
+pub(crate) fn short_binary(path: &str) -> String {
+    match path.split_once(".app/") {
+        Some((bundle, _)) => format!("{bundle}.app"),
+        None => path.to_string(),
+    }
 }
 
 /// Which surfaces are actually installed: `cli`, `desktop`, `cli+desktop`.
@@ -207,6 +218,21 @@ pub(crate) fn emit_json<T: serde::Serialize>(value: &T) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A macOS app names its bundle in both the CLI and the Agents page; a CLI
+    /// binary and a Linux AppImage are one file already.
+    #[test]
+    fn a_bundle_binary_names_the_app() {
+        assert_eq!(
+            short_binary("/Applications/Augure.app/Contents/MacOS/Augure"),
+            "/Applications/Augure.app"
+        );
+        assert_eq!(short_binary("~/.local/bin/agy"), "~/.local/bin/agy");
+        assert_eq!(
+            short_binary("/home/u/Applications/OpenCode.AppImage"),
+            "/home/u/Applications/OpenCode.AppImage"
+        );
+    }
 
     #[test]
     fn colour_codes_do_not_widen_a_cell() {
