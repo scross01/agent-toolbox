@@ -1,6 +1,34 @@
 /* Agent Toolbox — bench instrument panel. Tokens are the contract in DESIGN.md. */
 
+/* Self-hosted so a launch never waits on the network. Archivo is the variable
+   file from the Google Fonts latin subset; Commit Mono is converted from its
+   upstream release (OFL, see fonts/CommitMono-LICENSE.txt). */
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/archivo.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/commit-mono-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/commit-mono-700.woff2") format("woff2");
+}
+
 :root {
+  color-scheme: dark;
   --panel: #121716;
   --panel-raised: #1a211f;
   --panel-inset: #0d1110;
@@ -41,6 +69,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --panel: #edeee9;
   --panel-raised: #f6f7f2;
   --panel-inset: #e2e4de;
@@ -140,6 +169,10 @@ button {
   height: 100%;
 }
 
+.app.inspector-closed {
+  grid-template-columns: var(--rail) minmax(0, 1fr) 0;
+}
+
 .topstrip {
   grid-area: top;
   display: flex;
@@ -169,6 +202,7 @@ button {
   align-items: center;
   gap: 8px;
   height: 26px;
+  min-height: 28px;
   min-width: 220px;
   padding: 0 8px;
   border: 1px solid var(--rule);
@@ -190,6 +224,7 @@ button {
 
 .iconbtn {
   height: 26px;
+  min-height: 28px;
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 3px;
@@ -207,6 +242,7 @@ button {
   align-items: center;
   gap: 6px;
   height: 26px;
+  min-height: 28px;
   padding: 0 10px;
   border-radius: 3px;
   border: 1px solid var(--rule-strong);
@@ -540,6 +576,8 @@ h3.title {
   border: 1px solid var(--rule);
   border-radius: 3px;
   padding: 2px 6px;
+  min-height: 24px;
+  min-width: 24px;
   white-space: nowrap;
 }
 
@@ -1520,6 +1558,8 @@ button.listname:hover {
   border-radius: 3px;
   background: var(--panel-inset);
   padding: 1px 5px;
+  min-height: 24px;
+  min-width: 24px;
 }
 
 .mono-block .copy:hover {
@@ -1578,6 +1618,7 @@ button.listname:hover {
 
 .chip {
   height: 24px;
+  min-height: 28px;
   padding: 0 9px;
   border: 1px solid var(--rule);
   border-radius: 3px;
@@ -1866,11 +1907,32 @@ button.listname:hover {
 }
 
 @media (max-width: 1100px) {
-  .app {
+  .app,
+  .app.inspector-closed {
     grid-template-columns: var(--rail) minmax(0, 1fr);
     grid-template-areas:
       "top top"
       "rail canvas";
+  }
+
+  /* The overlay needs the same dimming the other overlays have. */
+  .inspector::before {
+    content: "";
+    position: fixed;
+    inset: 40px 0 0 0;
+    background: var(--scrim);
+    z-index: -1;
+  }
+
+  .searchbox {
+    min-width: 0;
+  }
+
+  .breadcrumb {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .inspector {

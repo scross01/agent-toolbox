@@ -23,7 +23,7 @@ const MAX_LINE: u64 = 8 * 1024;
 
 /// The policy the Tauri window runs under, served to the browser build so the
 /// two surfaces cannot drift apart.
-const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-ancestors 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-ancestors 'none'";
 
 /// The whole request must arrive within this window; each read gets what is
 /// left of it, so a slow client cannot hold a handler forever.

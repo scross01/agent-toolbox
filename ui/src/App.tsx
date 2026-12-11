@@ -247,7 +247,7 @@ export default function App() {
 
   if (!loaded) {
     return (
-      <div className="app" style={{ gridTemplateColumns: "var(--rail) minmax(0,1fr) 0" }}>
+      <div className="app inspector-closed">
         <div className="topstrip" />
         <aside className="rail" />
         <main className="canvas">
@@ -264,7 +264,7 @@ export default function App() {
   // that no source answered, and offer the one action that can change it.
   if (loaded.source === "empty") {
     return (
-      <div className="app" style={{ gridTemplateColumns: "var(--rail) minmax(0,1fr) 0" }}>
+      <div className="app inspector-closed">
         <div className="topstrip" />
         <aside className="rail" />
         <main className="canvas">
@@ -310,14 +310,9 @@ export default function App() {
   };
 
   return (
-    <div
-      className="app"
-      style={{
-        gridTemplateColumns: inspectorOpen
-          ? "var(--rail) minmax(0,1fr) var(--inspector)"
-          : "var(--rail) minmax(0,1fr) 0",
-      }}
-    >
+    // The grid lives in CSS so the 1100px breakpoint can win: an inline column
+    // style beats the media query and kept a 336px empty column.
+    <div className={`app ${inspectorOpen ? "" : "inspector-closed"}`}>
       <header className="topstrip">
         <div className="breadcrumb">
           <span>Agent Toolbox</span>
