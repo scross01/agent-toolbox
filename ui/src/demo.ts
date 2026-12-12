@@ -74,7 +74,7 @@ export function demoSnapshot(): Snapshot {
         name: "OpenAI",
         agents: ["codex"],
         declarations: [
-          { agent: "codex", name: "OpenAI", endpoint: "https://api.openai.com", auth: "oauth" as const, models: ["gpt-5.5"], active: true, source: { file: "~/.codex/config.toml", line: 1 }, snippet: "model = \"gpt-5.5\"", redacted: [] },
+          { agent: "codex", name: "OpenAI", endpoint: "https://api.openai.com", auth: "oauth" as const, active: true, source: { file: "~/.codex/config.toml", line: 1 }, snippet: "model = \"gpt-5.5\"", redacted: [] },
         ],
       },
       {
@@ -83,7 +83,7 @@ export function demoSnapshot(): Snapshot {
         name: "Anthropic",
         agents: ["claude"],
         declarations: [
-          { agent: "claude", name: "Anthropic", endpoint: "https://api.anthropic.com", auth: "oauth" as const, models: ["sonnet"], active: true, source: { file: "~/.claude.json", line: 40 }, snippet: "\"oauthAccount\":", redacted: [] },
+          { agent: "claude", name: "Anthropic", endpoint: "https://api.anthropic.com", auth: "oauth" as const, active: true, source: { file: "~/.claude.json", line: 40 }, snippet: "\"oauthAccount\":", redacted: [] },
         ],
       },
       {
@@ -92,8 +92,8 @@ export function demoSnapshot(): Snapshot {
         name: "Corp",
         agents: ["codex", "opencode"],
         declarations: [
-          { agent: "codex", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", models: ["corp-1"], active: false, source: { file: "~/.codex/config.toml", line: 5 }, snippet: "[model_providers.corp]\nbase_url = \"https://llm.corp.example/v1\"\nenv_key = \"CORP_KEY\"", redacted: [] },
-          { agent: "opencode", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", models: ["corp-1"], active: false, source: { file: "~/.config/opencode/opencode.json", line: 3 }, snippet: "\"corp\": { \"options\": { \"baseURL\": \"https://llm.corp.example/v1\" } }", redacted: [] },
+          { agent: "codex", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", active: false, source: { file: "~/.codex/config.toml", line: 5 }, snippet: "[model_providers.corp]\nbase_url = \"https://llm.corp.example/v1\"\nenv_key = \"CORP_KEY\"", redacted: [] },
+          { agent: "opencode", name: "Corp", endpoint: "https://llm.corp.example", auth: "env_key" as const, auth_ref: "CORP_KEY", active: false, source: { file: "~/.config/opencode/opencode.json", line: 3 }, snippet: "\"corp\": { \"options\": { \"baseURL\": \"https://llm.corp.example/v1\" } }", redacted: [] },
         ],
       },
       {
@@ -102,7 +102,7 @@ export function demoSnapshot(): Snapshot {
         name: "Ollama",
         agents: ["opencode"],
         declarations: [
-          { agent: "opencode", name: "Ollama", endpoint: "http://127.0.0.1:11434", auth: "none" as const, models: ["llama3.1", "gemma3"], active: false, source: { file: "~/.local/share/opencode/auth.json", line: 2 }, snippet: "\"ollama\": { \"type\": \"api\" }", redacted: [] },
+          { agent: "opencode", name: "Ollama", endpoint: "http://127.0.0.1:11434", auth: "none" as const, active: false, source: { file: "~/.local/share/opencode/auth.json", line: 2 }, snippet: "\"ollama\": { \"type\": \"api\" }", redacted: [] },
         ],
       },
       {
@@ -111,7 +111,7 @@ export function demoSnapshot(): Snapshot {
         name: "llama.cpp",
         agents: ["vibe"],
         declarations: [
-          { agent: "vibe", name: "llama.cpp", endpoint: "http://127.0.0.1:8080", auth: "none" as const, models: ["devstral"], active: false, source: { file: "~/.vibe/config.toml", line: 12 }, snippet: "name = \"llamacpp\"\napi_base = \"http://127.0.0.1:8080/v1\"", redacted: [] },
+          { agent: "vibe", name: "llama.cpp", endpoint: "http://127.0.0.1:8080", auth: "none" as const, active: false, source: { file: "~/.vibe/config.toml", line: 12 }, snippet: "name = \"llamacpp\"\napi_base = \"http://127.0.0.1:8080/v1\"", redacted: [] },
         ],
       },
     ],

@@ -113,9 +113,6 @@
           "endpoint": "https://api.example.invalid",
           "auth": "env_key",
           "auth_ref": "CONTRACT_API_KEY",
-          "models": [
-            "contract-model"
-          ],
           "active": true,
           "source": {
             "file": "~/.contract/config.toml",

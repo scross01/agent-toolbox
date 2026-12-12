@@ -58,21 +58,6 @@ pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
                     auths.push(decl.auth.label());
                 }
             }
-            let mut models: Vec<&str> = Vec::new();
-            for decl in &provider.declarations {
-                for model in &decl.models {
-                    if !models.contains(&model.as_str()) {
-                        models.push(model.as_str());
-                    }
-                }
-            }
-            let models_cell = if models.is_empty() {
-                "—".to_string()
-            } else if models.len() <= 3 {
-                models.join(", ")
-            } else {
-                format!("{}, +{} more", models[..3].join(", "), models.len() - 3)
-            };
             vec![
                 // The core computed the group key; the table prints it rather
                 // than deriving a second copy that could drift.
@@ -80,14 +65,13 @@ pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
                 provider.name.clone(),
                 agents,
                 auths.join(", "),
-                models_cell,
             ]
         })
         .collect();
 
     table(
         &rows,
-        &["endpoint", "name", "agents", "auth", "models"],
+        &["endpoint", "name", "agents", "auth"],
         p,
         &vec![false; rows.len()],
     );

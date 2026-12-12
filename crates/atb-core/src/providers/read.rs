@@ -43,8 +43,10 @@ pub(in crate::providers) fn classify_credential(
     (ProviderAuth::ApiKey, None, inline)
 }
 
-/// Lines around the first line carrying any needle, redacted, with that
-/// line's number. `None` when no needle is found.
+/// The first line carrying any needle and the four lines after it, redacted,
+/// with that line's number. The snippet starts at the line the provenance
+/// names, so the panel's line numbers always match the text they show. `None`
+/// when no needle is found.
 pub(in crate::providers) fn snippet_at(raw: &str, needles: &[&str]) -> (String, Option<u32>) {
     let lines: Vec<&str> = raw.lines().collect();
     let found = needles.iter().filter_map(|needle| {
@@ -56,9 +58,8 @@ pub(in crate::providers) fn snippet_at(raw: &str, needles: &[&str]) -> (String, 
     let Some(index) = found.min() else {
         return (String::new(), None);
     };
-    let start = index.saturating_sub(1);
-    let end = (index + 4).min(lines.len());
-    let mut snippet = secrets::redact_text(&lines[start..end].join("\n"));
+    let end = (index + 5).min(lines.len());
+    let mut snippet = secrets::redact_text(&lines[index..end].join("\n"));
     const LIMIT: usize = 2_000;
     if snippet.len() > LIMIT {
         let cut = (0..=LIMIT)
@@ -86,7 +87,6 @@ pub(in crate::providers) fn plain_decl(
     endpoint: Option<String>,
     auth: ProviderAuth,
     auth_ref: Option<String>,
-    models: Vec<String>,
     active: bool,
     source: Provenance,
     redacted: Vec<String>,
@@ -101,7 +101,6 @@ pub(in crate::providers) fn plain_decl(
             endpoint,
             auth,
             auth_ref,
-            models,
             active,
             configured: true,
             enabled: None,
@@ -119,22 +118,6 @@ pub(in crate::providers) fn str_field<'a>(
 ) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| obj.get(*key).and_then(Value::as_str))
-}
-
-pub(in crate::providers) fn model_names(value: Option<&Value>) -> Vec<String> {
-    match value {
-        Some(Value::Object(map)) => map.keys().cloned().collect(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(|item| {
-                item.as_str().map(str::to_string).or_else(|| {
-                    str_field(item.as_object()?, &["id", "name", "modelId", "model"])
-                        .map(str::to_string)
-                })
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// The `type` each entry of an auth store declares, by provider id. Values —
@@ -264,7 +247,6 @@ pub(in crate::providers) fn single_decl(
     name: String,
     declared: Option<&str>,
     credential: Option<&str>,
-    models: Vec<String>,
     raw: &str,
     path: &std::path::Path,
     display: &str,
@@ -290,7 +272,6 @@ pub(in crate::providers) fn single_decl(
         endpoint_for(&name, declared),
         auth,
         auth_ref,
-        models,
         true,
         provenance(display, path, line),
         redacted,
@@ -439,7 +420,6 @@ pub(in crate::providers) fn read_implicit_auth(
             ProviderAuth::Unknown
         },
         None,
-        Vec::new(),
         true,
         provenance(display, path, line),
         Vec::new(),

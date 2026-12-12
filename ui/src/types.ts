@@ -126,7 +126,6 @@ export interface ProviderDeclaration {
   auth: ProviderAuth;
   /** The environment variable the credential is read from, when named. */
   auth_ref?: string;
-  models?: string[];
   /** True when this is the provider the agent is configured to use by default. */
   active?: boolean;
   /** The app's own on/off state, when it keeps one (Cherry Studio). */

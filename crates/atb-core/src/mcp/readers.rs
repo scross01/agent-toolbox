@@ -6,6 +6,7 @@ use crate::model::{McpServer, Provenance, Transport};
 use crate::secrets;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// The userinfo part of a URL is a credential in plain sight
 /// (`mongodb://user:token@host`). Replaced rather than parsed: a URL with no
@@ -586,14 +587,28 @@ fn yaml_block(lines: &[Located], key: &str) -> Option<(usize, usize, usize)> {
     Some((start, end, parent?))
 }
 
+/// The end of the block that starts on `index`: the offset of the next
+/// significant line at the same or a shallower indent, or the end of the text.
+fn yaml_block_end(lines: &[Located], index: usize, indent: usize, end: usize) -> usize {
+    let stop = (index + 1..end)
+        .find(|after| significant(lines[*after].text) && indentation(lines[*after].text) <= indent)
+        .unwrap_or(end);
+    lines.get(stop).map(|line| line.offset).unwrap_or_else(|| {
+        lines
+            .last()
+            .map(|line| line.offset + line.text.len())
+            .unwrap_or(0)
+    })
+}
+
 /// The line a YAML mapping entry starts on. Only the `key` block is searched:
 /// a mention of the name elsewhere in the file (`web: extract_backend:
 /// firecrawl`) is not this entry. The shallowest matching key wins, because the
 /// entry is a direct child of the block.
-fn yaml_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<usize> {
+fn yaml_entry_span(lines: &[Located], key: &str, name: &str) -> Option<Range<usize>> {
     let (start, end, _) = yaml_block(lines, key)?;
-    let mut best: Option<(usize, usize)> = None;
-    for line in &lines[start..end] {
+    let mut best: Option<(usize, usize, usize)> = None;
+    for (index, line) in lines.iter().enumerate().take(end).skip(start) {
         if !significant(line.text) {
             continue;
         }
@@ -601,18 +616,19 @@ fn yaml_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<usize> 
             continue;
         }
         let indent = indentation(line.text);
-        if best.is_none_or(|(best_indent, _)| indent < best_indent) {
-            best = Some((indent, line.offset));
+        if best.is_none_or(|(best_indent, _, _)| indent < best_indent) {
+            best = Some((indent, index, line.offset));
         }
     }
-    best.map(|(_, offset)| offset)
+    let (indent, index, offset) = best?;
+    Some(offset..yaml_block_end(lines, index, indent, end))
 }
 
 /// The line a YAML sequence entry starts on: `- name: <name>` inside the `key`
 /// block.
-fn yaml_list_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<usize> {
+fn yaml_list_entry_span(lines: &[Located], key: &str, name: &str) -> Option<Range<usize>> {
     let (start, end, _) = yaml_block(lines, key)?;
-    for line in &lines[start..end] {
+    for (index, line) in lines.iter().enumerate().take(end).skip(start) {
         if !significant(line.text) {
             continue;
         }
@@ -620,7 +636,8 @@ fn yaml_list_entry_offset(lines: &[Located], key: &str, name: &str) -> Option<us
             continue;
         }
         if declared_pair(line.text) == Some(("name", name)) {
-            return Some(line.offset);
+            let indent = indentation(line.text);
+            return Some(line.offset..yaml_block_end(lines, index, indent, end));
         }
     }
     None
@@ -665,7 +682,7 @@ pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
             continue;
         }
         let mut entry = entry_from_json(settings);
-        entry.span = yaml_entry_offset(&located, key, name);
+        entry.span = yaml_entry_span(&located, key, name);
         read.rows.push((name.clone(), entry));
         note_env_shape(&mut read, name, settings, &["env", "environment", "envs"]);
     }
@@ -701,7 +718,7 @@ pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
             continue;
         };
         let mut entry = entry_from_json(item);
-        entry.span = yaml_list_entry_offset(&located, key, name);
+        entry.span = yaml_list_entry_span(&located, key, name);
         read.rows.push((name.to_string(), entry));
         note_env_shape(&mut read, name, item, &["env", "environment", "envs"]);
     }
@@ -743,7 +760,7 @@ pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
             };
             note_toml_env_shape(&mut read, name, table);
             let mut entry = entry_from_toml_table(table);
-            entry.span = table.span().map(|span| span.start);
+            entry.span = table_extent(table, raw);
             read.rows.push((name.to_string(), entry));
         }
         return Ok(read);
@@ -766,7 +783,7 @@ pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
             };
             note_toml_env_shape(&mut read, name, table);
             let mut entry = entry_from_toml_table(table);
-            entry.span = table.span().map(|span| span.start);
+            entry.span = table.span().map(|span| span.start..span.end);
             read.rows.push((name.to_string(), entry));
         }
         return Ok(read);
@@ -785,15 +802,50 @@ pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
             continue;
         };
         note_toml_env_shape(&mut read, name, table);
-        let span = item
-            .as_table()
-            .and_then(|table| table.span())
-            .or_else(|| item.as_inline_table().and_then(|table| table.span()));
         let mut entry = entry_from_toml_table(table);
-        entry.span = span.map(|span| span.start);
+        entry.span = item
+            .as_table()
+            .and_then(|table| table_extent(table, raw))
+            .or_else(|| {
+                item.as_inline_table()
+                    .and_then(|table| table.span())
+                    .map(|span| span.start..span.end)
+            });
         read.rows.push((name.to_string(), entry));
     }
     Ok(read)
+}
+
+/// A TOML table's own text plus its sub-tables', when they sit directly under
+/// it: `toml_edit` spans a table's header and keys but not a child table, and a
+/// server's `env` is a child. A child separated by another entry is left out,
+/// so one server's snippet never swallows its neighbour.
+fn table_extent(table: &toml_edit::Table, raw: &str) -> Option<Range<usize>> {
+    fn collect(table: &toml_edit::Table, out: &mut Vec<Range<usize>>) {
+        if let Some(span) = table.span() {
+            out.push(span.start..span.end);
+        }
+        for (_, item) in table.iter() {
+            if let Some(child) = item.as_table() {
+                collect(child, out);
+            }
+        }
+    }
+    let mut spans = Vec::new();
+    collect(table, &mut spans);
+    spans.sort_by_key(|span| span.start);
+    let mut spans = spans.into_iter();
+    let mut range = spans.next()?;
+    for span in spans {
+        if span.start >= range.end
+            && raw
+                .get(range.end..span.start)
+                .is_some_and(|gap| gap.trim().is_empty())
+        {
+            range.end = range.end.max(span.end);
+        }
+    }
+    Some(range)
 }
 
 #[derive(Default)]
@@ -805,10 +857,11 @@ pub(crate) struct Entry {
     pub(super) headers: BTreeMap<String, String>,
     pub(super) enabled: bool,
     pub(super) transport: Option<Transport>,
-    /// Where this entry starts in the source text, when the format reports it.
-    /// TOML reports it, and the YAML readers find it in the text; a JSON row
-    /// falls back to the text search in `normalise`.
-    pub(super) span: Option<usize>,
+    /// The entry's own extent in the source text, when the format reports a
+    /// position: from its first character to just past its last. JSON carries
+    /// no positions, so its readers leave this empty and `normalise` finds the
+    /// value from its key; a database row has no text at all.
+    pub(super) span: Option<Range<usize>>,
 }
 
 impl Entry {
@@ -967,7 +1020,6 @@ pub(super) fn normalise(
     readers: &[&str],
     display: &str,
     raw: &str,
-    lines: &[&str],
 ) -> McpServer {
     let mut redacted = Vec::new();
     let mut env = BTreeMap::new();
@@ -995,17 +1047,22 @@ pub(super) fn normalise(
         Transport::Stdio
     });
 
-    // The reader's own span when it has one, so a name mentioned earlier in the
-    // file (a description, another table) cannot point the line at the wrong
-    // entry. Otherwise the quote-insensitive text search below it.
-    // Quote-insensitive: JSON keys are quoted, TOML tables are not.
-    let offset = entry
-        .span
-        .filter(|start| *start <= raw.len())
-        .or_else(|| raw.find(&format!("\"{name}\"")))
+    // The entry's own extent when the reader reports one, so a name mentioned
+    // earlier in the file (a description, another table) cannot point the line
+    // at the wrong entry. JSON carries no positions, so the value is located
+    // from its key instead; the later searches are quote-insensitive because
+    // JSON keys are quoted and TOML tables are not.
+    let offset = jsonc::key_offset(raw, name)
         .or_else(|| raw.find(&format!(".{name}\"]")))
         .or_else(|| raw.find(name));
-    let line = offset.and_then(|offset| jsonc::line_of(raw, offset));
+    let span = entry
+        .span
+        .filter(|span| span.start < span.end && span.end <= raw.len())
+        .or_else(|| offset.and_then(|offset| jsonc::value_span_at(raw, offset)));
+    let line = span
+        .as_ref()
+        .and_then(|span| jsonc::line_of(raw, span.start))
+        .or_else(|| offset.and_then(|offset| jsonc::line_of(raw, offset)));
 
     // The display model is what the UI, `--json` and exports render, so a
     // credential-shaped command, argument or URL is replaced here, once.
@@ -1019,20 +1076,23 @@ pub(super) fn normalise(
     let args = scrub_argv(&entry.args);
     let url = entry.url.map(|url| scrub_url(&url));
 
-    // The panel shows the declaration as the file writes it, comments and key
-    // order included. A database row has no text to quote, so the core writes
-    // the normalised shape instead, from the values it already redacted.
-    let snippet = snippet_at(lines, line).unwrap_or_else(|| {
-        normalised_text(
-            name,
-            command.as_deref(),
-            &args,
-            &env,
-            url.as_deref(),
-            &headers,
-            entry.enabled,
-        )
-    });
+    // The panel shows the declaration as the file writes it, key order and
+    // comments inside it included. A row with no text to quote (a database) or
+    // no way to find it gets the normalised shape instead, from the values
+    // already redacted above.
+    let snippet = span
+        .and_then(|span| snippet_of(raw, span))
+        .unwrap_or_else(|| {
+            normalised_text(
+                name,
+                command.as_deref(),
+                &args,
+                &env,
+                url.as_deref(),
+                &headers,
+                entry.enabled,
+            )
+        });
 
     McpServer {
         name: name.to_string(),
@@ -1066,24 +1126,15 @@ pub(super) fn normalise(
     }
 }
 
-/// The lines around a row's own line, as the file holds them: three before and
-/// six after, so a JSONC comment and its neighbouring keys stay together. The
-/// text is redacted because a bare token can sit outside any field this reader
-/// knows. `None` when the format kept no position.
-fn snippet_at(lines: &[&str], line: Option<u32>) -> Option<String> {
-    let line = line? as usize;
-    if lines.is_empty() || line == 0 {
+/// One declaration as the file writes it, from its first character to its
+/// last, redacted because a bare token can sit outside any field this reader
+/// knows. Capped so one row cannot carry a whole configuration.
+fn snippet_of(raw: &str, span: Range<usize>) -> Option<String> {
+    let text = raw.get(span)?.trim();
+    if text.is_empty() {
         return None;
     }
-    let index = line - 1;
-    if index >= lines.len() {
-        return None;
-    }
-    let start = index.saturating_sub(3);
-    let end = (index + 7).min(lines.len());
-    let mut snippet = secrets::redact_text(&lines[start..end].join("\n"));
-    // A single-line file has no line breaks to bound the excerpt: cap it so one
-    // row cannot carry a copy of the entire configuration.
+    let mut snippet = secrets::redact_text(text);
     const LIMIT: usize = 4_000;
     if snippet.len() > LIMIT {
         let cut = (0..=LIMIT)

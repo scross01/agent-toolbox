@@ -61,16 +61,6 @@ function authWords(provider: ModelProvider): string {
   return words.join(", ") || "Unknown";
 }
 
-function modelList(provider: ModelProvider): string[] {
-  const models: string[] = [];
-  for (const decl of provider.declarations ?? []) {
-    for (const model of decl.models ?? []) {
-      if (!models.includes(model)) models.push(model);
-    }
-  }
-  return models;
-}
-
 /// Whether an agent's only declarations for this provider are auth-store
 /// residuals (`configured === false`): the credential exists, but the
 /// provider is not declared in that agent's config, so it is not usable
@@ -109,7 +99,6 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
             provider.endpoint ?? "",
             provider.name,
             ...provider.agents.map(agentName),
-            ...modelList(provider),
           ]
             .join(" ")
             .toLowerCase()
@@ -199,14 +188,12 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                   {header("endpoint", "Endpoint")}
                   <th scope="col">Agents</th>
                   <th scope="col">Auth</th>
-                  <th scope="col">Models</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((provider) => {
                   const key = providerKey(provider);
                   const isSelected = selection?.kind === "provider" && selection.key === key;
-                  const models = modelList(provider);
                   return (
                     <tr
                       key={key}
@@ -277,16 +264,6 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                         </span>
                       </td>
                       <td>{authWords(provider)}</td>
-                      <td>
-                        {models.length === 0 ? (
-                          <Dash />
-                        ) : (
-                          <span className="mono" title={models.join("\n")}>
-                            {models.slice(0, 3).join(", ")}
-                            {models.length > 3 ? ` +${models.length - 3}` : ""}
-                          </span>
-                        )}
-                      </td>
                     </tr>
                   );
                 })}

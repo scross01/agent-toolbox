@@ -1,6 +1,20 @@
 use super::pipeline::{dedupe, group};
 use super::*;
 
+/// The snippet starts at the line its provenance names: the panel numbers the
+/// snippet from that line, so a leading context line would be numbered as the
+/// entry and the whole excerpt would read one line early.
+#[test]
+fn a_snippet_starts_at_its_reported_line() {
+    let raw = "{\n  \"a\": 1,\n  \"b\": {\n    \"baseURL\": \"https://x\"\n  }\n}\n";
+    let (snippet, line) = read::snippet_at(raw, &["\"b\""]);
+    assert_eq!(line, Some(3));
+    assert_eq!(
+        snippet.lines().next().map(str::trim_start),
+        Some("\"b\": {")
+    );
+}
+
 #[test]
 fn provider_names_read_consistently() {
     // The spellings files actually use, and the one name each reads as
@@ -179,7 +193,6 @@ fn two_agents_one_endpoint_group_together() {
             endpoint: normalize_endpoint(endpoint),
             auth: ProviderAuth::ApiKey,
             auth_ref: None,
-            models: vec!["m1".into()],
             active: true,
             configured: true,
             enabled: None,
@@ -335,11 +348,10 @@ fn codex_custom_provider_and_selection_read() {
     assert_eq!(decl.auth, ProviderAuth::EnvKey);
     assert_eq!(decl.auth_ref.as_deref(), Some("CORP_KEY"));
     assert!(decl.active);
-    assert_eq!(decl.models, ["corp-1"]);
 }
 
 #[test]
-fn vibe_providers_link_their_models() {
+fn vibe_marks_the_active_provider_from_its_model() {
     let raw = "active_model = \"m1\"\n\n[[providers]]\nname = \"mistral\"\napi_base = \"https://api.mistral.ai/v1\"\napi_key_env_var = \"MISTRAL_API_KEY\"\napi_style = \"openai\"\n\n[[models]]\nname = \"m1\"\nprovider = \"mistral\"\n";
     let decls = read_vibe(
         "vibe",
@@ -354,7 +366,6 @@ fn vibe_providers_link_their_models() {
         Some("https://api.mistral.ai")
     );
     assert_eq!(decls[0].decl.auth_ref.as_deref(), Some("MISTRAL_API_KEY"));
-    assert_eq!(decls[0].decl.models, ["m1"]);
     assert!(decls[0].decl.active);
 }
 
@@ -408,7 +419,6 @@ fn crush_json_declares_charm_hyper_and_redacts_its_key() {
     assert_eq!(decl.endpoint.as_deref(), Some("https://hyper.charm.land"));
     assert_eq!(decl.auth, ProviderAuth::Oauth);
     assert!(decl.active);
-    assert_eq!(decl.models, ["glm-5.3-flash", "prism-flash"]);
     let text = serde_json::to_string(decl).expect("serialise");
     assert!(
         !text.contains("sk-hyper-fixture-token-1234567890"),
@@ -445,7 +455,6 @@ fn crush_reads_providers_from_its_session_database() {
         openrouter.decl.endpoint.as_deref(),
         Some("https://openrouter.ai/api")
     );
-    assert_eq!(openrouter.decl.models, ["acme/model"]);
 }
 
 #[test]
@@ -525,7 +534,6 @@ fn warp_custom_endpoints_read_from_settings_toml() {
         decls[0].decl.endpoint.as_deref(),
         Some("https://api.doubleword.ai")
     );
-    assert_eq!(decls[0].decl.models, ["moonshotai/kimi-k3"]);
 }
 
 #[test]
@@ -579,7 +587,6 @@ fn implicit_and_managed_readers_name_their_service() {
         "~/settings.json",
     );
     assert_eq!(hanzo[0].decl.name, "Hanzo");
-    assert_eq!(hanzo[0].decl.models, ["enso-auto"]);
 
     let muse = read_muse(
         "muse",
@@ -677,7 +684,6 @@ fn hermes_active_model_block_is_a_provider() {
         active.decl.endpoint.as_deref(),
         Some("https://token-plan-sgp.xiaomimimo.com")
     );
-    assert_eq!(active.decl.models, ["mimo-v2.6-flash"]);
 }
 
 #[test]
@@ -696,7 +702,6 @@ fn a_default_model_names_the_active_provider() {
     .expect("minimax reads");
     assert_eq!(decls.len(), 1);
     assert!(decls[0].decl.active);
-    assert_eq!(decls[0].decl.models, ["MiniMax-M3.1-Flash"]);
 }
 
 #[test]
@@ -765,5 +770,4 @@ fn claude_model_choice_names_anthropic_active() {
     assert_eq!(decls.len(), 1);
     assert_eq!(decls[0].decl.name, "Anthropic");
     assert!(decls[0].decl.active);
-    assert_eq!(decls[0].decl.models, ["sonnet"]);
 }

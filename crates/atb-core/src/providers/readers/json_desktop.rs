@@ -59,22 +59,6 @@ pub(in crate::providers) fn read_zcode(
             }
             None => (ProviderAuth::Unknown, None),
         };
-        let mut models = model_names(
-            config
-                .get("personalModelIds")
-                .or_else(|| config.get("models")),
-        );
-        if selected.as_deref() == Some(id.as_str()) {
-            if let Some(model) = doc
-                .get("defaultModelSelection")
-                .and_then(|selection| selection.get("modelId"))
-                .and_then(Value::as_str)
-            {
-                if !models.contains(&model.to_string()) {
-                    models.push(model.to_string());
-                }
-            }
-        }
         let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), &id]);
         let mut decl = plain_decl(
             agent,
@@ -82,7 +66,6 @@ pub(in crate::providers) fn read_zcode(
             endpoint_for(&id, declared.as_deref()),
             auth,
             auth_ref,
-            models,
             selected.as_deref() == Some(id.as_str()),
             provenance(display, path, line),
             redacted,
@@ -106,7 +89,6 @@ pub(in crate::providers) fn read_junie(
         return out;
     };
     if let Some(provider) = str_field(obj, &["provider"]) {
-        let model = str_field(obj, &["model"]).map(str::to_string);
         let has_key = obj
             .get("byok")
             .and_then(Value::as_object)
@@ -122,7 +104,6 @@ pub(in crate::providers) fn read_junie(
                 ProviderAuth::Unknown
             },
             None,
-            model.into_iter().collect(),
             true,
             provenance(display, path, line),
             Vec::new(),
@@ -145,7 +126,6 @@ pub(in crate::providers) fn read_junie(
                 endpoint_for(name, declared),
                 ProviderAuth::Unknown,
                 None,
-                Vec::new(),
                 false,
                 provenance(display, path, line),
                 Vec::new(),
@@ -168,10 +148,6 @@ pub(in crate::providers) fn read_dsh(
         .get("agent-default-model")
         .and_then(|s| s.as_object())
         .and_then(|s| str_field(s, &["provider"]).map(str::to_string));
-    let selected_model = doc
-        .get("agent-default-model")
-        .and_then(|s| s.as_object())
-        .and_then(|s| str_field(s, &["model"]).map(str::to_string));
     if let Some(providers) = doc
         .get("llm-pi-ai")
         .and_then(|pi| pi.get("providers"))
@@ -193,14 +169,6 @@ pub(in crate::providers) fn read_dsh(
                 None => credential_of(obj, &["apiKey", "api_key"]),
             };
             let active = selected.as_deref() == Some(id.as_str());
-            let mut models = model_names(obj.get("models"));
-            if active {
-                if let Some(model) = &selected_model {
-                    if !models.contains(model) {
-                        models.push(model.clone());
-                    }
-                }
-            }
             let (snippet, line) = snippet_at(raw, &[declared.unwrap_or(""), id]);
             let mut decl = plain_decl(
                 agent,
@@ -208,7 +176,6 @@ pub(in crate::providers) fn read_dsh(
                 endpoint_for(id, declared),
                 auth,
                 auth_ref,
-                models,
                 active,
                 provenance(display, path, line),
                 redacted,
@@ -222,14 +189,6 @@ pub(in crate::providers) fn read_dsh(
         let declared = str_field(deepseek, &["baseURL", "baseUrl", "base_url"]);
         let env_key = str_field(deepseek, &["apiKeyEnv", "envKey"]);
         let active = selected.as_deref() == Some("deepseek");
-        let mut models = model_names(deepseek.get("models"));
-        if active {
-            if let Some(model) = &selected_model {
-                if !models.contains(model) {
-                    models.push(model.clone());
-                }
-            }
-        }
         let (snippet, line) = snippet_at(raw, &[declared.unwrap_or(""), "llm-deepseek"]);
         out.push(plain_decl(
             agent,
@@ -240,7 +199,6 @@ pub(in crate::providers) fn read_dsh(
                 None => ProviderAuth::Unknown,
             },
             env_key.map(str::to_string),
-            models,
             active,
             provenance(display, path, line),
             Vec::new(),
@@ -276,7 +234,6 @@ pub(in crate::providers) fn read_freebuff(
         canonical_endpoint("freebuff").map(str::to_string),
         ProviderAuth::Oauth,
         None,
-        Vec::new(),
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -294,10 +251,6 @@ pub(in crate::providers) fn read_ollama(
     if doc.as_object().is_none() {
         return Vec::new();
     }
-    let model = doc
-        .get("last_model")
-        .and_then(Value::as_str)
-        .map(str::to_string);
     let (snippet, line) = snippet_at(raw, &["last_model"]);
     vec![plain_decl(
         agent,
@@ -305,7 +258,6 @@ pub(in crate::providers) fn read_ollama(
         canonical_endpoint("ollama").map(str::to_string),
         ProviderAuth::None,
         None,
-        model.into_iter().collect(),
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -327,7 +279,6 @@ pub(in crate::providers) fn read_commandcode(
     let Some(provider) = str_field(obj, &["provider"]) else {
         return Vec::new();
     };
-    let model = str_field(obj, &["model"]).map(str::to_string);
     let has_subscription_key = auth_path
         .and_then(|auth| fs::read_to_string(auth).ok())
         .and_then(|text| jsonc::parse_jsonc(&text).ok())
@@ -349,7 +300,6 @@ pub(in crate::providers) fn read_commandcode(
             ProviderAuth::Unknown
         },
         None,
-        model.into_iter().collect(),
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -377,12 +327,10 @@ pub(in crate::providers) fn read_managed(
         "freebuff" | "freebuff-cli" | "codebuff" => "Freebuff",
         _ => agent,
     };
-    let mut models: Vec<String> = Vec::new();
+    let mut named: Option<String> = None;
     let mut push = |model: Option<String>| {
-        if let Some(model) = model.filter(|m| !m.is_empty()) {
-            if !models.contains(&model) {
-                models.push(model);
-            }
+        if named.is_none() {
+            named = model.filter(|m| !m.is_empty());
         }
     };
     match agent {
@@ -433,17 +381,16 @@ pub(in crate::providers) fn read_managed(
         ),
         _ => {}
     }
-    if models.is_empty() {
+    let Some(first_model) = named else {
         return Vec::new();
-    }
-    let (snippet, line) = snippet_at(raw, &[&models[0]]);
+    };
+    let (snippet, line) = snippet_at(raw, &[&first_model]);
     vec![plain_decl(
         agent,
         name.to_string(),
         canonical_endpoint(name).map(str::to_string),
         ProviderAuth::Unknown,
         None,
-        models,
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -490,12 +437,6 @@ pub(in crate::providers) fn read_openworker(
         let active = selected
             .as_ref()
             .is_some_and(|(provider, _)| provider == name);
-        let models = selected
-            .as_ref()
-            .filter(|(provider, _)| provider == name)
-            .map(|(_, model)| model.clone())
-            .into_iter()
-            .collect::<Vec<String>>();
         let snippet_obj = serde_json::json!({
             "provider": name,
             "base_url": declared.as_deref().unwrap_or(""),
@@ -515,7 +456,6 @@ pub(in crate::providers) fn read_openworker(
                 ProviderAuth::Unknown
             },
             None,
-            models,
             active,
             provenance(display, path, None),
             Vec::new(),
@@ -548,17 +488,6 @@ pub(in crate::providers) fn read_warp(
         };
         let name = toml_str(table, "name").unwrap_or_else(|| id.to_string());
         let declared = toml_str(table, "base_url").or_else(|| toml_str(table, "baseUrl"));
-        let mut models: Vec<String> = Vec::new();
-        if let Some(list) = table
-            .get("models")
-            .and_then(|item| item.as_array_of_tables())
-        {
-            for entry in list.iter() {
-                if let Some(model) = toml_str(entry, "name") {
-                    models.push(model);
-                }
-            }
-        }
         let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), &name]);
         out.push(plain_decl(
             agent,
@@ -568,7 +497,6 @@ pub(in crate::providers) fn read_warp(
             // declares the endpoint whether or not a key is saved yet.
             ProviderAuth::Unknown,
             None,
-            models,
             false,
             provenance(display, path, line),
             Vec::new(),
@@ -620,10 +548,6 @@ pub(in crate::providers) fn read_freebuff_byok(
             Some(_) => (ProviderAuth::ApiKey, None),
             None => (ProviderAuth::Unknown, None),
         };
-        let models = str_field(obj, &["model"])
-            .map(str::to_string)
-            .into_iter()
-            .collect();
         let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), &name]);
         out.push(plain_decl(
             agent,
@@ -631,7 +555,6 @@ pub(in crate::providers) fn read_freebuff_byok(
             endpoint,
             auth,
             auth_ref,
-            models,
             false,
             provenance(display, path, line),
             Vec::new(),
@@ -660,7 +583,6 @@ pub(in crate::providers) fn read_muse(
         canonical_endpoint("metaai").map(str::to_string),
         ProviderAuth::Unknown,
         None,
-        Vec::new(),
         true,
         provenance(display, path, None),
         Vec::new(),
@@ -681,28 +603,12 @@ pub(in crate::providers) fn read_crush_json(
     let Some(providers) = root.get("providers").and_then(Value::as_object) else {
         return Ok(Vec::new());
     };
-    // Selected models, large first: models.large is the active selection,
-    // models.small and recent_models name the rest.
+    // `models.large` names the active provider selection.
     let large = root
         .get("models")
         .and_then(|models| models.get("large"))
         .and_then(|entry| entry.as_object())
-        .and_then(|entry| {
-            Some((
-                str_field(entry, &["provider"])?.to_string(),
-                str_field(entry, &["model"])?.to_string(),
-            ))
-        });
-    let small = root
-        .get("models")
-        .and_then(|models| models.get("small"))
-        .and_then(|entry| entry.as_object())
-        .and_then(|entry| {
-            Some((
-                str_field(entry, &["provider"])?.to_string(),
-                str_field(entry, &["model"])?.to_string(),
-            ))
-        });
+        .and_then(|entry| str_field(entry, &["provider"]).map(str::to_string));
 
     let mut out: Vec<Raw> = Vec::new();
     for (id, entry) in providers {
@@ -746,32 +652,7 @@ pub(in crate::providers) fn read_crush_json(
                 None => (ProviderAuth::Unknown, None),
             }
         };
-        let mut models: Vec<String> = Vec::new();
-        for (provider, model) in [&large, &small].into_iter().flatten() {
-            if provider == id && !models.contains(model) {
-                models.push(model.clone());
-            }
-        }
-        if let Some(recent) = root.get("recent_models").and_then(Value::as_object) {
-            for entries in recent.values() {
-                let Some(entries) = entries.as_array() else {
-                    continue;
-                };
-                for entry in entries {
-                    let Some(entry) = entry.as_object() else {
-                        continue;
-                    };
-                    if str_field(entry, &["provider"]) == Some(id.as_str()) {
-                        if let Some(model) = str_field(entry, &["model"]) {
-                            if !models.contains(&model.to_string()) {
-                                models.push(model.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let active = large.as_ref().is_some_and(|(provider, _)| provider == id);
+        let active = large.as_deref() == Some(id.as_str());
         let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), id]);
         let mut decl = plain_decl(
             agent,
@@ -779,7 +660,6 @@ pub(in crate::providers) fn read_crush_json(
             endpoint,
             auth,
             auth_ref,
-            models,
             active,
             provenance(display, path, line),
             redacted,

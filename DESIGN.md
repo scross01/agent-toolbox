@@ -495,12 +495,11 @@ declared name; unknown is never dressed as an address.
   name as declared (`Z.ai GLM Coding Plan`) is kept; the raw spelling
   remains visible in the snippet.
 - Columns: name, endpoint, the agents configured with it (agent marks plus
-  names; a mark opens that agent), the auth words the declarations carry
-  (`OAuth`, `API key`, `Env key`, `Command`, `No auth`, `Unknown`), and the
-  models named for it (first three, then `+N`; the full list is the title).
+  names; a mark opens that agent), and the auth words the declarations carry
+  (`OAuth`, `API key`, `Env key`, `Command`, `No auth`, `Unknown`).
   Endpoint and Name headers sort (click to flip direction; endpoint-less
-  rows sort last either way); the search field matches endpoint, name,
-  agent and model, and auth chips narrow by credential kind. Both are pure
+  rows sort last either way); the search field matches endpoint, name and
+  agent, and auth chips narrow by credential kind. Both are pure
   presentation: neither moves the rail count or any counter.
 - A provider carries its own monochrome mark beside its name — the vendor's
   glyph where one exists in the same CC0/MIT sets the agent marks come from
@@ -514,12 +513,11 @@ declared name; unknown is never dressed as an address.
   its sections, before its MCP servers: mark, name (opens the provider
   here, in this view), a `Default` stamp for the selected provider, an `Off`
   stamp when the app's own switch is off, the auth word and
-  env-var name, then the endpoint. The panels name providers, not their
-  models; model lists live in the Providers table. An agent whose configuration
+  env-var name, then the endpoint. An agent whose configuration
   cannot be queried says so in words instead of showing an empty list.
 - Selecting a row opens the inspector with every agent's own declaration:
   its file and line, how its credential is supplied (an env-var name is
-  shown; a value never is), its models, the redacted native snippet the
+  shown; a value never is), the redacted native snippet the
   core read, and the file-manager action for that exact file.
 - The Agents table carries a Providers count per agent: declarations the
   agent itself makes, or `—` when its configuration cannot be queried from
@@ -768,7 +766,7 @@ The CLI is an equal peer, so its output is designed, not printed.
   outranks not-checked because a difference is a fact and an unreachable GitHub
   is a limit. Like `--verify`, it never writes.
 - `atb providers` lists one row per provider: normalised endpoint, name,
-  the agents configured with it, its auth words and its models, with the
+  the agents configured with it and its auth words, with the
   counts beneath (`29 providers · 34 declarations`). `--agent` narrows the
   human view; `--json` emits the unfiltered provider set plus
   `"filtered": true`. Like the other inventory listings it exits `0`;

@@ -322,9 +322,6 @@ pub struct ProviderDeclaration {
     /// names one. A variable name is not a secret and is safe to show.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_ref: Option<String>,
-    /// Models the agent names for this provider.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub models: Vec<String>,
     /// This is the provider the agent is configured to use by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub active: bool,

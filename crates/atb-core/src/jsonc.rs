@@ -469,6 +469,59 @@ pub fn line_of(src: &str, offset: usize) -> Option<u32> {
     Some(src[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1)
 }
 
+/// The offset of the key named `name` (its opening quote), skipping strings
+/// that are values and text inside comments, so a description that mentions
+/// the name cannot point a row at the wrong entry. `None` when no key has it.
+pub fn key_offset(src: &str, name: &str) -> Option<usize> {
+    let b = src.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                let end = string_end(b, i)?;
+                let after = skip_ws_comments(b, end + 1);
+                if &src[i + 1..end] == name && b.get(after) == Some(&b':') {
+                    return Some(i);
+                }
+                i = end + 1;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(b.len());
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// The extent of the value whose key starts at `offset` (the key's opening
+/// quote): from the key itself to the matching close of its value. A panel
+/// quotes one declaration exactly with it instead of a window around its line.
+/// `None` when the text there is not a key with a value.
+pub fn value_span_at(src: &str, offset: usize) -> Option<std::ops::Range<usize>> {
+    let b = src.as_bytes();
+    if b.get(offset) != Some(&b'"') {
+        return None;
+    }
+    let key_end = string_end(b, offset)?;
+    let mut i = skip_ws_comments(b, key_end + 1);
+    if b.get(i) != Some(&b':') {
+        return None;
+    }
+    i = skip_ws_comments(b, i + 1);
+    let (_, end) = value_bounds(b, i)?;
+    Some(offset..end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,6 +544,34 @@ mod tests {
         let value = serde_json::json!({ "a": 5 });
         let error = dotted_get(&value, "a.b").unwrap_err();
         assert_eq!(error, "`a.b` is not under a mapping");
+    }
+
+    /// One declaration's extent: the key and its whole value, no window. A
+    /// comment or a string that contains a brace must not end it early.
+    #[test]
+    fn a_value_span_covers_one_declaration() {
+        let src =
+            "{\n  // { not a brace\n  \"s\": { \"command\": \"x}\", \"n\": 1 },\n  \"t\": {}\n}\n";
+        let at = src.find("\"s\"").unwrap();
+        let span = value_span_at(src, at).unwrap();
+        assert_eq!(&src[span], "\"s\": { \"command\": \"x}\", \"n\": 1 }");
+    }
+
+    #[test]
+    fn a_value_span_needs_a_key_and_a_value() {
+        let src = "{\"s\": 5}";
+        let span = value_span_at(src, 1).unwrap();
+        assert_eq!(&src[span], "\"s\": 5");
+        assert_eq!(value_span_at(src, src.len()), None);
+    }
+
+    /// A name in a comment or in another key's value is not the key.
+    #[test]
+    fn a_key_offset_skips_mentions() {
+        let src = "{\n  // \"s\": not this one\n  \"note\": \"s\",\n  \"s\": {}\n}\n";
+        let at = key_offset(src, "s").unwrap();
+        assert_eq!(&src[at..at + 3], "\"s\"");
+        assert_eq!(key_offset(src, "missing"), None);
     }
 
     const DOC: &str = r#"{

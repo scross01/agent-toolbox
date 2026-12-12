@@ -104,7 +104,6 @@ fn shape() -> Snapshot {
                 endpoint: Some("https://api.example.invalid".into()),
                 auth: ProviderAuth::EnvKey,
                 auth_ref: Some("CONTRACT_API_KEY".into()),
-                models: vec!["contract-model".into()],
                 active: true,
                 configured: true,
                 enabled: None,

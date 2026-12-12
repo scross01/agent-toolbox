@@ -13,7 +13,7 @@ pub(in crate::providers) fn read_cherry_db(
     // Legacy `providers` table. A schema this build does not know is the
     // vendor's move, not the user's: unknown, no finding (the MCP reader's
     // rule for the same database).
-    let legacy = conn.prepare("select id, name, api_key, api_host, models, enabled from providers");
+    let legacy = conn.prepare("select id, name, api_key, api_host, enabled from providers");
     match legacy {
         Ok(mut stmt) => {
             let rows = stmt.query_map([], |row| {
@@ -22,15 +22,14 @@ pub(in crate::providers) fn read_cherry_db(
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<i64>>(4)?,
                 ))
             });
             let Ok(rows) = rows else {
                 return Err(ReadErr::Schema("providers rows unreadable".into()));
             };
             for row in rows.flatten() {
-                let (id, name, api_key, api_host, models_json, enabled) = row;
+                let (id, name, api_key, api_host, enabled) = row;
                 let label = name.filter(|value| !value.is_empty()).unwrap_or(id);
                 let mut redacted: Vec<String> = Vec::new();
                 let mut inline_secret: Option<String> = None;
@@ -45,11 +44,6 @@ pub(in crate::providers) fn read_cherry_db(
                     }
                     None => (ProviderAuth::Unknown, None),
                 };
-                let models = models_json
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str::<Value>(text).ok())
-                    .map(|value| model_names(Some(&value)))
-                    .unwrap_or_default();
                 let snippet_obj = serde_json::json!({
                     "name": label,
                     "api_host": api_host.as_deref().unwrap_or(""),
@@ -62,7 +56,6 @@ pub(in crate::providers) fn read_cherry_db(
                     endpoint,
                     auth,
                     auth_ref,
-                    models,
                     false,
                     provenance(display, path, None),
                     redacted,
@@ -110,16 +103,6 @@ pub(in crate::providers) fn read_cherry_db(
     let Ok(rows) = rows else {
         return Err(ReadErr::Schema("user_provider rows unreadable".into()));
     };
-    let mut model_ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    if let Ok(mut mstmt) = conn.prepare("select provider_id, model_id from user_model") {
-        if let Ok(mrows) = mstmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        }) {
-            for row in mrows.flatten() {
-                model_ids.entry(row.0).or_default().push(row.1);
-            }
-        }
-    }
     for row in rows.flatten() {
         let (id, name, endpoints_json, keys_json, enabled, default_endpoint, has_auth) = row;
         let label = name.filter(|value| !value.is_empty()).unwrap_or(id.clone());
@@ -185,7 +168,6 @@ pub(in crate::providers) fn read_cherry_db(
             endpoint_for(&id, declared.as_deref()),
             auth,
             auth_ref,
-            model_ids.get(&id).cloned().unwrap_or_default(),
             false,
             provenance(display, path, None),
             redacted,
@@ -225,41 +207,35 @@ pub(in crate::providers) fn read_cline_db(
         secret_key_names.iter().any(|key| key.contains(&needle))
     };
 
-    // (provider name, model, declared endpoint, active)
-    let mut found: Vec<(String, Option<String>, Option<String>, bool)> = Vec::new();
-    let push_found =
-        |name: &str,
-         model: Option<String>,
-         endpoint: Option<String>,
-         active: bool,
-         found: &mut Vec<(String, Option<String>, Option<String>, bool)>| {
-            if let Some(existing) = found.iter_mut().find(|(n, _, _, _)| n.as_str() == name) {
-                if existing.1.is_none() {
-                    existing.1 = model;
-                }
-                if existing.2.is_none() {
-                    existing.2 = endpoint;
-                }
-                existing.3 = existing.3 || active;
-            } else {
-                found.push((name.to_string(), model, endpoint, active));
+    // (provider name, declared endpoint, active)
+    let mut found: Vec<(String, Option<String>, bool)> = Vec::new();
+    let push_found = |name: &str,
+                      endpoint: Option<String>,
+                      active: bool,
+                      found: &mut Vec<(String, Option<String>, bool)>| {
+        if let Some(existing) = found.iter_mut().find(|(n, _, _)| n.as_str() == name) {
+            if existing.1.is_none() {
+                existing.1 = endpoint;
             }
-        };
+            existing.2 = existing.2 || active;
+        } else {
+            found.push((name.to_string(), endpoint, active));
+        }
+    };
 
     for value in &values {
         let mut objects = Vec::new();
         find_objects(value, &|_| true, &mut objects);
         for obj in objects {
-            // Named provider selections at any depth: `apiProvider` with
-            // `apiModelId`, and the plan/act pairings beside it.
-            for (provider_key, model_key, active) in [
-                ("apiProvider", "apiModelId", true),
-                ("planModeApiProvider", "planModeApiModelId", false),
-                ("actModeApiProvider", "actModeApiModelId", false),
+            // Named provider selections at any depth: `apiProvider` with the
+            // plan/act pairings beside it.
+            for (provider_key, active) in [
+                ("apiProvider", true),
+                ("planModeApiProvider", false),
+                ("actModeApiProvider", false),
             ] {
                 if let Some(name) = str_field(obj, &[provider_key]) {
-                    let model = str_field(obj, &[model_key]).map(str::to_string);
-                    push_found(name, model, None, active, &mut found);
+                    push_found(name, None, active, &mut found);
                 }
             }
             // Configurations that do declare a base URL (a custom OpenAI
@@ -272,17 +248,10 @@ pub(in crate::providers) fn read_cline_db(
                 let name = str_field(obj, &["apiProvider"])
                     .unwrap_or("cline")
                     .to_string();
-                let model = str_field(obj, &["apiModelId", "modelId", "model"]).map(str::to_string);
                 for (key, entry) in obj {
                     if key.to_ascii_lowercase().contains("baseurl") {
                         if let Some(url) = entry.as_str().filter(|u| u.contains("://")) {
-                            push_found(
-                                &name,
-                                model.clone(),
-                                Some(url.to_string()),
-                                false,
-                                &mut found,
-                            );
+                            push_found(&name, Some(url.to_string()), false, &mut found);
                         }
                     }
                 }
@@ -291,11 +260,10 @@ pub(in crate::providers) fn read_cline_db(
     }
 
     let mut out: Vec<Raw> = Vec::new();
-    for (name, model, declared, active) in found {
+    for (name, declared, active) in found {
         let endpoint = endpoint_for(&name, declared.as_deref());
         let snippet_obj = serde_json::json!({
             "apiProvider": name,
-            "apiModelId": model.as_deref().unwrap_or(""),
             "endpoint": endpoint.as_deref().unwrap_or(""),
         });
         out.push(plain_decl(
@@ -308,7 +276,6 @@ pub(in crate::providers) fn read_cline_db(
                 ProviderAuth::Unknown
             },
             None,
-            model.into_iter().collect(),
             active,
             provenance(display, path, None),
             Vec::new(),
@@ -325,35 +292,23 @@ pub(in crate::providers) fn read_crush_db(
 ) -> Result<Vec<Raw>, ReadErr> {
     let conn = open_readonly(path)?;
     let mut stmt = match conn.prepare(
-        "select distinct provider, model from messages \
+        "select distinct provider from messages \
          where provider is not null and provider <> ''",
     ) {
         Ok(stmt) => stmt,
         Err(e) if schema_unknown(&e.to_string()) => return Err(ReadErr::Schema(e.to_string())),
         Err(e) => return Err(ReadErr::Parse(e.to_string())),
     };
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-    });
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0));
     let rows = match rows {
         Ok(rows) => rows,
         Err(e) if schema_unknown(&e.to_string()) => return Err(ReadErr::Schema(e.to_string())),
         Err(e) => return Err(ReadErr::Parse(e.to_string())),
     };
-    let mut by_provider: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for row in rows.flatten() {
-        let entry = by_provider.entry(row.0).or_default();
-        if let Some(model) = row.1.filter(|m| !m.is_empty()) {
-            if !entry.contains(&model) {
-                entry.push(model);
-            }
-        }
-    }
     let mut out: Vec<Raw> = Vec::new();
-    for (provider, models) in by_provider {
+    for provider in rows.flatten() {
         let snippet_obj = serde_json::json!({
             "provider": provider,
-            "models": models,
         });
         out.push(plain_decl(
             agent,
@@ -361,7 +316,6 @@ pub(in crate::providers) fn read_crush_db(
             canonical_endpoint(&provider).map(str::to_string),
             ProviderAuth::Unknown,
             None,
-            models,
             false,
             provenance(display, path, None),
             Vec::new(),
@@ -377,22 +331,18 @@ pub(in crate::providers) fn read_unsloth_db(
     display: &str,
 ) -> Result<Vec<Raw>, ReadErr> {
     let conn = open_readonly(path)?;
-    let mut stmt = match conn.prepare(
-        "select id, provider_type, display_name, base_url, models_json, \
-         available_models_json from llm_providers",
-    ) {
-        Ok(stmt) => stmt,
-        Err(e) if schema_unknown(&e.to_string()) => return Err(ReadErr::Schema(e.to_string())),
-        Err(e) => return Err(ReadErr::Parse(e.to_string())),
-    };
+    let mut stmt =
+        match conn.prepare("select id, provider_type, display_name, base_url from llm_providers") {
+            Ok(stmt) => stmt,
+            Err(e) if schema_unknown(&e.to_string()) => return Err(ReadErr::Schema(e.to_string())),
+            Err(e) => return Err(ReadErr::Parse(e.to_string())),
+        };
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<String>>(2)?,
             row.get::<_, Option<String>>(3)?,
-            row.get::<_, Option<String>>(4)?,
-            row.get::<_, Option<String>>(5)?,
         ))
     });
     let rows = match rows {
@@ -402,24 +352,11 @@ pub(in crate::providers) fn read_unsloth_db(
     };
     let mut out: Vec<Raw> = Vec::new();
     for row in rows.flatten() {
-        let (id, provider_type, display_name, base_url, models_json, available_json) = row;
+        let (id, provider_type, display_name, base_url) = row;
         let name = display_name
             .filter(|v| !v.is_empty())
             .or(provider_type.clone())
             .unwrap_or(id.clone());
-        let mut models: Vec<String> = Vec::new();
-        for raw_json in [&models_json, &available_json].into_iter().flatten() {
-            {
-                let text = raw_json;
-                if let Ok(value) = serde_json::from_str::<Value>(text) {
-                    for model in model_names(Some(&value)) {
-                        if !models.contains(&model) {
-                            models.push(model);
-                        }
-                    }
-                }
-            }
-        }
         // Credentials are encrypted in a sibling table; only whether one
         // exists for this provider is read.
         let has_secret = conn
@@ -445,7 +382,6 @@ pub(in crate::providers) fn read_unsloth_db(
                 ProviderAuth::Unknown
             },
             None,
-            models,
             false,
             provenance(display, path, None),
             Vec::new(),
@@ -478,16 +414,6 @@ pub(in crate::providers) fn read_cursor_db(
                 .any(|obj| obj.get("openAIBaseUrl").and_then(Value::as_str) == Some(url.as_str()))
         });
         let Some(declared) = declared else { continue };
-        let mut models = Vec::new();
-        let mut objects = Vec::new();
-        find_objects(
-            value,
-            &|map| map.contains_key("userAddedModels"),
-            &mut objects,
-        );
-        for obj in objects {
-            models.extend(model_names(obj.get("userAddedModels")));
-        }
         let name = if declared.contains("api.openai.com") {
             "openai".to_string()
         } else {
@@ -499,7 +425,6 @@ pub(in crate::providers) fn read_cursor_db(
             endpoint_for(&name, Some(&declared)),
             ProviderAuth::Unknown,
             None,
-            models,
             false,
             provenance(display, path, None),
             Vec::new(),
@@ -518,23 +443,17 @@ pub(in crate::providers) fn read_roo_db(
     let has_secret = secret_key_rows(path)
         .iter()
         .any(|key| key.contains("roo_cline_config_api_config") || key.contains("rooveterinaryinc"));
-    // (provider name, models, declared endpoint, active)
-    let mut found: BTreeMap<String, (Vec<String>, Option<String>, bool)> = BTreeMap::new();
+    // (provider name, declared endpoint, active)
+    let mut found: BTreeMap<String, (Option<String>, bool)> = BTreeMap::new();
     let add = |name: &str,
-               model: Option<String>,
                endpoint: Option<String>,
                active: bool,
-               found: &mut BTreeMap<String, (Vec<String>, Option<String>, bool)>| {
+               found: &mut BTreeMap<String, (Option<String>, bool)>| {
         let entry = found.entry(name.to_string()).or_default();
-        if let Some(model) = model.filter(|m| !m.is_empty()) {
-            if !entry.0.contains(&model) {
-                entry.0.push(model);
-            }
+        if entry.0.is_none() {
+            entry.0 = endpoint;
         }
-        if entry.1.is_none() {
-            entry.1 = endpoint;
-        }
-        entry.2 = entry.2 || active;
+        entry.1 = entry.1 || active;
     };
     for value in &values {
         let Some(obj) = value.as_object() else {
@@ -543,7 +462,6 @@ pub(in crate::providers) fn read_roo_db(
         if let Some(provider) = str_field(obj, &["apiProvider"]) {
             add(
                 provider,
-                str_field(obj, &["apiModelId", "modelId"]).map(str::to_string),
                 str_field(
                     obj,
                     &["openAiBaseUrl", "openAIBaseUrl", "baseUrl", "base_url"],
@@ -563,23 +481,17 @@ pub(in crate::providers) fn read_roo_db(
                 };
                 let active =
                     str_field(entry, &["name"]) == str_field(obj, &["currentApiConfigName"]);
-                add(
-                    provider,
-                    str_field(entry, &["modelId"]).map(str::to_string),
-                    None,
-                    active,
-                    &mut found,
-                );
+                add(provider, None, active, &mut found);
             }
         }
         if let Some(url) = str_field(obj, &["openRouterBaseUrl"]) {
             if let Some(entry) = found.get_mut("openrouter") {
-                entry.1 = Some(url.to_string());
+                entry.0 = Some(url.to_string());
             }
         }
     }
     let mut out: Vec<Raw> = Vec::new();
-    for (name, (models, declared, active)) in found {
+    for (name, (declared, active)) in found {
         let endpoint = endpoint_for(&name, declared.as_deref());
         let snippet_obj = serde_json::json!({
             "apiProvider": name,
@@ -595,7 +507,6 @@ pub(in crate::providers) fn read_roo_db(
                 ProviderAuth::Unknown
             },
             None,
-            models,
             active,
             provenance(display, path, None),
             Vec::new(),
@@ -627,7 +538,6 @@ pub(in crate::providers) fn read_trae_db(
             let name = str_field(obj, &["display_name", "name", "provider"])
                 .unwrap_or("trae-custom")
                 .to_string();
-            let model = str_field(obj, &["custom_model_id", "model", "name"]).map(str::to_string);
             let has_secret = ["ak", "sk"].iter().any(|key| {
                 obj.get(*key)
                     .and_then(Value::as_str)
@@ -649,7 +559,6 @@ pub(in crate::providers) fn read_trae_db(
                     ProviderAuth::Unknown
                 },
                 None,
-                model.into_iter().collect(),
                 active,
                 provenance(display, path, None),
                 Vec::new(),
@@ -666,7 +575,7 @@ pub(in crate::providers) fn read_qoder_db(
     display: &str,
 ) -> Result<Vec<Raw>, ReadErr> {
     let values = vscdb_values(path, "%customModels%")?;
-    let mut by_provider: BTreeMap<String, (String, Vec<String>, bool)> = BTreeMap::new();
+    let mut by_provider: BTreeMap<String, (String, bool)> = BTreeMap::new();
     for value in &values {
         let entries: Vec<&Value> = match value {
             Value::Array(items) => items.iter().collect(),
@@ -686,17 +595,12 @@ pub(in crate::providers) fn read_qoder_db(
             let has_key = obj.get("hasApiKey").and_then(Value::as_bool) == Some(true);
             let slot = by_provider
                 .entry(provider.to_string())
-                .or_insert_with(|| (label, Vec::new(), false));
-            slot.2 = slot.2 || has_key;
-            if let Some(model) = str_field(obj, &["model", "displayName"]) {
-                if !slot.1.contains(&model.to_string()) {
-                    slot.1.push(model.to_string());
-                }
-            }
+                .or_insert_with(|| (label, false));
+            slot.1 = slot.1 || has_key;
         }
     }
     let mut out: Vec<Raw> = Vec::new();
-    for (provider, (label, models, has_key)) in by_provider {
+    for (provider, (label, has_key)) in by_provider {
         let snippet_obj = serde_json::json!({
             "provider": provider,
             "hasApiKey": has_key,
@@ -711,7 +615,6 @@ pub(in crate::providers) fn read_qoder_db(
                 ProviderAuth::Unknown
             },
             None,
-            models,
             false,
             provenance(display, path, None),
             Vec::new(),
@@ -742,7 +645,7 @@ pub(in crate::providers) fn read_nod_db(
         }
     };
     let rows = match client.query(
-        "select id::text, provider, method, label, coalesce(models::text, '[]') from model_connections",
+        "select id::text, provider, method, label from model_connections",
         &[],
     ) {
         Ok(rows) => rows,
@@ -751,7 +654,7 @@ pub(in crate::providers) fn read_nod_db(
     // The current model and its fallbacks are the connections in rotation;
     // every other stored connection is configured but not in use. Schema
     // drift here must not lose the connections themselves.
-    let mut rotation: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut rotation: Vec<String> = Vec::new();
     for query in [
         "select selection::text from model_settings limit 1",
         "select coalesce(backups::text, '[]') from model_settings limit 1",
@@ -774,9 +677,8 @@ pub(in crate::providers) fn read_nod_db(
             let Some(connection) = item.get("connectionId").and_then(Value::as_str) else {
                 continue;
             };
-            let entry = rotation.entry(connection.to_string()).or_default();
-            if let Some(model) = item.get("modelId").and_then(Value::as_str) {
-                entry.push(model.to_string());
+            if !rotation.contains(&connection.to_string()) {
+                rotation.push(connection.to_string());
             }
         }
     }
@@ -793,11 +695,6 @@ pub(in crate::providers) fn read_nod_db(
         }
         let method = row.try_get::<_, Option<String>>(2).ok().flatten();
         let label = row.try_get::<_, Option<String>>(3).ok().flatten();
-        let models_text = row.try_get::<_, String>(4).unwrap_or_else(|_| "[]".into());
-        let mut models: Vec<String> = Vec::new();
-        if let Ok(value) = serde_json::from_str::<Value>(&models_text) {
-            models = model_names(Some(&value));
-        }
         // BYOK/compatible endpoints live in the encrypted vault; the label
         // carries the host for endpoint-type connections.
         let declared = label.as_deref().and_then(|label| {
@@ -812,14 +709,7 @@ pub(in crate::providers) fn read_nod_db(
                 None
             }
         });
-        let active = rotation.contains_key(&id);
-        if active {
-            for model in rotation.get(&id).into_iter().flatten() {
-                if !models.contains(model) {
-                    models.push(model.clone());
-                }
-            }
-        }
+        let active = rotation.contains(&id);
         let auth = match method.as_deref() {
             Some("api_key") => ProviderAuth::ApiKey,
             Some("oauth") | Some("subscription") => ProviderAuth::Oauth,
@@ -849,7 +739,6 @@ pub(in crate::providers) fn read_nod_db(
             endpoint_for(&provider, declared.as_deref()),
             auth,
             None,
-            models,
             active,
             provenance(display, path, None),
             Vec::new(),
@@ -932,7 +821,6 @@ pub(in crate::providers) fn read_omp_db(
             canonical_endpoint(&provider).map(str::to_string),
             auth,
             None,
-            Vec::new(),
             active,
             provenance(display, path, None),
             Vec::new(),

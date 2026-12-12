@@ -440,11 +440,8 @@ fn publish(
         Origin::File { format, key } => format.writable_under(key),
         Origin::Database | Origin::Bundle => false,
     };
-    // One line index per file, not per row: a single-line config would otherwise
-    // be copied into every row that names it.
-    let lines: Vec<&str> = raw.lines().collect();
     for (name, entry) in parsed {
-        let mut base = normalise(&name, entry, owners, readers, display, raw, &lines);
+        let mut base = normalise(&name, entry, owners, readers, display, raw);
         base.read_only = read_only;
         base.writable = writable && !read_only;
         base.managed = matches!(origin, Origin::Bundle);
@@ -868,7 +865,15 @@ mod tests {
             .find(|server| server.name == "firecrawl")
             .expect("the firecrawl row");
         assert_eq!(row.source.line, Some(8), "{:?}", row.source);
-        assert!(row.snippet.contains("mcp_servers:"), "{}", row.snippet);
+        // The snippet is the entry's own block, not a window that reaches the
+        // parent key above it.
+        assert!(row.snippet.starts_with("firecrawl:"), "{}", row.snippet);
+        assert!(
+            row.snippet.contains("command: /bin/firecrawl-local"),
+            "{}",
+            row.snippet
+        );
+        assert!(!row.snippet.contains("mcp_servers:"), "{}", row.snippet);
     }
 
     /// Continue's sequence names each entry on its own `- name:` line.
@@ -894,11 +899,20 @@ mod tests {
             .find(|server| server.name == "fetch")
             .expect("the fetch row");
         assert_eq!(row.source.line, Some(6), "{:?}", row.source);
+        // The entry's own block only: not the context7 item above it.
+        assert!(
+            row.snippet.trim_start().starts_with("- name: fetch"),
+            "{}",
+            row.snippet
+        );
+        assert!(row.snippet.contains("command: uvx"), "{}", row.snippet);
+        assert!(!row.snippet.contains("context7"), "{}", row.snippet);
     }
 
-    /// The panel quotes the file, not a re-serialisation: a JSONC comment and
-    /// its keys survive, and a token inside the window is replaced. The file is
-    /// written to a scratch folder so the read follows the same path as a scan.
+    /// The panel quotes the one declaration, not a window around it: a token
+    /// inside the entry is replaced, and a comment above it is not carried in.
+    /// The file is written to a scratch folder so the read follows the same
+    /// path as a scan.
     #[test]
     fn a_snippet_keeps_the_files_text_and_hides_a_token() {
         let raw = "{\n  // shared by both agents\n  \"mcpServers\": {\n    \"context7\": {\n      \"command\": \"npx\",\n      \"args\": [\"--token\", \"sk-live-abcdef123456\"]\n    }\n  }\n}\n";
@@ -928,10 +942,16 @@ mod tests {
         );
         let row = &out.servers[0];
         assert!(
-            row.snippet.contains("// shared by both agents"),
+            row.snippet.starts_with("\"context7\": {"),
             "{}",
             row.snippet
         );
+        assert!(
+            !row.snippet.contains("// shared by both agents"),
+            "{}",
+            row.snippet
+        );
+        assert!(!row.snippet.contains("\"mcpServers\""), "{}", row.snippet);
         assert!(
             !row.snippet.contains("sk-live-abcdef123456"),
             "{}",
@@ -1088,6 +1108,49 @@ disabled = true
         assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
         assert_eq!(servers[0].1.args, vec!["@playwright/mcp@latest"]);
         assert!(servers[0].1.enabled);
+    }
+
+    /// A TOML snippet is the server's own declaration: its header, its keys and
+    /// its child tables, without the lines above it or the next server below.
+    #[test]
+    fn a_toml_snippet_is_the_servers_own_tables() {
+        let raw = "# my servers\n[mcp_servers.computer-use]\ncommand = \"npx\"\nargs = [\"@computer-use/mcp\"]\n\n[mcp_servers.computer-use.env]\nDISPLAY = \":0\"\n\n[mcp_servers.other]\ncommand = \"other\"\n";
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read_toml(raw, "mcp_servers").unwrap().rows,
+            &["codex"],
+            &[],
+            "~/.codex/config.toml",
+            raw,
+            Origin::File {
+                format: McpFormat::Toml,
+                key: "mcp_servers",
+            },
+        );
+        let row = out
+            .servers
+            .iter()
+            .find(|server| server.name == "computer-use")
+            .expect("the computer-use row");
+        assert_eq!(row.source.line, Some(2), "{:?}", row.source);
+        assert!(
+            row.snippet.starts_with("[mcp_servers.computer-use]"),
+            "{}",
+            row.snippet
+        );
+        assert!(
+            row.snippet.contains("[mcp_servers.computer-use.env]"),
+            "{}",
+            row.snippet
+        );
+        assert!(row.snippet.contains("DISPLAY = \":0\""), "{}", row.snippet);
+        assert!(!row.snippet.contains("my servers"), "{}", row.snippet);
+        assert!(
+            !row.snippet.contains("mcp_servers.other"),
+            "{}",
+            row.snippet
+        );
     }
 
     /// AiderDesk writes the server map as the whole file, with no wrapper key.

@@ -35,12 +35,6 @@ pub(in crate::providers) fn read_array_providers(
             };
             let declared = str_field(obj, &["baseUrl", "base_url", "url", "api_host", "apiHost"]);
             let endpoint = endpoint_for(name, declared);
-            let mut models = model_names(obj.get("models"));
-            if let Some(model) = str_field(obj, &["model", "default_model"]) {
-                if !models.contains(&model.to_string()) {
-                    models.push(model.to_string());
-                }
-            }
             let (auth, auth_ref, inline_secret, redacted) = if obj.contains_key("apiKeyCommand") {
                 (ProviderAuth::Command, None, None, Vec::new())
             } else {
@@ -53,7 +47,6 @@ pub(in crate::providers) fn read_array_providers(
                 endpoint,
                 auth,
                 auth_ref,
-                models,
                 referenced.iter().any(|r| r == name),
                 provenance(display, path, line),
                 redacted,
@@ -76,8 +69,7 @@ pub(in crate::providers) fn read_array_providers(
             };
             let declared = str_field(obj, &["url", "baseUrl", "base_url"]).unwrap_or("");
             let key = (vendor.to_string(), declared.to_string());
-            let model = str_field(obj, &["id", "name", "model"]).map(str::to_string);
-            let entry_raw = groups.entry(key).or_insert_with(|| {
+            groups.entry(key).or_insert_with(|| {
                 let (auth, auth_ref, inline_secret, redacted) =
                     credential_of(obj, &["apiKey", "api_key"]);
                 let (snippet, line) = snippet_at(raw, &[declared, vendor]);
@@ -87,7 +79,6 @@ pub(in crate::providers) fn read_array_providers(
                     endpoint_for(vendor, Some(declared)),
                     auth,
                     auth_ref,
-                    Vec::new(),
                     false,
                     provenance(display, path, line),
                     redacted,
@@ -96,11 +87,6 @@ pub(in crate::providers) fn read_array_providers(
                 decl.inline_secret = inline_secret;
                 decl
             });
-            if let Some(model) = model {
-                if !entry_raw.decl.models.contains(&model) {
-                    entry_raw.decl.models.push(model);
-                }
-            }
         }
         out.extend(groups.into_values());
     }
@@ -144,7 +130,6 @@ pub(in crate::providers) fn read_factory(
                 endpoint_for(&provider, Some(declared)),
                 auth,
                 auth_ref,
-                Vec::new(),
                 false,
                 provenance(display, path, line),
                 redacted,
@@ -155,9 +140,6 @@ pub(in crate::providers) fn read_factory(
         });
         if let Some(model) = model {
             entry_raw.decl.active = selected_model.as_deref() == Some(model.as_str());
-            if !entry_raw.decl.models.contains(&model) {
-                entry_raw.decl.models.push(model);
-            }
         }
     }
     Ok(groups.into_values().collect())
@@ -189,8 +171,7 @@ pub(in crate::providers) fn read_continue(
             .unwrap_or_else(|| "continue".to_string());
         let declared = str_field(obj, &["apiBase", "api_base", "baseUrl"]).unwrap_or("");
         let key = (provider.clone(), declared.to_string());
-        let model = str_field(obj, &["model", "name", "id"]).map(str::to_string);
-        let entry_raw = groups.entry(key).or_insert_with(|| {
+        groups.entry(key).or_insert_with(|| {
             let (auth, auth_ref, inline_secret, redacted) =
                 credential_of(obj, &["apiKey", "api_key"]);
             let (snippet, line) = snippet_at(raw, &[declared, &provider]);
@@ -207,7 +188,6 @@ pub(in crate::providers) fn read_continue(
                 ),
                 auth,
                 auth_ref,
-                Vec::new(),
                 false,
                 provenance(display, path, line),
                 redacted,
@@ -216,11 +196,6 @@ pub(in crate::providers) fn read_continue(
             decl.inline_secret = inline_secret;
             decl
         });
-        if let Some(model) = model {
-            if !entry_raw.decl.models.contains(&model) {
-                entry_raw.decl.models.push(model);
-            }
-        }
     }
     Ok(groups.into_values().collect())
 }
@@ -245,7 +220,6 @@ pub(in crate::providers) fn read_vscode(
         let name = str_field(obj, &["name", "id"])
             .unwrap_or("customendpoint")
             .to_string();
-        let models = model_names(obj.get("models"));
         let declared = obj
             .get("models")
             .and_then(Value::as_array)
@@ -271,7 +245,6 @@ pub(in crate::providers) fn read_vscode(
             endpoint,
             auth,
             auth_ref,
-            models,
             false,
             provenance(display, path, line),
             redacted,
@@ -324,7 +297,6 @@ pub(in crate::providers) fn read_aider(
         name,
         base,
         credential.as_deref(),
-        model.into_iter().collect(),
         raw,
         path,
         display,
@@ -357,15 +329,7 @@ pub(in crate::providers) fn read_openhands(
     let base = str_field(llm, &["base_url", "baseUrl"]);
     let key = str_field(llm, &["api_key", "apiKey"]);
     vec![single_decl(
-        agent,
-        name,
-        base,
-        key,
-        model.into_iter().collect(),
-        raw,
-        path,
-        display,
-        "\"llm\"",
+        agent, name, base, key, raw, path, display, "\"llm\"",
     )]
 }
 
@@ -381,7 +345,6 @@ pub(in crate::providers) fn read_iflow(
     };
     let kind = str_field(obj, &["selectedAuthType", "authType"]).unwrap_or("");
     let base = str_field(obj, &["baseUrl", "base_url"]);
-    let model = str_field(obj, &["modelName", "model"]).map(str::to_string);
     let key = str_field(obj, &["apiKey", "api_key"]);
     if kind.is_empty() && base.is_none() && key.is_none() {
         return Vec::new();
@@ -396,7 +359,6 @@ pub(in crate::providers) fn read_iflow(
         name,
         base,
         key,
-        model.into_iter().collect(),
         raw,
         path,
         display,
@@ -437,7 +399,6 @@ pub(in crate::providers) fn read_poolside(
         endpoint_for("poolside", Some(base)),
         auth,
         auth_ref,
-        Vec::new(),
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -452,14 +413,14 @@ pub(in crate::providers) fn read_kiro(
     path: &std::path::Path,
     display: &str,
 ) -> Vec<Raw> {
-    let model = doc
+    let has_model = doc
         .get("chat")
         .and_then(|chat| chat.get("defaultModel"))
         .and_then(Value::as_str)
-        .map(str::to_string);
-    let Some(model) = model else {
+        .is_some();
+    if !has_model {
         return Vec::new();
-    };
+    }
     let (snippet, line) = snippet_at(raw, &["defaultModel"]);
     vec![plain_decl(
         agent,
@@ -467,7 +428,6 @@ pub(in crate::providers) fn read_kiro(
         canonical_endpoint("kiro").map(str::to_string),
         ProviderAuth::Oauth,
         None,
-        vec![model],
         true,
         provenance(display, path, line),
         Vec::new(),
@@ -487,7 +447,6 @@ pub(in crate::providers) fn read_antigravity(
         .and_then(Value::as_str)
         .unwrap_or("gemini")
         .to_string();
-    let mut models: Vec<String> = Vec::new();
     let mut endpoint: Option<String> = None;
     if let Some(custom) = doc
         .get("customModelsConfig")
@@ -503,20 +462,15 @@ pub(in crate::providers) fn read_antigravity(
             };
             // `gemini-api://<base>/models/<id>` embeds the endpoint.
             if let Some(rest) = name.strip_prefix("gemini-api://") {
-                if let Some((base, id)) = rest.split_once("/models/") {
+                if let Some((base, _)) = rest.split_once("/models/") {
                     endpoint = normalize_endpoint(&format!("https://{base}"));
-                    if !models.contains(&id.to_string()) {
-                        models.push(id.to_string());
-                    }
                 }
             }
         }
     }
     if endpoint.is_none() {
-        if let Some(model) = doc.get("model").and_then(Value::as_str) {
-            models.push(model.to_string());
-        }
-        if doc.get("modelProvider").is_none() && models.is_empty() {
+        let has_model = doc.get("model").and_then(Value::as_str).is_some();
+        if doc.get("modelProvider").is_none() && !has_model {
             return Vec::new();
         }
         endpoint = canonical_endpoint(&provider_name).map(str::to_string);
@@ -528,7 +482,6 @@ pub(in crate::providers) fn read_antigravity(
         endpoint,
         ProviderAuth::ApiKey,
         None,
-        models,
         true,
         provenance(display, path, line),
         Vec::new(),

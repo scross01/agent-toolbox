@@ -269,11 +269,6 @@ pub(in crate::providers) fn dedupe(
             .iter_mut()
             .find(|d| (d.agent.clone(), group_key(d), d.name.to_lowercase()) == key)
         {
-            for model in &decl.models {
-                if !existing.models.contains(model) {
-                    existing.models.push(model.clone());
-                }
-            }
             existing.active = existing.active || decl.active;
             if existing.auth == ProviderAuth::Unknown && decl.auth != ProviderAuth::Unknown {
                 existing.auth = decl.auth;

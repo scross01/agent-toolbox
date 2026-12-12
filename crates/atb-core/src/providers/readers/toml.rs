@@ -32,10 +32,6 @@ pub(in crate::providers) fn read_codex(
         .get("model_provider")
         .and_then(|item| item.as_str())
         .map(str::to_string);
-    let top_model = doc
-        .get("model")
-        .and_then(|item| item.as_str())
-        .map(str::to_string);
 
     let mut out: Vec<Raw> = Vec::new();
     let mut saw_openai = false;
@@ -81,11 +77,6 @@ pub(in crate::providers) fn read_codex(
                 (ProviderAuth::Unknown, None)
             };
             let active = selected.as_deref() == Some(id);
-            let models = if active {
-                top_model.iter().cloned().collect()
-            } else {
-                Vec::new()
-            };
             let needle = declared.as_deref().unwrap_or("");
             let (snippet, line) = snippet_at(raw, &[needle, &format!("[model_providers.{id}]")]);
             out.push(plain_decl(
@@ -94,7 +85,6 @@ pub(in crate::providers) fn read_codex(
                 endpoint,
                 auth,
                 auth_ref,
-                models,
                 active,
                 provenance(display, path, line),
                 Vec::new(),
@@ -144,27 +134,6 @@ pub(in crate::providers) fn read_codex(
             } else {
                 (ProviderAuth::Unknown, None)
             };
-            let mut models: Vec<String> = Vec::new();
-            if let Some(list) = table.get("models").and_then(|item| item.as_array()) {
-                for entry in list.iter() {
-                    if let Some(model) = entry.as_str() {
-                        models.push(model.to_string());
-                    } else if let Some(entry_table) = entry.as_inline_table() {
-                        let entry_table: &dyn toml_edit::TableLike = entry_table;
-                        if let Some(model) = toml_str(entry_table, "id")
-                            .or_else(|| toml_str(entry_table, "name"))
-                            .or_else(|| toml_str(entry_table, "model"))
-                        {
-                            models.push(model);
-                        }
-                    }
-                }
-            }
-            if let Some(model) = toml_str(table, "default_model") {
-                if !models.contains(&model) {
-                    models.push(model);
-                }
-            }
             let active = toml_selected.as_deref() == Some(id);
             let (snippet, line) = snippet_at(
                 raw,
@@ -179,7 +148,6 @@ pub(in crate::providers) fn read_codex(
                 endpoint,
                 auth,
                 auth_ref,
-                models,
                 active,
                 provenance(display, path, line),
                 redacted,
@@ -199,7 +167,6 @@ pub(in crate::providers) fn read_codex(
             let declared =
                 toml_str(model_item, "baseUrl").or_else(|| toml_str(model_item, "base_url"));
             let endpoint = endpoint_for(&name, declared.as_deref());
-            let models = toml_str(model_item, "name").into_iter().collect();
             let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), "baseUrl"]);
             out.push(plain_decl(
                 agent,
@@ -207,7 +174,6 @@ pub(in crate::providers) fn read_codex(
                 endpoint,
                 ProviderAuth::Unknown,
                 None,
-                models,
                 true,
                 provenance(display, path, line),
                 Vec::new(),
@@ -239,7 +205,6 @@ pub(in crate::providers) fn read_codex(
                 } else {
                     (ProviderAuth::Unknown, None)
                 };
-                let models = toml_str(table, "model").into_iter().collect();
                 let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), id]);
                 let mut decl = plain_decl(
                     agent,
@@ -247,7 +212,6 @@ pub(in crate::providers) fn read_codex(
                     endpoint,
                     auth,
                     auth_ref,
-                    models,
                     false,
                     provenance(display, path, line),
                     redacted,
@@ -274,11 +238,6 @@ pub(in crate::providers) fn read_codex(
                 ProviderAuth::ApiKey
             },
             None,
-            if active {
-                top_model.iter().cloned().collect()
-            } else {
-                Vec::new()
-            },
             active,
             provenance(display, path, line),
             Vec::new(),
@@ -300,7 +259,6 @@ pub(in crate::providers) fn read_vibe(
 ) -> Result<Vec<Raw>, ReadErr> {
     let doc: toml_edit::ImDocument<&str> =
         toml_edit::ImDocument::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-    let mut models_by_provider: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut active_provider: Option<String> = None;
     let active_model = doc
         .get("active_model")
@@ -323,7 +281,6 @@ pub(in crate::providers) fn read_vibe(
             {
                 active_provider = Some(provider.clone());
             }
-            models_by_provider.entry(provider).or_default().push(name);
         }
     }
 
@@ -373,28 +330,12 @@ pub(in crate::providers) fn read_vibe(
         let active = active_provider.as_deref() == Some(name.as_str())
             || session_provider.as_deref() == Some(name.as_str());
         let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), &name]);
-        let mut provider_models = models_by_provider.get(&name).cloned().unwrap_or_default();
-        if let Some(list) = table.get("models").and_then(|item| item.as_array()) {
-            for entry in list.iter() {
-                if let Some(model) = entry.as_str() {
-                    if !provider_models.contains(&model.to_string()) {
-                        provider_models.push(model.to_string());
-                    }
-                }
-            }
-        }
-        if let Some(model) = toml_str(table, "default_model") {
-            if !provider_models.contains(&model) {
-                provider_models.push(model);
-            }
-        }
         let mut decl = plain_decl(
             agent,
             name,
             endpoint,
             auth,
             auth_ref,
-            provider_models,
             active,
             provenance(display, path, line),
             redacted,

@@ -52,7 +52,6 @@ pub(in crate::providers) fn read_goose(
                         },
                     },
                     env_var.map(str::to_string),
-                    model_names(obj.get("models")),
                     false,
                     provenance(&crate::paths::display(&file), &file, line),
                     Vec::new(),
@@ -85,27 +84,20 @@ pub(in crate::providers) fn read_goose(
         .get("GOOSE_PROVIDER")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let active_model = root
-        .get("GOOSE_MODEL")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let mut declared: BTreeMap<String, Option<String>> = BTreeMap::new(); // id -> model
+    let mut declared: BTreeMap<String, ()> = BTreeMap::new();
     if let Some(providers) = root.get("providers").and_then(Value::as_object) {
-        for (id, entry) in providers {
-            let model = entry
-                .as_object()
-                .and_then(|obj| str_field(obj, &["model"]).map(str::to_string));
-            declared.insert(id.clone(), model);
+        for id in providers.keys() {
+            declared.insert(id.clone(), ());
         }
     }
     for id in hosts.keys() {
-        declared.entry(id.clone()).or_insert(None);
+        declared.entry(id.clone()).or_insert(());
     }
     if let Some(id) = &active_id {
-        declared.entry(id.clone()).or_insert(None);
+        declared.entry(id.clone()).or_insert(());
     }
 
-    for (id, model) in declared {
+    for id in declared.into_keys() {
         let active = active_id.as_deref() == Some(id.as_str());
         // Goose spells the Z.ai env prefix ZHIPU while custom providers
         // carry zai in their id; the alias joins the two spellings.
@@ -119,14 +111,6 @@ pub(in crate::providers) fn read_goose(
         let endpoint = host
             .and_then(|host| normalize_endpoint(host))
             .or_else(|| canonical_endpoint(&id).map(str::to_string));
-        let mut models: Vec<String> = model.into_iter().collect();
-        if active {
-            if let Some(model) = &active_model {
-                if !models.contains(model) {
-                    models.push(model.clone());
-                }
-            }
-        }
         let (snippet, line) = snippet_at(raw, &[host.map(String::as_str).unwrap_or(""), &id]);
         out.push(plain_decl(
             agent,
@@ -137,7 +121,6 @@ pub(in crate::providers) fn read_goose(
                 _ => ProviderAuth::Unknown,
             },
             None,
-            models,
             active,
             provenance(display, path, line),
             Vec::new(),

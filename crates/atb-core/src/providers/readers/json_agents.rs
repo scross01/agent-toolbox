@@ -19,12 +19,9 @@ pub(in crate::providers) fn read_opencode_map(
         .get("model")
         .and_then(Value::as_str)
         .or_else(|| root.get("defaultModel").and_then(Value::as_str));
-    let (active_id, active_model) = match selected {
-        Some(value) => match value.split_once('/') {
-            Some((id, model)) => (Some(id.to_string()), Some(model.to_string())),
-            None => (None, None),
-        },
-        None => (None, None),
+    let active_id = match selected {
+        Some(value) => value.split_once('/').map(|(id, _)| id.to_string()),
+        None => None,
     };
 
     if let Some(providers_value) = root.get("provider").or_else(|| root.get("providers")) {
@@ -69,16 +66,7 @@ pub(in crate::providers) fn read_opencode_map(
                     _ => (ProviderAuth::Unknown, None),
                 },
             };
-            let provider_models = model_names(obj.get("models"));
             let active = active_id.as_deref() == Some(id.as_str());
-            let mut models = provider_models;
-            if active {
-                if let Some(model) = &active_model {
-                    if !models.contains(model) {
-                        models.push(model.clone());
-                    }
-                }
-            }
             let (snippet, line) = snippet_at(
                 raw,
                 &[declared.as_deref().unwrap_or(""), &format!("\"{id}\"")],
@@ -89,7 +77,6 @@ pub(in crate::providers) fn read_opencode_map(
                 endpoint,
                 auth,
                 auth_ref,
-                models,
                 active,
                 provenance(display, path, line),
                 redacted,
@@ -137,11 +124,6 @@ pub(in crate::providers) fn read_opencode_map(
                 ProviderAuth::ApiKey
             },
             None,
-            active
-                .then(|| active_model.clone())
-                .flatten()
-                .into_iter()
-                .collect(),
             active,
             provenance(&auth_display, auth_file, line),
             Vec::new(),
@@ -184,7 +166,6 @@ pub(in crate::providers) fn read_zed(
                 _ => ProviderAuth::Unknown,
             },
             None,
-            model_names(obj.get("available_models")),
             active_provider.as_deref() == Some(name),
             provenance(display, path, line),
             Vec::new(),
@@ -270,7 +251,6 @@ pub(in crate::providers) fn read_claude_settings(
         endpoint,
         auth,
         auth_ref,
-        model.into_iter().collect(),
         true,
         provenance(display, path, line),
         redacted,
@@ -303,7 +283,6 @@ pub(in crate::providers) fn read_claude_oauth(
             canonical_endpoint("anthropic").map(str::to_string),
             ProviderAuth::Unknown,
             None,
-            Vec::new(),
             false,
             provenance(display, path, Some(1)),
             Vec::new(),
@@ -327,7 +306,6 @@ pub(in crate::providers) fn read_claude_oauth(
         canonical_endpoint("anthropic").map(str::to_string),
         ProviderAuth::Oauth,
         None,
-        Vec::new(),
         false,
         provenance(display, path, line),
         Vec::new(),
@@ -384,7 +362,6 @@ pub(in crate::providers) fn read_gemini(
                         None => ProviderAuth::Unknown,
                     },
                     env_key.map(str::to_string),
-                    model.iter().filter(|m| m.as_str() == id).cloned().collect(),
                     model.as_deref() == Some(id),
                     provenance(display, path, line),
                     Vec::new(),
@@ -404,7 +381,6 @@ pub(in crate::providers) fn read_gemini(
             endpoint,
             auth,
             None,
-            model.iter().cloned().collect(),
             true,
             provenance(display, path, line),
             Vec::new(),
@@ -452,17 +428,12 @@ pub(in crate::providers) fn read_pi(
 ) -> Result<Vec<Raw>, ReadErr> {
     let auth_types = auth_store_types(auth_path);
     let mut selected: Option<String> = None;
-    let mut selected_model: Option<String> = None;
     if let Some(dir) = path.parent() {
         let settings = dir.join("settings.json");
         if let Ok(text) = fs::read_to_string(&settings) {
             if let Ok(settings) = jsonc::parse_jsonc(&text) {
                 selected = settings
                     .get("defaultProvider")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                selected_model = settings
-                    .get("defaultModel")
                     .and_then(Value::as_str)
                     .map(str::to_string);
             }
@@ -506,14 +477,6 @@ pub(in crate::providers) fn read_pi(
                 },
             };
             let active = selected.as_deref() == Some(id.as_str());
-            let mut models = model_names(obj.get("models"));
-            if active {
-                if let Some(model) = &selected_model {
-                    if !models.contains(model) {
-                        models.push(model.clone());
-                    }
-                }
-            }
             let (snippet, line) = snippet_at(raw, &[declared.unwrap_or(""), id]);
             let mut decl = plain_decl(
                 agent,
@@ -521,7 +484,6 @@ pub(in crate::providers) fn read_pi(
                 endpoint,
                 auth,
                 auth_ref,
-                models,
                 active,
                 provenance(display, path, line),
                 redacted,
@@ -549,11 +511,6 @@ pub(in crate::providers) fn read_pi(
                 ProviderAuth::ApiKey
             },
             None,
-            active
-                .then(|| selected_model.clone())
-                .flatten()
-                .into_iter()
-                .collect(),
             active,
             provenance(display, path, line),
             Vec::new(),
@@ -575,7 +532,6 @@ pub(in crate::providers) fn read_kimi(
     path: &std::path::Path,
     display: &str,
 ) -> Result<Vec<Raw>, ReadErr> {
-    let mut models_by_provider: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut active_provider: Option<String> = None;
     let default_model = doc.get("default_model").and_then(Value::as_str);
     if let Some(models) = doc.get("models").and_then(Value::as_object) {
@@ -587,12 +543,8 @@ pub(in crate::providers) fn read_kimi(
                 continue;
             };
             if default_model == Some(name.as_str()) {
-                active_provider = Some(provider.clone());
+                active_provider = Some(provider);
             }
-            models_by_provider
-                .entry(provider)
-                .or_default()
-                .push(name.clone());
         }
     }
 
@@ -626,7 +578,6 @@ pub(in crate::providers) fn read_kimi(
             endpoint,
             auth,
             auth_ref,
-            models_by_provider.get(id).cloned().unwrap_or_default(),
             active_provider.as_deref() == Some(id.as_str()),
             provenance(display, path, line),
             redacted,
@@ -663,7 +614,6 @@ pub(in crate::providers) fn read_hermes(
     let active_base = str_field(&model_obj, &["base_url", "baseUrl"])
         .filter(|value| !value.is_empty())
         .map(str::to_string);
-    let active_model = str_field(&model_obj, &["default", "name"]).map(str::to_string);
 
     if let Some(providers) = root.get("providers").and_then(Value::as_object) {
         for (id, entry) in providers {
@@ -677,20 +627,6 @@ pub(in crate::providers) fn read_hermes(
                 .or_else(|| canonical_endpoint(id).map(str::to_string));
             let env_var = str_field(obj, &["key_env", "api_key_env"]).filter(|v| !v.is_empty());
             let active = active_id.as_deref() == Some(id.as_str());
-            let mut models = model_names(obj.get("models"));
-            let default_model = str_field(obj, &["default_model"]);
-            if let Some(model) = default_model {
-                if !models.contains(&model.to_string()) {
-                    models.push(model.to_string());
-                }
-            }
-            if active {
-                if let Some(model) = &active_model {
-                    if !models.contains(model) {
-                        models.push(model.clone());
-                    }
-                }
-            }
             let (snippet, line) = snippet_at(raw, &[declared.as_deref().unwrap_or(""), id]);
             out.push(plain_decl(
                 agent,
@@ -703,7 +639,6 @@ pub(in crate::providers) fn read_hermes(
                     None => ProviderAuth::Unknown,
                 },
                 env_var.map(str::to_string),
-                models,
                 active,
                 provenance(display, path, line),
                 Vec::new(),
@@ -727,7 +662,6 @@ pub(in crate::providers) fn read_hermes(
                     Some(endpoint),
                     ProviderAuth::Unknown,
                     None,
-                    active_model.iter().cloned().collect(),
                     true,
                     provenance(display, path, line),
                     Vec::new(),
