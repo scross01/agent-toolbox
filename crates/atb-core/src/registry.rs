@@ -133,9 +133,55 @@ impl SkillSource {
         CATALOG_SKILL_SOURCES.contains(&self.path.raw)
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginFormat {
+    /// A JSON array of plugin specifiers, under one or more keys.
+    JsonArray,
+    /// A JSON object mapping a plugin name to an entry (bool or object).
+    JsonMap,
+    /// TOML tables named `[<key>."name@marketplace"]`.
+    TomlTable,
+    /// A directory: each immediate child is one installed plugin.
+    Directory,
+}
+
+#[derive(Clone)]
+pub struct PluginSource {
+    pub path: ScanPath,
+    pub format: PluginFormat,
+    /// Keys holding the entries; empty when the document is the map itself.
+    /// Several keys are alternatives (`plugin` and `plugins`): read all of
+    /// them and let the reader dedupe.
+    pub keys: &'static [&'static str],
+    pub owners: &'static [&'static str],
+    pub label: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookFormat {
+    /// event -> [ { matcher?, hooks: [ { type, command, timeout? } ] } ]
+    JsonNested,
+    /// event -> [ { type?, command, timeout? } ]
+    JsonFlat,
+    /// The same event schema as `JsonNested`, in TOML.
+    TomlNested,
+}
+
+#[derive(Clone)]
+pub struct HookSource {
+    pub path: ScanPath,
+    pub format: HookFormat,
+    pub keys: &'static [&'static str],
+    pub owners: &'static [&'static str],
+    pub label: &'static str,
+}
+
 mod agents;
+mod hook_sources;
 mod mcp_sources;
 mod overlay;
+mod plugin_sources;
 mod provider_sources;
 mod skill_sources;
 
@@ -144,9 +190,10 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
 pub use agents::AGENTS;
+pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
-
 pub use overlay::Merged;
+pub use plugin_sources::PLUGIN_SOURCES;
 pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
 pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
@@ -568,8 +615,8 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        agent, declared_roots_on, usage_agent_id, AGENTS, SKILL_SOURCES, USAGE_ALIASES,
-        USAGE_PROVIDER_ROWS,
+        agent, declared_roots_on, usage_agent_id, AGENTS, HOOK_SOURCES, PLUGIN_SOURCES,
+        SKILL_SOURCES, USAGE_ALIASES, USAGE_PROVIDER_ROWS,
     };
     use crate::paths;
     use crate::platform::Os;
@@ -579,14 +626,27 @@ mod tests {
     /// skill source the roots omit would make every link inside it look outside,
     /// so the roots must cover what the scanner reads for the agent.
     #[test]
-    fn every_skill_source_sits_under_an_owner_root() {
+    fn every_skill_plugin_and_hook_source_sits_under_an_owner_root() {
+        let sources = SKILL_SOURCES
+            .iter()
+            .map(|source| (&source.path, source.owners))
+            .chain(
+                PLUGIN_SOURCES
+                    .iter()
+                    .map(|source| (&source.path, source.owners)),
+            )
+            .chain(
+                HOOK_SOURCES
+                    .iter()
+                    .map(|source| (&source.path, source.owners)),
+            );
         let mut outside = Vec::new();
-        for source in SKILL_SOURCES {
-            for os in source.path.os {
-                let path = paths::root(source.path.raw);
-                for owner in source.owners {
+        for (source, owners) in sources {
+            for os in source.os {
+                let path = paths::root(source.raw);
+                for owner in owners {
                     if agent(owner).is_none() {
-                        outside.push(format!("{} names unknown agent `{owner}`", source.path.raw));
+                        outside.push(format!("{} names unknown agent `{owner}`", source.raw));
                         continue;
                     }
                     let roots: Vec<std::path::PathBuf> = declared_roots_on(owner, *os)
@@ -597,7 +657,7 @@ mod tests {
                         outside.push(format!(
                             "`{owner}` on {} scans {}, which is outside {:?}",
                             os.label(),
-                            source.path.raw,
+                            source.raw,
                             roots
                                 .iter()
                                 .map(|root| paths::display(root))
@@ -609,7 +669,7 @@ mod tests {
         }
         assert!(
             outside.is_empty(),
-            "a skill source must sit under a declared root of its owner:\n{}",
+            "a skill, plugin or hook source must sit under a declared root of its owner:\n{}",
             outside.join("\n")
         );
     }
@@ -1313,6 +1373,8 @@ mod tests {
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.owners))
             .chain(super::MCP_BUNDLE_SOURCES.iter().map(|source| source.owners))
             .chain(super::SKILL_SOURCES.iter().map(|source| source.owners))
+            .chain(super::PLUGIN_SOURCES.iter().map(|source| source.owners))
+            .chain(super::HOOK_SOURCES.iter().map(|source| source.owners))
             // Every arm, not only the paths some source happens to declare.
             .chain(super::SHARED_READERS.iter().map(|(_, readers)| *readers));
 

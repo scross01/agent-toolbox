@@ -61,6 +61,8 @@ fn shape() -> Snapshot {
             mcp_servers: Some(1),
             model_providers: Some(1),
             skills: 1,
+            plugins: Some(1),
+            hooks: Some(1),
             mcp_shared: 0,
             skills_shared: 0,
             last_used: Some("2026-12-09T10:00:00Z".into()),
@@ -122,6 +124,27 @@ fn shape() -> Snapshot {
             disabled: true,
             bytes: 512,
             lines: 12,
+        }],
+        plugins: vec![Plugin {
+            name: "contract-plugin".into(),
+            agent: "contract-agent".into(),
+            marketplace: Some("contract-marketplace".into()),
+            enabled: Some(true),
+            source: Provenance::new("~/.contract/settings.json", Some(3))
+                .with_path("/Users/contract/.contract/settings.json"),
+            redacted: vec!["name".into()],
+        }],
+        hooks: vec![Hook {
+            agent: "contract-agent".into(),
+            event: "SessionStart".into(),
+            matcher: Some("Bash".into()),
+            kind: "command".into(),
+            command: Some("contract-hook ⟨redacted⟩".into()),
+            timeout: Some(30),
+            enabled: Some(false),
+            source: Provenance::new("~/.contract/settings.json", Some(3))
+                .with_path("/Users/contract/.contract/settings.json"),
+            redacted: vec!["command".into()],
         }],
         skills: vec![Skill {
             name: "contract-skill".into(),

@@ -37,13 +37,26 @@
 //! [[skills]]
 //! path = "~/.my-agent/skills"
 //! owners = ["my-agent"]
+//!
+//! [[plugins]]
+//! path = "~/.my-agent/plugins.json"
+//! format = "json_array"  # json_array | json_map | toml_table | directory
+//! keys = ["plugins"]      # or one `key`
+//! owners = ["my-agent"]
+//!
+//! [[hooks]]
+//! path = "~/.my-agent/hooks.json"
+//! format = "json_nested"  # json_nested | json_flat | toml_nested
+//! keys = ["hooks"]
+//! owners = ["my-agent"]
 //! ```
 //!
 //! On a built-in id, `name` replaces the label and `bins`/`roots` are added to
 //! the declared ones. A new id is a full row.
 
 use super::{
-    AgentDef, McpFormat, McpSource, SkillSource, AGENTS, BUILTIN_MCP_SOURCES, SKILL_SOURCES,
+    AgentDef, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
+    SkillSource, AGENTS, BUILTIN_MCP_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES, SKILL_SOURCES,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -59,6 +72,8 @@ pub struct Merged {
     agents: Vec<AgentDef>,
     mcp: Vec<McpSource>,
     skills: Vec<SkillSource>,
+    plugins: Vec<PluginSource>,
+    hooks: Vec<HookSource>,
 }
 
 impl Merged {
@@ -67,6 +82,8 @@ impl Merged {
             agents: AGENTS.to_vec(),
             mcp: BUILTIN_MCP_SOURCES.to_vec(),
             skills: SKILL_SOURCES.to_vec(),
+            plugins: PLUGIN_SOURCES.to_vec(),
+            hooks: HOOK_SOURCES.to_vec(),
         }
     }
 
@@ -84,6 +101,16 @@ impl Merged {
     pub fn skills(&self) -> &[SkillSource] {
         &self.skills
     }
+
+    /// Every plugin source, built-ins and overlay alike.
+    pub fn plugins(&self) -> &[PluginSource] {
+        &self.plugins
+    }
+
+    /// Every hook source, built-ins and overlay alike.
+    pub fn hooks(&self) -> &[HookSource] {
+        &self.hooks
+    }
 }
 
 #[derive(Default)]
@@ -91,6 +118,8 @@ struct Overlay {
     agents: Vec<OverlayAgent>,
     mcp: Vec<OverlayMcp>,
     skills: Vec<OverlaySkill>,
+    plugins: Vec<OverlayPlugin>,
+    hooks: Vec<OverlayHook>,
 }
 
 struct OverlayAgent {
@@ -113,6 +142,22 @@ struct OverlayMcp {
 
 struct OverlaySkill {
     path: String,
+    owners: Vec<String>,
+    label: Option<String>,
+}
+
+struct OverlayPlugin {
+    path: String,
+    format: PluginFormat,
+    keys: Vec<String>,
+    owners: Vec<String>,
+    label: Option<String>,
+}
+
+struct OverlayHook {
+    path: String,
+    format: HookFormat,
+    keys: Vec<String>,
     owners: Vec<String>,
     label: Option<String>,
 }
@@ -196,6 +241,54 @@ fn parse(text: &str) -> Option<Overlay> {
         });
     }
 
+    for table in tables(&doc, "plugins") {
+        let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            continue;
+        };
+        let Some(format) = string(table, "format").and_then(|raw| plugin_format_of(&raw)) else {
+            continue;
+        };
+        let owners = strings(table, "owners");
+        if owners.is_empty() {
+            continue;
+        }
+        let mut keys = strings(table, "keys");
+        if keys.is_empty() {
+            keys.extend(string(table, "key"));
+        }
+        overlay.plugins.push(OverlayPlugin {
+            path,
+            format,
+            keys,
+            owners,
+            label: string(table, "label").filter(|value| !value.is_empty()),
+        });
+    }
+
+    for table in tables(&doc, "hooks") {
+        let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            continue;
+        };
+        let Some(format) = string(table, "format").and_then(|raw| hook_format_of(&raw)) else {
+            continue;
+        };
+        let owners = strings(table, "owners");
+        if owners.is_empty() {
+            continue;
+        }
+        let mut keys = strings(table, "keys");
+        if keys.is_empty() {
+            keys.extend(string(table, "key"));
+        }
+        overlay.hooks.push(OverlayHook {
+            path,
+            format,
+            keys,
+            owners,
+            label: string(table, "label").filter(|value| !value.is_empty()),
+        });
+    }
+
     Some(overlay)
 }
 
@@ -254,6 +347,38 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
         };
         merged.skills.push(SkillSource {
             path: common(leak(&source.path)),
+            owners,
+            label,
+        });
+    }
+
+    for source in overlay.plugins {
+        let owners = owners(&source.owners, &known);
+        let Some(owners) = owners else { continue };
+        let label = match source.label {
+            Some(label) => leak(&label),
+            None => label_for(owners, &names),
+        };
+        merged.plugins.push(PluginSource {
+            path: common(leak(&source.path)),
+            format: source.format,
+            keys: leak_list(source.keys),
+            owners,
+            label,
+        });
+    }
+
+    for source in overlay.hooks {
+        let owners = owners(&source.owners, &known);
+        let Some(owners) = owners else { continue };
+        let label = match source.label {
+            Some(label) => leak(&label),
+            None => label_for(owners, &names),
+        };
+        merged.hooks.push(HookSource {
+            path: common(leak(&source.path)),
+            format: source.format,
+            keys: leak_list(source.keys),
             owners,
             label,
         });
@@ -403,6 +528,25 @@ fn format_of(raw: &str) -> Option<McpFormat> {
     }
 }
 
+fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
+    match raw {
+        "json_array" => Some(PluginFormat::JsonArray),
+        "json_map" => Some(PluginFormat::JsonMap),
+        "toml_table" => Some(PluginFormat::TomlTable),
+        "directory" => Some(PluginFormat::Directory),
+        _ => None,
+    }
+}
+
+fn hook_format_of(raw: &str) -> Option<HookFormat> {
+    match raw {
+        "json_nested" => Some(HookFormat::JsonNested),
+        "json_flat" => Some(HookFormat::JsonFlat),
+        "toml_nested" => Some(HookFormat::TomlNested),
+        _ => None,
+    }
+}
+
 fn tables<'a>(doc: &'a DocumentMut, key: &str) -> impl Iterator<Item = &'a Table> {
     doc.get(key)
         .and_then(Item::as_array_of_tables)
@@ -496,6 +640,64 @@ owners = ["demo"]
             .find(|source| source.path.raw == "~/.demo/skills")
             .expect("the overlay skills directory is in the table");
         assert_eq!(skills.owners, ["demo"]);
+    }
+
+    #[test]
+    fn an_overlay_adds_plugin_and_hook_sources() {
+        let merged = with_overlay(
+            "extensions",
+            r#"
+[[agents]]
+id = "demo"
+name = "Demo Agent"
+roots = ["~/.demo"]
+
+[[plugins]]
+path = "~/.demo/plugins.json"
+format = "json_array"
+keys = ["plugins"]
+owners = ["demo"]
+
+[[hooks]]
+path = "~/.demo/hooks.json"
+format = "json_flat"
+key = "hooks"
+owners = ["demo"]
+
+[[plugins]]
+path = "~/.demo/other.json"
+format = "json_map"
+keys = ["plugins"]
+owners = ["nobody"]
+"#,
+        );
+
+        let plugin = merged
+            .plugins
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/plugins.json")
+            .expect("the overlay plugin source is in the table");
+        assert_eq!(plugin.owners, ["demo"]);
+        assert_eq!(plugin.keys, ["plugins"]);
+        assert_eq!(plugin.format, PluginFormat::JsonArray);
+        assert_eq!(plugin.label, "Demo Agent");
+
+        let hook = merged
+            .hooks
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/hooks.json")
+            .expect("the overlay hook source is in the table");
+        assert_eq!(hook.owners, ["demo"]);
+        assert_eq!(hook.keys, ["hooks"]);
+        assert_eq!(hook.format, HookFormat::JsonFlat);
+
+        assert!(
+            !merged
+                .plugins
+                .iter()
+                .any(|source| source.path.raw == "~/.demo/other.json"),
+            "a source with an unknown owner is dropped"
+        );
     }
 
     #[test]

@@ -193,6 +193,13 @@ pub struct Agent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_providers: Option<usize>,
     pub skills: usize,
+    /// Plugins this agent's own configuration declares or installs. `None` when
+    /// a source that could declare them could not be read: unknown, never zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<usize>,
+    /// Hooks this agent's own configuration declares. Same unknown rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<usize>,
     /// Entries the agent also loads from another vendor's file or a shared hub.
     pub mcp_shared: usize,
     pub skills_shared: usize,
@@ -514,6 +521,44 @@ pub struct Skill {
     pub lines: u64,
 }
 
+/// One plugin an agent's own configuration declares or installs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Plugin {
+    pub name: String,
+    pub agent: String,
+    /// The marketplace the entry came from, when its key names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marketplace: Option<String>,
+    /// Whether the agent loads it; absent when the source does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    pub source: Provenance,
+    /// Field names whose value was replaced before serialising.
+    pub redacted: Vec<String>,
+}
+
+/// One hook an agent runs on an event.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Hook {
+    pub agent: String,
+    /// The vendor's event name, verbatim (`SessionStart`, `beforeShellExecution`).
+    pub event: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matcher: Option<String>,
+    /// The vendor's handler type, verbatim (`command`, `http`, …).
+    pub kind: String,
+    /// The command or URL, with credential-shaped text replaced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u64>,
+    /// Whether the agent runs it; absent when the source does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    pub source: Provenance,
+    pub redacted: Vec<String>,
+}
+
 /// A skill a vendor ships inside its own installation.
 ///
 /// Reported apart from `Skill`: the user did not install it, an update
@@ -715,6 +760,12 @@ pub struct Snapshot {
     /// installed.
     #[serde(default)]
     pub built_in_skills: Vec<BuiltInSkill>,
+    /// Every agent's own plugin declarations and installs.
+    #[serde(default)]
+    pub plugins: Vec<Plugin>,
+    /// Every agent's own hook declarations.
+    #[serde(default)]
+    pub hooks: Vec<Hook>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
     /// Present when the scan ran with usage, as the shells and `atb doctor`

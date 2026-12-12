@@ -8,6 +8,7 @@ pub mod config;
 pub mod desktop;
 pub mod detect;
 pub mod edit;
+pub mod extensions;
 pub mod findings;
 pub mod jsonc;
 pub mod mcp;
@@ -78,6 +79,8 @@ mod tests {
             providers: vec![],
             skills: vec![],
             built_in_skills: Vec::new(),
+            plugins: Vec::new(),
+            hooks: Vec::new(),
             findings: vec![
                 Finding::new(
                     FindingKind::UnusedAgent,

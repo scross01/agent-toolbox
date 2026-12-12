@@ -51,6 +51,8 @@
       "mcp_servers": 1,
       "model_providers": 1,
       "skills": 1,
+      "plugins": 1,
+      "hooks": 1,
       "mcp_shared": 0,
       "skills_shared": 0,
       "last_used": "2026-12-09T10:00:00Z",
@@ -182,6 +184,41 @@
       "disabled": true,
       "bytes": 512,
       "lines": 12
+    }
+  ],
+  "plugins": [
+    {
+      "name": "contract-plugin",
+      "agent": "contract-agent",
+      "marketplace": "contract-marketplace",
+      "enabled": true,
+      "source": {
+        "file": "~/.contract/settings.json",
+        "line": 3,
+        "path": "/Users/contract/.contract/settings.json"
+      },
+      "redacted": [
+        "name"
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "agent": "contract-agent",
+      "event": "SessionStart",
+      "matcher": "Bash",
+      "kind": "command",
+      "command": "contract-hook ⟨redacted⟩",
+      "timeout": 30,
+      "enabled": false,
+      "source": {
+        "file": "~/.contract/settings.json",
+        "line": 3,
+        "path": "/Users/contract/.contract/settings.json"
+      },
+      "redacted": [
+        "command"
+      ]
     }
   ],
   "findings": [

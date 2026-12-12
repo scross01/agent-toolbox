@@ -5,6 +5,7 @@
 //! findings come from the same answer.
 
 use crate::detect;
+use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
@@ -61,16 +62,33 @@ fn scan_with(
     let skills_readout = skills::read_all(&tables);
     let builtin_readout = skills::read_builtin();
     let provider_readout = providers::read_all(&tables);
+    let extension_readout = ExtensionReadout {
+        plugins: extensions::read_plugins(&tables),
+        hooks: extensions::read_hooks(&tables),
+    };
 
     assemble(
         agents,
-        mcp_readout,
-        skills_readout,
-        builtin_readout,
-        provider_readout,
+        Readouts {
+            mcp: mcp_readout,
+            skills: skills_readout,
+            builtin: builtin_readout,
+            providers: provider_readout,
+            extensions: extension_readout,
+        },
         usage,
         started,
     )
+}
+
+/// The readers' output, grouped so `assemble` takes the scan's parts rather
+/// than a growing argument list.
+struct Readouts {
+    mcp: McpReadout,
+    skills: SkillsReadout,
+    builtin: skills::BuiltInReadout,
+    providers: ProviderReadout,
+    extensions: ExtensionReadout,
 }
 
 /// Fold the readers' output into one snapshot. Separate from the readers so the
@@ -78,13 +96,21 @@ fn scan_with(
 /// touching the disk.
 fn assemble(
     mut agents: Vec<Agent>,
-    mut mcp_readout: McpReadout,
-    mut skills_readout: SkillsReadout,
-    builtin_readout: skills::BuiltInReadout,
-    provider_readout: ProviderReadout,
+    readouts: Readouts,
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
+    let Readouts {
+        mcp: mut mcp_readout,
+        skills: mut skills_readout,
+        builtin: builtin_readout,
+        providers: provider_readout,
+        extensions:
+            ExtensionReadout {
+                plugins: plugin_readout,
+                hooks: hook_readout,
+            },
+    } = readouts;
     forget_readers_that_are_absent(&agents, &mut mcp_readout, &mut skills_readout);
 
     for agent in agents.iter_mut() {
@@ -100,6 +126,8 @@ fn assemble(
             .iter()
             .filter(|s| s.owners.contains(&agent.id))
             .count();
+        agent.plugins = plugin_readout.own_count(&agent.id);
+        agent.hooks = hook_readout.own_count(&agent.id);
         agent.skills_shared = skills_readout
             .skills
             .iter()
@@ -118,6 +146,8 @@ fn assemble(
     findings.extend(skills_readout.findings);
     findings.extend(builtin_readout.findings);
     findings.extend(provider_readout.findings);
+    findings.extend(plugin_readout.findings);
+    findings.extend(hook_readout.findings);
 
     if matches!(usage.as_ref(), Some(usage) if usage.available) {
         for agent in agents.iter() {
@@ -179,6 +209,8 @@ fn assemble(
     let mut probes = mcp_readout.probes;
     probes.extend(skills_readout.probes);
     probes.extend(provider_readout.probes);
+    probes.extend(plugin_readout.probes);
+    probes.extend(hook_readout.probes);
 
     let counters = Counters {
         agents: agents.len(),
@@ -234,6 +266,8 @@ fn assemble(
         providers: provider_readout.providers,
         skills: skills_readout.skills,
         built_in_skills: builtin_readout.skills,
+        plugins: plugin_readout.plugins,
+        hooks: hook_readout.hooks,
         findings,
         probes,
         usage,
@@ -309,6 +343,7 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extensions::{HookReadout, PluginReadout};
     use crate::model::{AgentKind, CopyPlace, McpServer, Skill, SkillCopy, SkillState, Transport};
     use std::collections::BTreeMap;
 
@@ -325,6 +360,8 @@ mod tests {
             mcp_servers: Some(0),
             model_providers: None,
             skills: 0,
+            plugins: None,
+            hooks: None,
             mcp_shared: 0,
             skills_shared: 0,
             last_used: None,
@@ -482,6 +519,69 @@ mod tests {
         assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
     }
 
+    #[test]
+    fn a_whole_scan_reads_plugins_and_hooks_from_the_fixture_home() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-extensions-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".claude")).expect("claude dir");
+        std::fs::write(
+            root.join(".claude/settings.json"),
+            r#"{"enabledPlugins":{"fixture-plugin@marketplace":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo sk-test-only"}]}]}}"#,
+        )
+        .expect("claude settings");
+        std::fs::create_dir_all(root.join(".codex")).expect("codex dir");
+        std::fs::write(
+            root.join(".codex/config.toml"),
+            "[plugins.\"pdf@openai-bundled\"]\nenabled = true\n",
+        )
+        .expect("codex config");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        assert!(
+            snap.plugins
+                .iter()
+                .all(|row| row.source.file.starts_with("~/")),
+            "a plugin row came from outside the fixture home"
+        );
+        assert!(
+            snap.hooks
+                .iter()
+                .all(|row| row.source.file.starts_with("~/")),
+            "a hook row came from outside the fixture home"
+        );
+
+        let claude = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "claude")
+            .expect("the Claude row");
+        assert_eq!(claude.plugins, Some(1));
+        assert_eq!(claude.hooks, Some(1));
+
+        let codex = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "codex")
+            .expect("the Codex row");
+        assert_eq!(codex.plugins, Some(1));
+        assert_eq!(codex.hooks, Some(0));
+
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-test-only"),
+            "the fixture token leaked"
+        );
+    }
+
     /// Two agents declaring one endpoint in two spellings are configured
     /// with one provider: the normalised endpoint is the identifier, and
     /// the grouping happens once, in the core.
@@ -566,19 +666,35 @@ mod tests {
 
         let snap = assemble(
             agents,
-            mcp,
-            skills,
-            skills::BuiltInReadout {
-                skills: Vec::new(),
-                findings: Vec::new(),
-                probes: Vec::new(),
-            },
-            ProviderReadout {
-                providers: Vec::new(),
-                declarations: Vec::new(),
-                findings: Vec::new(),
-                probes: Vec::new(),
-                unknown: Vec::new(),
+            Readouts {
+                mcp,
+                skills,
+                builtin: skills::BuiltInReadout {
+                    skills: Vec::new(),
+                    findings: Vec::new(),
+                    probes: Vec::new(),
+                },
+                providers: ProviderReadout {
+                    providers: Vec::new(),
+                    declarations: Vec::new(),
+                    findings: Vec::new(),
+                    probes: Vec::new(),
+                    unknown: Vec::new(),
+                },
+                extensions: ExtensionReadout {
+                    plugins: PluginReadout {
+                        plugins: Vec::new(),
+                        findings: Vec::new(),
+                        probes: Vec::new(),
+                        unknown: Vec::new(),
+                    },
+                    hooks: HookReadout {
+                        hooks: Vec::new(),
+                        findings: Vec::new(),
+                        probes: Vec::new(),
+                        unknown: Vec::new(),
+                    },
+                },
             },
             None,
             Instant::now(),
