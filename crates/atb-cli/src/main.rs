@@ -96,6 +96,16 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// List plugins each agent declares or installs
+    Plugins {
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+    },
+    /// List hooks each agent runs, with commands redacted
+    Hooks {
+        #[arg(long, value_name = "AGENT")]
+        agent: Option<String>,
+    },
     /// Report findings grouped by severity (exit 2 blocker, 1 attention)
     Doctor,
     /// Show Agents View usage, read from its HTTP API
@@ -199,6 +209,8 @@ fn main() {
             cli.json,
             &paint,
         ),
+        Command::Plugins { agent } => cmd::plugins::run(agent, cli.json, &paint),
+        Command::Hooks { agent } => cmd::hooks::run(agent, cli.json, &paint),
         Command::Providers { agent } => cmd::providers::run(agent, cli.json, &paint),
         Command::Doctor => cmd::doctor::run(cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),

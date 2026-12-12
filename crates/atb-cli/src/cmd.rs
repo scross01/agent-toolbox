@@ -4,8 +4,10 @@
 pub mod agents;
 pub mod config;
 pub mod doctor;
+pub mod hooks;
 pub mod mcp;
 pub mod misc;
+pub mod plugins;
 pub mod providers;
 pub mod scan;
 pub mod skills;
