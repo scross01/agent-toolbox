@@ -262,12 +262,14 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
     ),
     // The app's agents, skill library and database all live under its data dir;
     // ~/.cherrystudio is only its preference file.
-    // Linux builds keep the same internal layout under ~/.config.
+    // Linux builds keep the same internal layout under ~/.config; the
+    // community Flatpak mirrors it under ~/.var/app.
     (
         "cherry",
         &[
             macos("Library/Application Support/CherryStudio"),
             linux(".config/CherryStudio"),
+            linux(".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"),
             windows("AppData/Roaming/CherryStudio"),
         ],
     ),
@@ -293,6 +295,7 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
         &[
             macos("Library/Application Support/Jan"),
             linux(".local/share/Jan"),
+            linux(".var/app/ai.jan.Jan/data/Jan"),
             windows("AppData/Roaming/Jan"),
         ],
     ),
@@ -774,6 +777,8 @@ mod tests {
             .iter()
             .any(|root| root.starts_with("Library/Application Support")));
         assert!(declared_roots_on("cherry", Os::Linux).contains(&".config/CherryStudio"));
+        assert!(declared_roots_on("cherry", Os::Linux)
+            .contains(&".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"));
         assert!(declared_roots_on("cherry", Os::Windows).contains(&"AppData/Roaming/CherryStudio"));
     }
 
@@ -964,6 +969,34 @@ mod tests {
         assert!(skills
             .iter()
             .any(|source| source.path.raw.ends_with("zot/skills")));
+    }
+
+    /// Linux desktop apps ship both natively and as Flatpaks, and the sandbox
+    /// gives the Flatpak its own XDG tree under `~/.var/app`. Both are real
+    /// installs, so both are declared: Cherry's app database (MCP servers and
+    /// providers) and Jan's data folder (servers and skills).
+    #[test]
+    fn flatpak_installs_are_declared_beside_native_ones() {
+        let cherry_flatpak =
+            "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/cherrystudio.sqlite";
+        assert!(super::MCP_DB_SOURCES.iter().any(|source| {
+            source.path.raw == cherry_flatpak && source.owners.contains(&"cherry")
+        }));
+        assert!(super::PROVIDER_SOURCES
+            .iter()
+            .any(|source| { source.path.raw == cherry_flatpak && source.agent == "cherry" }));
+        assert!(
+            SKILL_SOURCES.iter().any(|source| source.path.raw == "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/Agents/.claude/skills"),
+            "the Flatpak's skill library is declared"
+        );
+
+        let jan_flatpak = "~/.var/app/ai.jan.Jan/data/Jan/data/mcp_config.json";
+        assert!(super::BUILTIN_MCP_SOURCES
+            .iter()
+            .any(|source| { source.path.raw == jan_flatpak && source.owners.contains(&"jan") }));
+        assert!(SKILL_SOURCES.iter().any(|source| source.path.raw
+            == "~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills"));
+        assert!(declared_roots_on("jan", Os::Linux).contains(&".var/app/ai.jan.Jan/data/Jan"));
     }
 
     /// Grok Build and MiniMax Code each keep their server list and skill links
@@ -1234,6 +1267,17 @@ mod tests {
             !super::queryable("antigravity"),
             "antigravity IDE models are cloud-side"
         );
+    }
+
+    /// OpenCode V2 nests its servers under `mcp.servers`, with `timeout` as a
+    /// sibling. The V1 shape (servers directly under `mcp`) is not read.
+    #[test]
+    fn opencode_declares_the_v2_server_shape() {
+        let source = super::BUILTIN_MCP_SOURCES
+            .iter()
+            .find(|source| source.path.raw == "~/.config/opencode/opencode.json")
+            .expect("OpenCode declares its server file");
+        assert_eq!(source.key, "mcp.servers");
     }
 
     /// A toggle file is only useful for the agent that owns the skills it

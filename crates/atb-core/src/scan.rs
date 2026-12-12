@@ -639,6 +639,46 @@ mod tests {
         );
     }
 
+    /// OpenCode V2 nests servers under `mcp.servers`, with `timeout` beside
+    /// them. The wrapper and the timeout setting are not servers.
+    #[test]
+    fn a_whole_scan_reads_opencode_mcp_under_servers() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-opencode-mcp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            root.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"timeout":{"catalog":30000},"servers":{"chrome-devtools":{"type":"local","command":["npx","-y","chrome-devtools-mcp@latest"],"disabled":true},"context7":{"type":"local","command":["npx","-y","@upstash/context7-mcp"]}}}}"#,
+        )
+        .expect("the V2 config");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        let mut names: Vec<&str> = snap
+            .mcp
+            .iter()
+            .filter(|row| row.agent == "opencode")
+            .map(|row| row.name.as_str())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["chrome-devtools", "context7"]);
+
+        let disabled = snap
+            .mcp
+            .iter()
+            .find(|row| row.name == "chrome-devtools")
+            .expect("the disabled server");
+        assert!(!disabled.enabled, "`disabled` is the V2 switch");
+    }
+
     #[test]
     fn assembling_a_scan_sets_counts_and_drops_absent_reads() {
         let agents = vec![

@@ -680,6 +680,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    /// OpenCode V2 keeps its servers under `mcp.servers`; a toggle writes the
+    /// switch into that entry and leaves the wrapper and `timeout` alone.
+    #[test]
+    fn an_opencode_v2_toggle_edits_the_server_under_servers() {
+        let home = scratch("opencode-v2");
+        std::fs::create_dir_all(home.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"timeout":{"catalog":30000},"servers":{"playwright":{"type":"local","command":["npx","@playwright/mcp"]}}}}"#,
+        )
+        .expect("the V2 config");
+        crate::paths::with_home(&home, || {
+            let plan = plan_mcp_toggle(
+                "opencode",
+                "playwright",
+                Some("~/.config/opencode/opencode.json"),
+                true,
+            )
+            .expect("the V2 entry is editable");
+            let crate::write::PlanBody::Text { after, .. } = &plan.body else {
+                panic!("a text plan");
+            };
+            assert!(after.contains(r#""enabled":true"#), "{after}");
+            assert!(after.contains(r#""servers""#), "{after}");
+            assert!(after.contains(r#""timeout""#), "{after}");
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     fn server(name: &str, agent: &str, file: &str) -> McpServer {
         McpServer {
             name: name.into(),

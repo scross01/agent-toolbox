@@ -511,6 +511,16 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         auth_path: None,
         label: "Cherry Studio",
     },
+    // The community Flatpak keeps its XDG directories under ~/.var/app.
+    ProviderSource {
+        path: linux(
+            "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/cherrystudio.sqlite",
+        ),
+        format: ProviderFormat::CherryDb,
+        agent: "cherry",
+        auth_path: None,
+        label: "Cherry Studio",
+    },
     ProviderSource {
         path: windows("AppData/Roaming/CherryStudio/Data/cherrystudio.sqlite"),
         format: ProviderFormat::CherryDb,

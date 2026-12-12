@@ -296,6 +296,14 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["cherry"],
         label: "Cherry Studio",
     },
+    // The community Flatpak's mirror of the same directory.
+    SkillSource {
+        path: linux(
+            "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/Agents/.claude/skills",
+        ),
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
     SkillSource {
         path: windows("AppData/Roaming/CherryStudio/Data/Agents/.claude/skills"),
         owners: &["cherry"],
@@ -328,6 +336,12 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
     },
     SkillSource {
         path: linux("~/.local/share/Jan/data/agent-workspace/skills"),
+        owners: &["jan"],
+        label: "Jan Cowork",
+    },
+    // The Flatpak mirror of the same data folder.
+    SkillSource {
+        path: linux("~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills"),
         owners: &["jan"],
         label: "Jan Cowork",
     },

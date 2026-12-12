@@ -84,7 +84,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | trae | `~/.trae/skills` | flat directory |
 | skills | goose | `~/.goose/skills` | flat directory (legacy) |
 | skills | zencoder | `~/.zencoder/skills` | flat directory (legacy) |
-| skills | cherry | platform `CherryStudio/Data/Agents/.claude/skills` | flat directory |
+| skills | cherry | platform `CherryStudio/Data/Agents/.claude/skills` (Linux native and Flatpak) | flat directory |
 | skills | windsurf | `~/.codeium/windsurf/skills` | flat directory |
 | skills | junie | `~/.junie/skills` | flat directory |
 | skills | codebuddy | `~/.codebuddy/skills` | flat directory |
@@ -107,7 +107,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | ollama | `~/.ollama/skills` | flat directory |
 | skills | muse | `~/.config/muse/skills` | flat directory |
 | skills | antigravity-cli | `~/.gemini/antigravity-cli/skills` | flat directory |
-| skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork) | flat directories |
+| skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork; Linux Flatpak under `~/.var/app/ai.jan.Jan/data/Jan/data`) | flat directories |
 | built-in | minimax | `~/.minimax/.builtin-skills` | flat directory |
 | built-in | augure-cli | `~/.augure/skills/.system` | inside its catalog |
 | built-in | augure-desktop | `~/.augure-desktop/skills/.system` | inside its catalog |

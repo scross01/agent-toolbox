@@ -71,7 +71,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | augure-cli | `~/.augure/config.toml` → `[mcp_servers]` (Codex fork) | same | match | [docs](https://augureai.ca/docs/cli) |
 | augure-desktop | `~/.augure-desktop/config.yaml` → `mcp_servers` (Hermes engine) | same | match on macOS; the engine shape is documented, the file is not on the audit machine | [docs](https://augureai.ca/docs) |
 | augment | `~/.augment/settings.json` → `mcpServers` | same | match | [docs](https://docs.augmentcode.com/cli/integrations) |
-| cherry | `cherrystudio.sqlite` → `mcp_server` table | same | match | [source](https://github.com/CherryHQ/cherry-studio/blob/main/src/main/data/db/schemas/mcpServer.ts) |
+| cherry | `cherrystudio.sqlite` → `mcp_server` table (native or Linux Flatpak) | same | match | [source](https://github.com/CherryHQ/cherry-studio/blob/main/src/main/data/db/schemas/mcpServer.ts) |
 | chatgpt | shares `~/.codex/config.toml` | same, as a shared reader | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
 | claude | `~/.claude.json` → top-level `mcpServers` (user) and `projects.<path>.mcpServers` (local) | top-level `mcpServers` only | partial: per-project local servers are not read | [docs](https://code.claude.com/docs/en/mcp) |
 | cline | CLI `~/.cline/data/settings/cline_mcp_settings.json`; IDE `…/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | both | match | [docs](https://docs.cline.bot/mcp/mcp-overview) |
@@ -95,7 +95,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | hanzo | `~/.hanzo/config.toml` or `~/.hanzo/dev/config.toml` → `[mcp_servers]`; `~/.code/config.toml` (CODE_HOME) | all three | match; the legacy Codex file is not attributed | [docs](https://docs.hanzo.ai/docs/dev/configuration/example-config/) |
 | hermes | `~/.hermes/config.yaml` → `mcp_servers` | same | match | [docs](https://hermesagent.com/docs/user-guide/features/mcp) |
 | iflow | `~/.iflow/settings.json` → `mcpServers` (also `~/.iflow/mcp/config.json`) | `settings.json` | match; the second path is not declared | [docs](https://platform.iflow.cn/en/cli/examples/mcp) |
-| jan | platform Jan data `mcp_config.json` → `mcpServers` | same | match | [docs](https://docs.jan.ai/desktop/integrations/mcp-servers) |
+| jan | platform Jan data `mcp_config.json` → `mcpServers` (Linux Flatpak under `~/.var/app/ai.jan.Jan/data/Jan/data`) | same | match | [docs](https://docs.jan.ai/desktop/integrations/mcp-servers) |
 | jcode | `~/.jcode/mcp.json`; `~/.claude.json`; project `.mcp.json` | own file and Claude's, as a shared reader | match for the user scope; the project file is out of scope | [docs](https://jcode.sh/docs) |
 | junie | `~/.junie/mcp/mcp.json` → `mcpServers` | same | match | [docs](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html) |
 | kilo | `~/.config/kilo/kilo.json(c)` → `mcp`; legacy `~/.kilocode/cli/global/settings/mcp_settings.json`; VS Code `…/kilocode.kilo-code/settings/mcp_settings.json` | all | match | [docs](https://kilo.ai/docs/automate/mcp/using-in-kilo-code) |
@@ -106,7 +106,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | nanocoder | platform config `.mcp.json` (`~/.config/nanocoder`, `~/Library/Preferences/nanocoder`, `%APPDATA%\nanocoder`) | all three | match | [docs](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/configuration/mcp-configuration) |
 | omp | `~/.omp/agent/mcp.json`; named profile `~/.omp/profiles/<p>/agent/mcp.json` | the default profile | partial: an active profile is env-selected | [docs](https://omp.sh/docs/mcp) |
 | openclaw | `~/.openclaw/openclaw.json` → `mcp.servers` (JSON5) | same, parsed as JSONC | match for comments/trailing commas; unquoted JSON5 keys are not accepted | [docs](https://docs.openclaw.ai/tools/mcp) |
-| opencode | `~/.config/opencode/opencode.json(c)` → `mcp`; V2 nests servers under `mcp.servers` | key `mcp`, unwrapping a `servers` member | match | [docs](https://opencode.ai/docs/mcp-servers/) |
+| opencode | `~/.config/opencode/opencode.json(c)` → V2 `mcp.servers` | same; the V1 `mcp` shape is not read | match for V2 | [docs](https://opencode.ai/docs/mcp-servers/) |
 | openhands | `~/.openhands/mcp.json` → `mcpServers` | same | match | [docs](https://docs.openhands.dev/openhands/usage/cli/mcp-servers) |
 | openinterpreter | `~/.openinterpreter/config.toml` → `[mcp_servers]` | same | match | [docs](https://www.openinterpreter.com/docs/terminal/mcp) |
 | openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |
@@ -136,7 +136,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 
 | Agent | Path | Table | Kind |
 |---|---|---|---|
-| Cherry Studio | platform `CherryStudio/Data/cherrystudio.sqlite` | `mcp_server` | SQLite, read-only |
+| Cherry Studio | platform `CherryStudio/Data/cherrystudio.sqlite`; Linux also the Flatpak mirror under `~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio` | `mcp_server` | SQLite, read-only |
 | Nod | profile `…/profiles/local/database/data` | `discovered_connections` | PostgreSQL, queried while the app runs; nothing is started |
 
 ### Bundles

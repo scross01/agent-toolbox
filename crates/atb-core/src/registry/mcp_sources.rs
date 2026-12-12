@@ -47,17 +47,20 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &[],
         label: "Shared .agents",
     },
+    // OpenCode V2 groups its servers under `mcp.servers`, with `timeout` as a
+    // sibling. A V1 file keeps them directly under `mcp`; that shape is not
+    // read, and it is reported as an unrecognised shape rather than as zero.
     McpSource {
         path: common("~/.config/opencode/opencode.json"),
         format: McpFormat::Jsonc,
-        key: "mcp",
+        key: "mcp.servers",
         owners: &["opencode"],
         label: "OpenCode",
     },
     McpSource {
         path: common("~/.config/opencode/opencode.jsonc"),
         format: McpFormat::Jsonc,
-        key: "mcp",
+        key: "mcp.servers",
         owners: &["opencode"],
         label: "OpenCode",
     },
@@ -373,6 +376,15 @@ pub const MCP_SOURCES: &[McpSource] = &[
     },
     McpSource {
         path: linux("~/.local/share/Jan/data/mcp_config.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jan"],
+        label: "Jan",
+    },
+    // Jan recommends its official Flatpak on Linux; its XDG data directory
+    // moves under ~/.var/app.
+    McpSource {
+        path: linux("~/.var/app/ai.jan.Jan/data/Jan/data/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["jan"],
@@ -711,6 +723,16 @@ pub const MCP_DB_SOURCES: &[McpDbSource] = &[
     },
     McpDbSource {
         path: linux("~/.config/CherryStudio/Data/cherrystudio.sqlite"),
+        table: "mcp_server",
+        kind: McpDbKind::Sqlite,
+        owners: &["cherry"],
+        label: "Cherry Studio",
+    },
+    // The community Flatpak keeps its XDG directories under ~/.var/app.
+    McpDbSource {
+        path: linux(
+            "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/cherrystudio.sqlite",
+        ),
         table: "mcp_server",
         kind: McpDbKind::Sqlite,
         owners: &["cherry"],
