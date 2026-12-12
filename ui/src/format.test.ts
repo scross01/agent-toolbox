@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { relativeTime, revealLabel, shortBinary } from "./format";
+import { countWord, relativeTime, revealLabel, shortBinary } from "./format";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z").getTime();
 
@@ -40,6 +40,19 @@ describe("shortBinary", () => {
     expect(shortBinary("/home/u/Applications/OpenCode.AppImage")).toBe(
       "/home/u/Applications/OpenCode.AppImage",
     );
+  });
+});
+
+describe("countWord", () => {
+  it("counts and pluralises", () => {
+    expect(countWord(0, "plugin")).toBe("0 plugins");
+    expect(countWord(1, "plugin")).toBe("1 plugin");
+    expect(countWord(2, "plugin")).toBe("2 plugins");
+  });
+
+  it("says unknown rather than zero", () => {
+    expect(countWord(null, "hook")).toBe("hooks unknown");
+    expect(countWord(undefined, "hook")).toBe("hooks unknown");
   });
 });
 

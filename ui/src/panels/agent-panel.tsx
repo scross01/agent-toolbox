@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { HookList, PluginList } from "../extension-parts";
 import { FileIcon } from "../icons";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
@@ -97,6 +98,16 @@ export function AgentPanel({
         (entry) => entry.agents.includes(agent.id) && !entry.owners.includes(agent.id),
       ),
     [snapshot.skills, agent.id],
+  );
+  // Read-only extension points. `?? []` keeps an older snapshot, which does not
+  // carry these arrays, from breaking the panel.
+  const agentPlugins = useMemo(
+    () => (snapshot.plugins ?? []).filter((entry) => entry.agent === agent.id),
+    [snapshot.plugins, agent.id],
+  );
+  const agentHooks = useMemo(
+    () => (snapshot.hooks ?? []).filter((entry) => entry.agent === agent.id),
+    [snapshot.hooks, agent.id],
   );
   // This agent's own provider declarations, active first. The provider row
   // behind each one is the normalised endpoint group it belongs to.
@@ -374,6 +385,39 @@ export function AgentPanel({
         <span className="micro dim">
           Shipped with the installation · not counted as installed
         </span>
+      </FoldSection>
+
+      {/* Plugins and hooks are the other two extension points an agent's own
+          configuration declares. Read-only in v1: a hook command runs on the
+          user's machine, so editing one needs its own safety design. */}
+      <FoldSection
+        label={`Plugins · ${agent.plugins == null ? "unknown" : agent.plugins}`}
+      >
+        {agent.plugins == null ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            Unknown — a plugin source could not be read.
+          </span>
+        ) : agentPlugins.length === 0 ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            None declared or installed in this agent's own files.
+          </span>
+        ) : (
+          <PluginList entries={agentPlugins} />
+        )}
+      </FoldSection>
+
+      <FoldSection label={`Hooks · ${agent.hooks == null ? "unknown" : agent.hooks}`}>
+        {agent.hooks == null ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            Unknown — a hook source could not be read.
+          </span>
+        ) : agentHooks.length === 0 ? (
+          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+            None declared in this agent's own files.
+          </span>
+        ) : (
+          <HookList entries={agentHooks} />
+        )}
       </FoldSection>
     </>
   );

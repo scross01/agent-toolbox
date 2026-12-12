@@ -6,8 +6,10 @@ import type {
   BuiltInSkill,
   Counters,
   Finding,
+  Hook,
   InstallSource,
   McpServer,
+  Plugin,
   Probe,
   Provenance,
   RootInfo,
@@ -56,6 +58,8 @@ export type SkillKeys = Assert<Equals<keyof Skill, keyof SkillRow>>;
 export type BuiltInKeys = Assert<
   Equals<keyof BuiltInSkill, keyof Root["built_in_skills"][number]>
 >;
+export type PluginKeys = Assert<Equals<keyof Plugin, keyof Root["plugins"][number]>>;
+export type HookKeys = Assert<Equals<keyof Hook, keyof Root["hooks"][number]>>;
 export type CopyKeys = Assert<Equals<keyof SkillCopy, keyof SkillRow["copies"][number]>>;
 export type InstallKeys = Assert<
   Equals<keyof InstallSource, keyof SkillRow["installed_from"]>

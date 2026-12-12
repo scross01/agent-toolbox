@@ -60,6 +60,10 @@ export interface Agent {
    */
   model_providers?: number | null;
   skills: number;
+  /** `null` when a plugin source that could declare them could not be read. */
+  plugins?: number | null;
+  /** `null` when a hook source that could declare them could not be read. */
+  hooks?: number | null;
   mcp_shared: number;
   skills_shared: number;
   last_used?: string;
@@ -201,6 +205,33 @@ export interface BuiltInSkill {
   disabled?: boolean;
   bytes: number;
   lines: number;
+}
+
+export interface Plugin {
+  name: string;
+  agent: string;
+  /** The marketplace the entry came from, when its key names one. */
+  marketplace?: string;
+  /** Absent when the source does not say whether the agent loads it. */
+  enabled?: boolean;
+  source: Provenance;
+  /** Field names whose value was redacted before serialising. */
+  redacted: string[];
+}
+
+export interface Hook {
+  agent: string;
+  /** The vendor's event name, verbatim. */
+  event: string;
+  matcher?: string;
+  /** The vendor's handler type, verbatim (`command`, `http`, …). */
+  kind: string;
+  /** The command or URL, with credential-shaped text replaced. */
+  command?: string;
+  timeout?: number;
+  enabled?: boolean;
+  source: Provenance;
+  redacted: string[];
 }
 
 export interface Skill {
@@ -383,6 +414,10 @@ export interface Snapshot {
   skills: Skill[];
   /** Skills each vendor ships with its agent; never in `skills` or its counters. */
   built_in_skills: BuiltInSkill[];
+  /** Every agent's own plugin declarations and installs; absent in old snapshots. */
+  plugins?: Plugin[];
+  /** Every agent's own hook declarations; absent in old snapshots. */
+  hooks?: Hook[];
   findings: Finding[];
   probes: Probe[];
   /** Read with the scan; absent when a caller scanned without it. */

@@ -33,6 +33,12 @@ export const SEVERITY_GLYPH: Record<Severity, string> = { blocker: "✕", attent
 
 export const SEVERITY_WORD: Record<Severity, string> = { blocker: "Blocker", attention: "Attention", note: "Note" };
 
+/// A count, or the word unknown when the core could not read a source.
+export function countWord(count: number | null | undefined, word: string): string {
+  if (count === null || count === undefined) return `${word}s unknown`;
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 export function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
   // A stamp that does not parse reads as the text it is: "just now" would
