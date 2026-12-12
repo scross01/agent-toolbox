@@ -314,7 +314,13 @@ pub(in crate::providers) fn read_vibe(
             let Some(name) = toml_str(table, "name") else {
                 continue;
             };
-            if active_model.as_deref() == Some(name.as_str()) {
+            // `active_model` holds the model's name or its alias (the label
+            // the picker shows), so both identify the active provider.
+            let alias = toml_str(table, "alias");
+            if active_model
+                .as_deref()
+                .is_some_and(|active| active == name || alias.as_deref() == Some(active))
+            {
                 active_provider = Some(provider.clone());
             }
             models_by_provider.entry(provider).or_default().push(name);

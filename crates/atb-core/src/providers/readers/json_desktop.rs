@@ -632,7 +632,7 @@ pub(in crate::providers) fn read_freebuff_byok(
             auth,
             auth_ref,
             models,
-            true,
+            false,
             provenance(display, path, line),
             Vec::new(),
             snippet,

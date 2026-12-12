@@ -107,6 +107,7 @@ fn shape() -> Snapshot {
                 models: vec!["contract-model".into()],
                 active: true,
                 configured: true,
+                enabled: None,
                 from_database: false,
                 source: Provenance::new("~/.contract/config.toml", Some(2))
                     .with_path("/Users/contract/.contract/config.toml"),

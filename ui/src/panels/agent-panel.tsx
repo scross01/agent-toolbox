@@ -220,7 +220,12 @@ export function AgentPanel({
                   {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}
                 </span>
                 {decl.active && decl.configured !== false ? (
-                  <span className="stamp installed">Active</span>
+                  <span className="stamp installed">Default</span>
+                ) : null}
+                {decl.enabled === false ? (
+                  <span className="stamp off" title="Turned off in the app">
+                    Off
+                  </span>
                 ) : null}
                 {decl.configured === false ? (
                   <span className="stamp off" title="In the auth store but not declared in this provider's config">

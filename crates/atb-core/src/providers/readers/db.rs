@@ -30,7 +30,7 @@ pub(in crate::providers) fn read_cherry_db(
                 return Err(ReadErr::Schema("providers rows unreadable".into()));
             };
             for row in rows.flatten() {
-                let (id, name, api_key, api_host, models_json, _enabled) = row;
+                let (id, name, api_key, api_host, models_json, enabled) = row;
                 let label = name.filter(|value| !value.is_empty()).unwrap_or(id);
                 let mut redacted: Vec<String> = Vec::new();
                 let mut inline_secret: Option<String> = None;
@@ -68,6 +68,7 @@ pub(in crate::providers) fn read_cherry_db(
                     redacted,
                     db_snippet(&snippet_obj),
                 );
+                decl.decl.enabled = Some(enabled == Some(1));
                 decl.inline_secret = inline_secret;
                 out.push(decl);
             }
@@ -84,7 +85,9 @@ pub(in crate::providers) fn read_cherry_db(
     // when it holds a key or is enabled with a declared endpoint.
     let current = conn.prepare(
         "select provider_id, name, endpoint_configs, api_keys, is_enabled, \
-         default_chat_endpoint from user_provider",
+         default_chat_endpoint, \
+         case when auth_config is null or auth_config in ('', 'null') then 0 else 1 end \
+         from user_provider",
     );
     let mut stmt = match current {
         Ok(stmt) => stmt,
@@ -101,6 +104,7 @@ pub(in crate::providers) fn read_cherry_db(
             row.get::<_, Option<String>>(3)?,
             row.get::<_, Option<i64>>(4)?,
             row.get::<_, Option<String>>(5)?,
+            row.get::<_, Option<i64>>(6)?,
         ))
     });
     let Ok(rows) = rows else {
@@ -117,7 +121,7 @@ pub(in crate::providers) fn read_cherry_db(
         }
     }
     for row in rows.flatten() {
-        let (id, name, endpoints_json, keys_json, enabled, default_endpoint) = row;
+        let (id, name, endpoints_json, keys_json, enabled, default_endpoint, has_auth) = row;
         let label = name.filter(|value| !value.is_empty()).unwrap_or(id.clone());
         let endpoints_value = endpoints_json
             .as_deref()
@@ -154,6 +158,11 @@ pub(in crate::providers) fn read_cherry_db(
         if !configured {
             continue;
         }
+        // The app's own on switch is `is_enabled`, and a provider with no key
+        // or auth method cannot be used, so both make the effective state.
+        // Cherry has no single selected default, so no row is `active`; the
+        // on/off state is the app's own.
+        let on = enabled == Some(1) && (has_key || has_auth == Some(1));
         let mut redacted: Vec<String> = Vec::new();
         let mut inline_secret: Option<String> = None;
         let (auth, auth_ref) = if has_key {
@@ -182,6 +191,7 @@ pub(in crate::providers) fn read_cherry_db(
             redacted,
             db_snippet(&snippet_obj),
         );
+        decl.decl.enabled = Some(on);
         decl.inline_secret = inline_secret;
         out.push(decl);
     }
@@ -270,7 +280,7 @@ pub(in crate::providers) fn read_cline_db(
                                 &name,
                                 model.clone(),
                                 Some(url.to_string()),
-                                true,
+                                false,
                                 &mut found,
                             );
                         }
@@ -490,7 +500,7 @@ pub(in crate::providers) fn read_cursor_db(
             ProviderAuth::Unknown,
             None,
             models,
-            true,
+            false,
             provenance(display, path, None),
             Vec::new(),
             db_snippet(value),
@@ -732,45 +742,58 @@ pub(in crate::providers) fn read_nod_db(
         }
     };
     let rows = match client.query(
-        "select provider, method, label, coalesce(models::text, '[]') from model_connections",
+        "select id::text, provider, method, label, coalesce(models::text, '[]') from model_connections",
         &[],
     ) {
         Ok(rows) => rows,
         Err(error) => return Err(ReadErr::Schema(error.to_string())),
     };
-    // The selection names the active connection and model; schema drift
-    // here must not lose the connections themselves.
-    let mut selected: Option<(String, Option<String>)> = None;
-    if let Ok(sel_rows) = client.query("select selection::text from model_settings limit 1", &[]) {
-        if let Some(row) = sel_rows.first() {
-            if let Ok(text) = row.try_get::<_, String>(0) {
-                if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                    let connection = value
-                        .get("connectionId")
-                        .and_then(Value::as_str)
-                        .map(str::to_string);
-                    let model = value
-                        .get("modelId")
-                        .and_then(Value::as_str)
-                        .map(str::to_string);
-                    if let Some(connection) = connection {
-                        selected = Some((connection, model));
-                    }
-                }
+    // The current model and its fallbacks are the connections in rotation;
+    // every other stored connection is configured but not in use. Schema
+    // drift here must not lose the connections themselves.
+    let mut rotation: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for query in [
+        "select selection::text from model_settings limit 1",
+        "select coalesce(backups::text, '[]') from model_settings limit 1",
+    ] {
+        let Ok(rows) = client.query(query, &[]) else {
+            continue;
+        };
+        let Some(row) = rows.first() else { continue };
+        let Ok(text) = row.try_get::<_, String>(0) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let items: Vec<&Value> = match &value {
+            Value::Array(items) => items.iter().collect(),
+            other => vec![other],
+        };
+        for item in items {
+            let Some(connection) = item.get("connectionId").and_then(Value::as_str) else {
+                continue;
+            };
+            let entry = rotation.entry(connection.to_string()).or_default();
+            if let Some(model) = item.get("modelId").and_then(Value::as_str) {
+                entry.push(model.to_string());
             }
         }
     }
     let mut out: Vec<Raw> = Vec::new();
     for row in rows {
-        let Ok(provider) = row.try_get::<_, String>(0) else {
+        let Ok(id) = row.try_get::<_, String>(0) else {
+            continue;
+        };
+        let Ok(provider) = row.try_get::<_, String>(1) else {
             continue;
         };
         if provider.is_empty() {
             continue;
         }
-        let method = row.try_get::<_, Option<String>>(1).ok().flatten();
-        let label = row.try_get::<_, Option<String>>(2).ok().flatten();
-        let models_text = row.try_get::<_, String>(3).unwrap_or_else(|_| "[]".into());
+        let method = row.try_get::<_, Option<String>>(2).ok().flatten();
+        let label = row.try_get::<_, Option<String>>(3).ok().flatten();
+        let models_text = row.try_get::<_, String>(4).unwrap_or_else(|_| "[]".into());
         let mut models: Vec<String> = Vec::new();
         if let Ok(value) = serde_json::from_str::<Value>(&models_text) {
             models = model_names(Some(&value));
@@ -789,15 +812,11 @@ pub(in crate::providers) fn read_nod_db(
                 None
             }
         });
-        let active = selected.as_ref().is_some_and(|(connection, _)| {
-            connection == &provider || connection == &label.clone().unwrap_or_default()
-        });
-        if let Some((_, selected_model)) = &selected {
-            if active {
-                if let Some(model) = selected_model {
-                    if !models.contains(model) {
-                        models.push(model.clone());
-                    }
+        let active = rotation.contains_key(&id);
+        if active {
+            for model in rotation.get(&id).into_iter().flatten() {
+                if !models.contains(model) {
+                    models.push(model.clone());
                 }
             }
         }
@@ -831,6 +850,89 @@ pub(in crate::providers) fn read_nod_db(
             auth,
             None,
             models,
+            active,
+            provenance(display, path, None),
+            Vec::new(),
+            db_snippet(&snippet_obj),
+        ));
+    }
+    Ok(out)
+}
+
+/// Oh-My-Pi keeps its configured providers as credentials in the agent
+/// database; the model roles in the sibling `config.yml` name the default.
+pub(in crate::providers) fn read_omp_db(
+    agent: &str,
+    path: &std::path::Path,
+    display: &str,
+) -> Result<Vec<Raw>, ReadErr> {
+    let conn = open_readonly(path)?;
+    let mut stmt = match conn.prepare(
+        "select provider, credential_type, coalesce(disabled_cause, '') from auth_credentials",
+    ) {
+        Ok(stmt) => stmt,
+        Err(e) if schema_unknown(&e.to_string()) => {
+            return Err(ReadErr::Schema(e.to_string()));
+        }
+        Err(e) => return Err(ReadErr::Parse(e.to_string())),
+    };
+    let rows = match stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    }) {
+        Ok(rows) => rows,
+        Err(e) if schema_unknown(&e.to_string()) => {
+            return Err(ReadErr::Schema(e.to_string()));
+        }
+        Err(e) => return Err(ReadErr::Parse(e.to_string())),
+    };
+
+    // `modelRoles.default` names the starting model (`inception/mercury-3`);
+    // its provider is the active one. The role file is readable configuration
+    // beside the database, and a drift there only costs the active mark.
+    let active_provider = path
+        .parent()
+        .map(|dir| dir.join("config.yml"))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|text| serde_yaml_ng::from_str::<Value>(&text).ok())
+        .and_then(|doc| {
+            doc.get("modelRoles")?
+                .get("default")?
+                .as_str()
+                .and_then(|model| model.split('/').next())
+                .map(str::to_string)
+        });
+
+    let mut out: Vec<Raw> = Vec::new();
+    for row in rows.flatten() {
+        let (provider, credential_type, disabled_cause) = row;
+        if provider.is_empty() {
+            continue;
+        }
+        let auth = match credential_type.as_deref() {
+            Some("api_key") => ProviderAuth::ApiKey,
+            Some("oauth") => ProviderAuth::Oauth,
+            _ => ProviderAuth::Unknown,
+        };
+        let active = disabled_cause.as_deref().unwrap_or("").is_empty()
+            && active_provider
+                .as_deref()
+                .is_some_and(|id| squash(id) == squash(&provider));
+        // The credential itself is never selected: only its provider and kind.
+        let snippet_obj = serde_json::json!({
+            "provider": provider,
+            "credential_type": credential_type.as_deref().unwrap_or(""),
+        });
+        out.push(plain_decl(
+            agent,
+            provider.clone(),
+            canonical_endpoint(&provider).map(str::to_string),
+            auth,
+            None,
+            Vec::new(),
             active,
             provenance(display, path, None),
             Vec::new(),

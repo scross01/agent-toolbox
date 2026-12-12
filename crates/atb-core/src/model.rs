@@ -328,6 +328,11 @@ pub struct ProviderDeclaration {
     /// This is the provider the agent is configured to use by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub active: bool,
+    /// The app's own on/off state for the provider, when it has one
+    /// (Cherry Studio's enable switch). Absent when the source keeps no
+    /// such state; `active` is the selected default, a different fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     /// True when the provider is declared in the agent's own configuration;
     /// false when it appears only as a credential in the auth store, with no
     /// config entry, so it is not selectable until configured. Older

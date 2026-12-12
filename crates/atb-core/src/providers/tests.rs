@@ -182,6 +182,7 @@ fn two_agents_one_endpoint_group_together() {
             models: vec!["m1".into()],
             active: true,
             configured: true,
+            enabled: None,
             from_database: false,
             source: Provenance::new("~/.x", None),
             redacted: Vec::new(),
@@ -306,8 +307,10 @@ fn opencode_auth_store_declarations_point_at_the_auth_store() {
         "source file"
     );
     assert_eq!(hyper.decl.source.line, Some(2));
-    // Auth-store only: present but not configured, and never active.
-    assert!(!hyper.decl.configured);
+    // Auth-store only: the sign-in is configuration, so the row is
+    // configured; the model selection names another provider, so it is not
+    // active.
+    assert!(hyper.decl.configured);
     assert!(!hyper.decl.active);
     // The value is redacted; the type survives.
     assert!(hyper.decl.snippet.contains(secrets::REDACTED));
@@ -353,6 +356,25 @@ fn vibe_providers_link_their_models() {
     assert_eq!(decls[0].decl.auth_ref.as_deref(), Some("MISTRAL_API_KEY"));
     assert_eq!(decls[0].decl.models, ["m1"]);
     assert!(decls[0].decl.active);
+}
+
+#[test]
+fn vibe_active_model_matches_an_alias() {
+    // The picker stores the alias, not the model's own name.
+    let raw = "active_model = \"mistral-medium\"\n\n[[providers]]\nname = \"mistral\"\napi_base = \"https://api.mistral.ai/v1\"\n\n[[providers]]\nname = \"llamacpp\"\napi_base = \"http://127.0.0.1:8080/v1\"\n\n[[models]]\nname = \"mistral-vibe-cli-latest\"\nprovider = \"mistral\"\nalias = \"mistral-medium\"\n";
+    let decls = read_vibe(
+        "vibe",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/config.toml",
+    )
+    .unwrap();
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["Mistral"], "{:?}", decls.len());
 }
 
 fn scratch_dir(tag: &str) -> std::path::PathBuf {
@@ -434,7 +456,7 @@ fn cherry_current_schema_reads_configured_providers_only() {
     conn.execute(
         "create table user_provider (provider_id text, preset_provider_id text, \
              name text, endpoint_configs text, api_keys text, is_enabled integer, \
-             default_chat_endpoint text)",
+             default_chat_endpoint text, auth_config text)",
         [],
     )
     .expect("provider table");
@@ -447,10 +469,10 @@ fn cherry_current_schema_reads_configured_providers_only() {
             "insert into user_provider values \
              ('custom1', 'openai', 'Mine', \
               '{\"openai-chat-completions\":{\"baseUrl\":\"https://llm.example.com/v1\"}}', \
-              '[{\"id\":\"k1\",\"key\":\"sk-fixture-1234567890\",\"isEnabled\":1}]', 1, 'openai-chat-completions'), \
-             ('presetoff', 'anthropic', 'Anthropic', '{}', '[]', 0, null), \
+              '[{\"id\":\"k1\",\"key\":\"sk-fixture-1234567890\",\"isEnabled\":1}]', 1, 'openai-chat-completions', '{\"type\":\"api-key\"}'), \
+             ('presetoff', 'anthropic', 'Anthropic', '{}', '[]', 0, null, null), \
              ('local1', '', 'Local', \
-              '{\"openai-chat-completions\":{\"baseUrl\":\"http://127.0.0.1:8080/v1\"}}', '[]', 1, null)",
+              '{\"openai-chat-completions\":{\"baseUrl\":\"http://127.0.0.1:8080/v1\"}}', '[]', 1, null, null)",
             [],
         )
         .expect("provider rows");
@@ -470,6 +492,20 @@ fn cherry_current_schema_reads_configured_providers_only() {
     assert_eq!(
         decls[0].decl.endpoint.as_deref(),
         Some("https://llm.example.com")
+    );
+    assert!(
+        !decls[0].decl.active && !decls[1].decl.active,
+        "Cherry has no single selected default"
+    );
+    assert_eq!(
+        decls[0].decl.enabled,
+        Some(true),
+        "enabled with a credential"
+    );
+    assert_eq!(
+        decls[1].decl.enabled,
+        Some(false),
+        "enabled with no credential reads off"
     );
 }
 
@@ -617,4 +653,117 @@ fn openworker_secret_store_never_leaks_its_key() {
         Some("https://api.z.ai/api/paas")
     );
     assert!(decls[0].decl.active);
+}
+
+#[test]
+fn hermes_active_model_block_is_a_provider() {
+    let raw = "model:\n  default: mimo-v2.6-flash\n  provider: xiaomi\n  base_url: https://token-plan-sgp.xiaomimimo.com/v1\nproviders:\n  ollama.home.lan:\n    api: '@url:http://ollama.home.lan:11434/v1'\n";
+    let doc: Value = serde_yaml_ng::from_str(raw).expect("yaml");
+    let decls = read_hermes(
+        "hermes",
+        &doc,
+        raw,
+        std::path::Path::new("/x/config.yaml"),
+        "~/config.yaml",
+    )
+    .expect("hermes reads");
+    assert_eq!(decls.len(), 2, "{:?}", decls.len());
+    let active = decls
+        .iter()
+        .find(|d| d.decl.active)
+        .expect("the active model provider");
+    assert_eq!(active.decl.name, "Xiaomi MiMo");
+    assert_eq!(
+        active.decl.endpoint.as_deref(),
+        Some("https://token-plan-sgp.xiaomimimo.com")
+    );
+    assert_eq!(active.decl.models, ["mimo-v2.6-flash"]);
+}
+
+#[test]
+fn a_default_model_names_the_active_provider() {
+    let raw = "provider:\n  minimax:\n    name: MiniMax\n    options:\n      baseURL: https://agent.minimax.io/mavis/api/v1/llm/v1\ndefaultModel: minimax/MiniMax-M3.1-Flash\n";
+    let doc: Value = serde_yaml_ng::from_str(raw).expect("yaml");
+    let decls = read_opencode_map(
+        "minimax",
+        &doc,
+        raw,
+        std::path::Path::new("/x/config.yaml"),
+        "~/config.yaml",
+        &BTreeMap::new(),
+        None,
+    )
+    .expect("minimax reads");
+    assert_eq!(decls.len(), 1);
+    assert!(decls[0].decl.active);
+    assert_eq!(decls[0].decl.models, ["MiniMax-M3.1-Flash"]);
+}
+
+#[test]
+fn omp_agent_database_lists_credentialled_providers() {
+    let dir = scratch_dir("omp");
+    let db = dir.join("agent.db");
+    let conn = rusqlite::Connection::open(&db).expect("fixture db");
+    conn.execute(
+        "create table auth_credentials (id text, provider text, \
+         credential_type text, data text, disabled_cause text)",
+        [],
+    )
+    .expect("credentials table");
+    conn.execute(
+        "insert into auth_credentials values \
+         ('1', 'inception', 'api_key', '{\"key\":\"sk-fixture-never-printed\"}', null), \
+         ('2', 'openrouter', 'api_key', '{\"key\":\"sk-fixture-never-printed\"}', null), \
+         ('3', 'ollama-cloud', 'api_key', '{\"key\":\"sk-fixture-never-printed\"}', 'signed out')",
+        [],
+    )
+    .expect("credential rows");
+    drop(conn);
+    std::fs::write(
+        dir.join("config.yml"),
+        "modelRoles:\n  default: inception/mercury-3\n",
+    )
+    .expect("role file");
+    let decls = read_omp_db("omp", &db, "~/.omp/agent/agent.db").expect("omp reads");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(decls.len(), 3);
+    let inception = decls
+        .iter()
+        .find(|d| d.decl.name == "Inception")
+        .expect("inception");
+    assert!(inception.decl.active);
+    assert_eq!(
+        inception.decl.endpoint.as_deref(),
+        Some("https://api.inceptionlabs.ai")
+    );
+    let disabled = decls
+        .iter()
+        .find(|d| d.decl.snippet.contains("ollama-cloud"))
+        .expect("ollama cloud");
+    assert!(!disabled.decl.active, "a disabled credential is not active");
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(
+        !text.contains("sk-fixture-never-printed"),
+        "credential values never reach output: {text}"
+    );
+}
+
+#[test]
+fn claude_model_choice_names_anthropic_active() {
+    // No endpoint or credential in settings: the model choice alone still
+    // says which provider Claude Code is using.
+    let raw = r#"{"model":"sonnet","env":{}}"#;
+    let doc = jsonc::parse_jsonc(raw).expect("json");
+    let decls = read_claude_settings(
+        "claude",
+        &doc,
+        raw,
+        std::path::Path::new("/x/settings.json"),
+        "~/settings.json",
+    );
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "Anthropic");
+    assert!(decls[0].decl.active);
+    assert_eq!(decls[0].decl.models, ["sonnet"]);
 }

@@ -104,6 +104,7 @@ pub(in crate::providers) fn plain_decl(
             models,
             active,
             configured: true,
+            enabled: None,
             from_database: false,
             source,
             redacted,

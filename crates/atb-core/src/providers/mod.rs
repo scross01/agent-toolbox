@@ -250,7 +250,8 @@ fn read_source(
         | ProviderFormat::RooDb
         | ProviderFormat::TraeDb
         | ProviderFormat::QoderDb
-        | ProviderFormat::NodDb => Ok(Vec::new()),
+        | ProviderFormat::NodDb
+        | ProviderFormat::OmpDb => Ok(Vec::new()),
     }
 }
 
@@ -274,6 +275,7 @@ fn read_db_source(
         ProviderFormat::TraeDb => read_trae_db(agent, path, display),
         ProviderFormat::QoderDb => read_qoder_db(agent, path, display),
         ProviderFormat::NodDb => read_nod_db(agent, path, display),
+        ProviderFormat::OmpDb => read_omp_db(agent, path, display),
         _ => Ok(Vec::new()),
     }
 }

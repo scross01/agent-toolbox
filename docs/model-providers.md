@@ -66,8 +66,8 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | aider-desk | `~/.aider-desk/settings.json` | `providers[]` profiles |
 | antigravity-cli | `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
 | augure-cli | `~/.augure/config.toml` | Codex `[model_providers.*]`, command auth |
-| cherry | `…/CherryStudio/Data/cherrystudio.sqlite` | `user_provider`/`user_model` tables (snake_case; legacy `providers` on old builds); a row counts when it holds a key or is enabled with a declared endpoint |
-| claude | `~/.claude.json`, `~/.claude/settings.json` | `oauthAccount` presence; `ANTHROPIC_BASE_URL`/credential env |
+| cherry | `…/CherryStudio/Data/cherrystudio.sqlite` | `user_provider`/`user_model` tables (snake_case; legacy `providers` on old builds); a row counts when it holds a key or is enabled with a declared endpoint, and `is_enabled` with a key or auth method is the app's on/off mark (not a default) |
+| claude | `~/.claude.json`, `~/.claude/settings.json` | `oauthAccount` presence; `model` choice; `ANTHROPIC_BASE_URL`/credential env |
 | cline | VS Code `…/globalStorage/state.vscdb` | `apiProvider` + `*BaseUrl` keys (key in SecretStorage) |
 | codebuddy | `~/.codebuddy/models.json` | `models[]` with `vendor` + `url` |
 | codex | `~/.codex/config.toml` (+ `auth.json`) | `[model_providers.*]`, `model_provider`; built-in OpenAI from the sign-in |
@@ -82,18 +82,18 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | goose | `~/.config/goose/config.yaml` (+ `custom_providers/*.json`) | `GOOSE_PROVIDER`, `providers:`, `<X>_HOST` |
 | gptme | `~/.config/gptme/config.toml` | `[[providers]]` with `base_url` |
 | grok | `~/.grok/config.toml` | `[model_providers.*]` and `[model.*]` |
-| hermes | `~/.hermes/config.yaml` | `model.{provider, base_url}`, `providers.<id>.api` |
+| hermes | `~/.hermes/config.yaml` | `model.{provider, base_url}` (the active provider, even when the `providers:` map does not list it), `providers.<id>.api` |
 | iflow | `~/.iflow/settings.json` | single `{selectedAuthType, baseUrl, modelName}` |
 | jan | `~/.jan/config.toml` | `[providers.<name>]` (desktop secrets are keyring-side) |
 | jcode | `~/.jcode/config.toml` | `[providers.<name>]`, `[provider] default_provider` |
 | junie | `~/.junie/config.json` | `{provider, model}`, `proxies[]` |
-| kilo | `~/.config/kilo/kilo.json(.c)` | OpenCode provider map (declared entries only; its sign-in store is not declared) |
+| kilo | `~/.config/kilo/kilo.json(.c)` (+ XDG `auth.json`) | OpenCode provider map; sign-ins from the auth store's types, selected by `model` |
 | kimi | `~/.kimi/config.json` | `providers.<id>.base_url`, `models.<name>.provider` |
 | kiro | `~/.kiro/settings/cli.json` | `chat.defaultModel` on the managed service (no endpoint) |
-| mimocode | `~/.config/mimocode/mimocode.jsonc` | OpenCode provider map |
-| minimax | `~/.minimax/config.yaml` | OpenCode-shaped `provider` map as YAML |
+| mimocode | `~/.config/mimocode/mimocode.jsonc` (+ XDG `auth.json`) | OpenCode provider map; sign-ins from the auth store's types |
+| minimax | `~/.minimax/config.yaml` | OpenCode-shaped `provider` map as YAML; `defaultModel` names the active provider |
 | nanocoder | `~/.config/nanocoder/agents.config.json` | `providers[]` with `baseUrl` |
-| omp | `~/.omp/agent/models.yml` | `providers.<id>` (Pi shape, YAML) |
+| omp | `~/.omp/agent/agent.db`, `~/.omp/agent/models.yml` (+ `config.yml` model roles) | `auth_credentials` providers (credential kind only, never the value); `modelRoles.default` names the active one; `models.yml` adds Pi-shape endpoints |
 | openclaw | `~/.openclaw/openclaw.json` | `models.providers.<id>` (Pi shape) |
 | opencode | `~/.config/opencode/opencode.json(.c)` (+ XDG `auth.json`) | `provider` map; built-ins from the auth store's types |
 | openhands | `~/.openhands/agent_settings.json` | single `llm{model, api_key, base_url}` |
@@ -102,7 +102,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | poolside | `~/.config/poolside/settings.yaml` | single `pool.api_url`; token presence in `credentials.json` |
 | qwen | `~/.qwen/settings.json` | `modelProviders.<family>[]`, `security.auth.selectedType` |
 | smallcode | `~/.config/smallcode/config.toml` | `[model]{provider, name, baseUrl}` |
-| vibe | `~/.vibe/config.toml` | `[[providers]]` with `api_base`, `api_key_env_var` |
+| vibe | `~/.vibe/config.toml` | `[[providers]]` with `api_base`, `api_key_env_var`; `active_model` matches a model name or alias |
 | vscode | `…/Code/User/chatLanguageModels.json` | custom-endpoint entries, per-model `url` |
 | zcode | `~/.zcode/v2/provider_config.json` | `providerConfigRules.providerRules[]` |
 | zed | `~/.config/zed/settings.json` | `language_models.openai_compatible.<name>.api_url` (+ built-in `api_url` overrides) |
@@ -117,7 +117,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | freebuff | `~/.config/freebuff/byok/connections.json`, `~/.config/manicode/settings.json`, `credentials.json` | BYOK connections (`provider`, `model`, `baseUrl`, `credentialRef`) plus managed `freebuffModel`; always the Freebuff cloud provider otherwise |
 | freebuff-cli | same shared Manicode/BYOK stores | same as freebuff desktop |
 | hanzo | `~/.hanzo/settings.json` | managed service: `model`/`smallFastModel` |
-| nod | profile Postgres `model_connections` (+ `model_settings` selection) | read only while Nod runs, through the same connection as its MCP reader; compatible/bifrost/Azure URLs are vault-encrypted, so those name by label host |
+| nod | profile Postgres `model_connections` (+ `model_settings` selection and backups) | read only while Nod runs, through the same connection as its MCP reader; the selected connection and its backups are active, and compatible/bifrost/Azure URLs are vault-encrypted, so those name by label host |
 | ollama | `~/.ollama/config.json` | implicit local server at the canonical loopback endpoint (`OLLAMA_HOST` env can move it) |
 | openworker | `~/.config/coworker/secrets.json` (+ `prefs.json`) | per-provider profiles with `base_url` in the secret store (key presence only, never copied out) |
 | qoder | `…/Qoder/User/globalStorage/state.vscdb` | `aicoding.customModels`: provider/model per entry, no base URL in the blob |

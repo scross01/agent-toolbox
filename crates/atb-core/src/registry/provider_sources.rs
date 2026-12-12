@@ -131,6 +131,9 @@ pub enum ProviderFormat {
     /// Nod's model connections in its profile Postgres (`model_connections`),
     /// read through the same connection the MCP reader uses.
     NodDb,
+    /// Oh-My-Pi's agent database: configured providers are rows in
+    /// `auth_credentials`, and the default model role names the active one.
+    OmpDb,
     /// OpenWorker's file-backed secret store: a profile per provider with
     /// its base URL; keys are present-or-not, never copied out.
     OpenWorkerJson,
@@ -215,28 +218,28 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         path: common("~/.config/kilo/kilo.json"),
         format: ProviderFormat::OpenCodeJson,
         agent: "kilo",
-        auth_path: None,
+        auth_path: Some(unix("~/.local/share/kilo/auth.json")),
         label: "Kilo",
     },
     ProviderSource {
         path: common("~/.config/kilo/kilo.jsonc"),
         format: ProviderFormat::OpenCodeJson,
         agent: "kilo",
-        auth_path: None,
+        auth_path: Some(unix("~/.local/share/kilo/auth.json")),
         label: "Kilo",
     },
     ProviderSource {
         path: common("~/.config/mimocode/mimocode.json"),
         format: ProviderFormat::OpenCodeJson,
         agent: "mimocode",
-        auth_path: None,
+        auth_path: Some(unix("~/.local/share/mimocode/auth.json")),
         label: "MiMoCode",
     },
     ProviderSource {
         path: common("~/.config/mimocode/mimocode.jsonc"),
         format: ProviderFormat::OpenCodeJson,
         agent: "mimocode",
-        auth_path: None,
+        auth_path: Some(unix("~/.local/share/mimocode/auth.json")),
         label: "MiMoCode",
     },
     // Mistral Vibe.
@@ -415,10 +418,18 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         auth_path: None,
         label: "OpenClaw",
     },
-    // Oh-My-Pi writes Pi's shape as YAML.
+    // Oh-My-Pi writes Pi's shape as YAML, and keeps its configured providers
+    // as credentials in the agent database beside it.
     ProviderSource {
         path: common("~/.omp/agent/models.yml"),
         format: ProviderFormat::PiYaml,
+        agent: "omp",
+        auth_path: None,
+        label: "Oh-My-Pi",
+    },
+    ProviderSource {
+        path: common("~/.omp/agent/agent.db"),
+        format: ProviderFormat::OmpDb,
         agent: "omp",
         auth_path: None,
         label: "Oh-My-Pi",

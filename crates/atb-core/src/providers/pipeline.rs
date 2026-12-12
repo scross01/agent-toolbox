@@ -39,6 +39,7 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
                 | ProviderFormat::TraeDb
                 | ProviderFormat::QoderDb
                 | ProviderFormat::NodDb
+                | ProviderFormat::OmpDb
         ) {
             if !crate::paths::exists(&path) {
                 probes.push(Probe {

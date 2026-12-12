@@ -129,6 +129,8 @@ export interface ProviderDeclaration {
   models?: string[];
   /** True when this is the provider the agent is configured to use by default. */
   active?: boolean;
+  /** The app's own on/off state, when it keeps one (Cherry Studio). */
+  enabled?: boolean;
   /** True when the provider is declared in the agent's config; false when it
       appears only as an auth-store credential and is not selectable. */
   configured?: boolean;

@@ -512,7 +512,8 @@ declared name; unknown is never dressed as an address.
   appear in this table, in the provider panel, and in the agent panel.
 - The agent panel lists the providers that agent itself configures above
   its sections, before its MCP servers: mark, name (opens the provider
-  here, in this view), an `Active` stamp for the default, the auth word and
+  here, in this view), a `Default` stamp for the selected provider, an `Off`
+  stamp when the app's own switch is off, the auth word and
   env-var name, then the endpoint. The panels name providers, not their
   models; model lists live in the Providers table. An agent whose configuration
   cannot be queried says so in words instead of showing an empty list.

@@ -15,7 +15,10 @@ pub(in crate::providers) fn read_opencode_map(
         return Err(ReadErr::Shape("the document is not a mapping".into()));
     };
     let mut out: Vec<Raw> = Vec::new();
-    let selected = root.get("model").and_then(Value::as_str);
+    let selected = root
+        .get("model")
+        .and_then(Value::as_str)
+        .or_else(|| root.get("defaultModel").and_then(Value::as_str));
     let (active_id, active_model) = match selected {
         Some(value) => match value.split_once('/') {
             Some((id, model)) => (Some(id.to_string()), Some(model.to_string())),
@@ -120,11 +123,11 @@ pub(in crate::providers) fn read_opencode_map(
             Some(auth_path) => auth_entry_snippet(auth_path, id),
             None => (String::new(), None),
         };
-        // No config entry means the provider is not selectable until it is
-        // declared; the credential alone is not configuration. It is also
-        // never the active default — an unconfigured provider cannot be the
-        // selected model.
-        let mut decl = plain_decl(
+        // A sign-in in the auth store is configuration in the current config
+        // generation: built-in providers are selectable from the store alone,
+        // with no entry in the config map. It is active only when the model
+        // selection names it, like any other declaration.
+        let decl = plain_decl(
             agent,
             id.clone(),
             canonical_endpoint(id).map(str::to_string),
@@ -144,8 +147,6 @@ pub(in crate::providers) fn read_opencode_map(
             Vec::new(),
             snippet,
         );
-        decl.decl.configured = false;
-        decl.decl.active = false;
         out.push(decl);
     }
     Ok(out)
@@ -240,10 +241,10 @@ pub(in crate::providers) fn read_claude_settings(
         .get("CLAUDE_CODE_USE_BEDROCK")
         .and_then(Value::as_str)
         .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
-    if base.is_none() && credential.is_none() && !bedrock {
+    let model = doc.get("model").and_then(Value::as_str).map(str::to_string);
+    if base.is_none() && credential.is_none() && !bedrock && model.is_none() {
         return Vec::new();
     }
-    let model = doc.get("model").and_then(Value::as_str).map(str::to_string);
     let (name, endpoint) = if bedrock && base.is_none() {
         ("amazon-bedrock".to_string(), None)
     } else {
@@ -413,8 +414,8 @@ pub(in crate::providers) fn read_gemini(
     match selected {
         Some(kind) if kind.contains("oauth") => {
             vec![make(
-                "google",
-                canonical_endpoint("google").map(str::to_string),
+                "gemini",
+                canonical_endpoint("gemini").map(str::to_string),
                 ProviderAuth::Oauth,
             )]
         }
@@ -428,8 +429,8 @@ pub(in crate::providers) fn read_gemini(
         )],
         Some(kind) if kind.contains("api-key") || kind.contains("api_key") => {
             vec![make(
-                "google",
-                canonical_endpoint("google").map(str::to_string),
+                "gemini",
+                canonical_endpoint("gemini").map(str::to_string),
                 ProviderAuth::ApiKey,
             )]
         }
@@ -538,7 +539,7 @@ pub(in crate::providers) fn read_pi(
         }
         let active = selected.as_deref() == Some(id.as_str());
         let (snippet, line) = snippet_at(raw, &["providers"]);
-        let mut decl = plain_decl(
+        let decl = plain_decl(
             agent,
             id.clone(),
             canonical_endpoint(id).map(str::to_string),
@@ -558,8 +559,6 @@ pub(in crate::providers) fn read_pi(
             Vec::new(),
             snippet,
         );
-        decl.decl.configured = false;
-        decl.decl.active = false;
         out.push(decl);
     }
     Ok(out)
@@ -714,26 +713,27 @@ pub(in crate::providers) fn read_hermes(
     }
 
     // The active `model:` block itself, when it names its own endpoint and
-    // no providers entry already carries it.
+    // no providers entry already carries that endpoint.
     if let (Some(id), Some(base)) = (&active_id, &active_base) {
-        if !out
-            .iter()
-            .any(|r| endpoint_for(&r.decl.name, Some(base)) == normalize_endpoint(base))
-        {
-            let endpoint = normalize_endpoint(base);
-            let (snippet, line) = snippet_at(raw, &[base, "base_url"]);
-            out.push(plain_decl(
-                agent,
-                id.clone(),
-                endpoint,
-                ProviderAuth::Unknown,
-                None,
-                active_model.iter().cloned().collect(),
-                true,
-                provenance(display, path, line),
-                Vec::new(),
-                snippet,
-            ));
+        if let Some(endpoint) = normalize_endpoint(base) {
+            if !out
+                .iter()
+                .any(|r| r.decl.endpoint.as_deref() == Some(endpoint.as_str()))
+            {
+                let (snippet, line) = snippet_at(raw, &[base, "base_url"]);
+                out.push(plain_decl(
+                    agent,
+                    id.clone(),
+                    Some(endpoint),
+                    ProviderAuth::Unknown,
+                    None,
+                    active_model.iter().cloned().collect(),
+                    true,
+                    provenance(display, path, line),
+                    Vec::new(),
+                    snippet,
+                ));
+            }
         }
     }
     Ok(out)
