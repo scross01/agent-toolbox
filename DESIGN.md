@@ -565,8 +565,9 @@ A deliberately small vocabulary; nothing is styled ad hoc.
   Sessions column is a count when Agents View reports one, a muted `×` when none of its
   providers parses that product, and `—` when it parses the product
   but reports no count. The mark means *unwatched*, the dash *unknown*, and
-  neither is a zero. When Agents View is unavailable the column is absent: with
-  no API to ask, every cell would say the same unknown.
+  neither is a zero. When Agents View is unavailable the Sessions and Last
+  used columns are absent: with no API to ask, every cell would say the same
+  unknown.
 - **Matrix / JackField** — as specified above.
 - **Lamp** — glyph + word; the only status primitive.
 - **Stamp** — a compact engraved block in two roles: the three install states

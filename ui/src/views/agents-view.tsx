@@ -93,9 +93,9 @@ export function AgentTable({
 }) {
   const [sort, setSort] = useState<{ key: keyof Agent | "state"; dir: 1 | -1 }>({ key: "name", dir: 1 });
   // With Agents View unavailable there is nothing to report: every cell would
-  // be a dash or an unwatched mark, so the column goes rather than repeating
-  // the same unknown down the table.
-  const showSessions = usage?.available === true;
+  // be a dash or an unwatched mark, so the Sessions and Last used columns go
+  // rather than repeating the same unknown down the table.
+  const showUsage = usage?.available === true;
 
   const rows = useMemo(() => {
     const copy = [...agents];
@@ -144,8 +144,8 @@ export function AgentTable({
             {header("plugins", "Plugins", true)}
             {header("hooks", "Hooks", true)}
             <th scope="col">Binary</th>
-            {showSessions ? header("sessions", "Sessions", true) : null}
-            {header("last_used", "Last used")}
+            {showUsage ? header("sessions", "Sessions", true) : null}
+            {showUsage ? header("last_used", "Last used") : null}
           </tr>
         </thead>
         <tbody>
@@ -212,7 +212,7 @@ export function AgentTable({
                 <td className="mono" title={agent.binary ?? undefined}>
                   {agent.binary ? shortBinary(agent.binary) : <Dash />}
                 </td>
-                {showSessions ? (
+                {showUsage ? (
                   <td className="num">
                     {agent.sessions !== undefined ? (
                       agent.sessions === 0 ? (
@@ -236,7 +236,9 @@ export function AgentTable({
                     )}
                   </td>
                 ) : null}
-                <td className="mono">{agent.last_used ?? <Dash />}</td>
+                {showUsage ? (
+                  <td className="mono">{agent.last_used ?? <Dash />}</td>
+                ) : null}
               </tr>
             );
           })}
