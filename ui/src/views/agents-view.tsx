@@ -29,11 +29,55 @@ function SurfaceChips({ agent }: { agent: Agent }) {
           className={`stamp ${installed.length ? "installed" : "config_only"}`}
         >
           {SURFACE_WORD[surface.surface]}
-          {installed.length ? "" : " · config only"}
         </span>
       ))}
     </span>
   );
+}
+
+/// The tooltip of a count that may be unknown: an absent number is either a
+/// source this build cannot read or one that failed.
+function countTitle(count: number | null | undefined, source: string): string {
+  if (count === null) return `Unknown: ${source} that could declare these could not be read`;
+  if (count === undefined) return `Unknown: this snapshot does not carry the count`;
+  return `${count} in this agent's own files`;
+}
+
+/// A count cell. A real zero shows a dash, so it never looks like an unknown
+/// source, and an unknown shows a cross. A zero with a shared count keeps its
+/// `0`, so `0 +3` reads as "none here, three borrowed".
+function CountCell({
+  count,
+  title,
+  suffix,
+}: {
+  count: number | null | undefined;
+  title: string;
+  suffix?: number;
+}) {
+  const shared = suffix !== undefined && suffix > 0;
+  return (
+    <td className="num" title={title}>
+      {count == null ? (
+        <span className="monitored-x" role="img" aria-label="unknown">
+          ×
+        </span>
+      ) : count === 0 && !shared ? (
+        <Dash />
+      ) : (
+        count
+      )}
+      {shared ? <span className="micro"> +{suffix}</span> : null}
+    </td>
+  );
+}
+
+/// The empty-cell dash, in the mono face and muted ink. The body face stretches
+/// an em dash into a long rule; mono draws it one character wide, the same short
+/// mark the Binary and Last used columns already show, and it stays quiet so a
+/// dash never competes with a count.
+function Dash() {
+  return <span className="mono dim">—</span>;
 }
 
 export function AgentTable({
@@ -94,11 +138,13 @@ export function AgentTable({
             {header("name", "Agent")}
             {header("state", "State")}
             <th scope="col">Surfaces</th>
-            {header("mcp_servers", "MCP", true)}
             {header("model_providers", "Providers", true)}
             {header("skills", "Skills", true)}
-            {showSessions ? header("sessions", "Sessions", true) : null}
+            {header("mcp_servers", "MCP", true)}
+            {header("plugins", "Plugins", true)}
+            {header("hooks", "Hooks", true)}
             <th scope="col">Binary</th>
+            {showSessions ? header("sessions", "Sessions", true) : null}
             {header("last_used", "Last used")}
           </tr>
         </thead>
@@ -136,52 +182,44 @@ export function AgentTable({
                 <td>
                   <SurfaceChips agent={agent} />
                 </td>
-                <td
-                  className="num"
-                  title={
-                    agent.mcp_servers === null
-                      ? "Unknown: a source that lists these servers could not be read"
-                      : `${agent.mcp_shared} read in from other agents`
-                  }
-                >
-                  {agent.mcp_servers === null ? (
-                    <span aria-label="unknown">—</span>
-                  ) : (
-                    <>
-                      {agent.mcp_servers}
-                      {agent.mcp_shared > 0 ? (
-                        <span className="micro"> +{agent.mcp_shared}</span>
-                      ) : null}
-                    </>
-                  )}
-                </td>
-                <td
-                  className="num"
+                <CountCell
+                  count={agent.model_providers}
                   title={
                     agent.model_providers === null || agent.model_providers === undefined
                       ? "Unknown: this agent's model-provider configuration cannot be queried from a local file"
                       : "Model providers this agent declares itself; see the Providers view"
                   }
-                >
-                  {agent.model_providers === null || agent.model_providers === undefined ? (
-                    <span aria-label="unknown">—</span>
-                  ) : (
-                    agent.model_providers
-                  )}
-                </td>
-                <td
-                  className="num"
+                />
+                <CountCell
+                  count={agent.skills}
                   title={`${agent.skills_shared} read in from shared directories`}
-                >
-                  {agent.skills}
-                  {agent.skills_shared > 0 ? (
-                    <span className="micro"> +{agent.skills_shared}</span>
-                  ) : null}
+                  suffix={agent.skills_shared}
+                />
+                <CountCell
+                  count={agent.mcp_servers}
+                  title={
+                    agent.mcp_servers === null
+                      ? "Unknown: a source that lists these servers could not be read"
+                      : `${agent.mcp_shared} read in from other agents`
+                  }
+                  suffix={agent.mcp_shared}
+                />
+                <CountCell
+                  count={agent.plugins}
+                  title={countTitle(agent.plugins, "a plugin source")}
+                />
+                <CountCell count={agent.hooks} title={countTitle(agent.hooks, "a hook source")} />
+                <td className="mono" title={agent.binary ?? undefined}>
+                  {agent.binary ? shortBinary(agent.binary) : <Dash />}
                 </td>
                 {showSessions ? (
                   <td className="num">
                     {agent.sessions !== undefined ? (
-                      agent.sessions
+                      agent.sessions === 0 ? (
+                        <Dash />
+                      ) : (
+                        agent.sessions
+                      )
                     ) : agent.monitored === false ? (
                       <span
                         className="monitored-x"
@@ -192,14 +230,13 @@ export function AgentTable({
                         ×
                       </span>
                     ) : (
-                      "—"
+                      <span className="monitored-x" role="img" aria-label="unknown">
+                        ×
+                      </span>
                     )}
                   </td>
                 ) : null}
-                <td className="mono" title={agent.binary ?? undefined}>
-                  {agent.binary ? shortBinary(agent.binary) : "—"}
-                </td>
-                <td className="mono">{agent.last_used ?? "—"}</td>
+                <td className="mono">{agent.last_used ?? <Dash />}</td>
               </tr>
             );
           })}

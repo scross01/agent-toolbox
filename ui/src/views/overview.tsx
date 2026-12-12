@@ -31,9 +31,12 @@ const STATE_GLYPH: Record<InstallState, string> = {
   not_found: "○",
 };
 
-/// One tile per agent, installed first, tinted by state. A tile is a shortcut
-/// into the Agents table, not a second table: it selects the row and opens the
-/// destination, where the inspector shows the evidence.
+/// One tile per present agent, installed first, tinted by state. An agent this
+/// machine does not have gets no tile: the grid is shortcuts into the Agents
+/// table, and there is no row to open for something absent. Its count stays in
+/// the legend. A tile is a shortcut into the Agents table, not a second table:
+/// it selects the row and opens the destination, where the inspector shows the
+/// evidence.
 function AgentGrid({
   agents,
   selectedId,
@@ -43,10 +46,13 @@ function AgentGrid({
   selectedId: string | null;
   onOpen: (id: string) => void;
 }) {
-  const ordered = [...agents].sort(
-    (a, b) =>
-      STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.name.localeCompare(b.name),
-  );
+  const ordered = agents
+    .filter((agent) => agent.state !== "not_found")
+    .sort(
+      (a, b) =>
+        STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) ||
+        a.name.localeCompare(b.name),
+    );
   return (
     <div className="markgrid">
       {ordered.map((agent) => {

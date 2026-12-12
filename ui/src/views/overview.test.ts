@@ -49,9 +49,16 @@ describe("Overview mark grids", () => {
     const html = render(snapshot);
     expect(html).toContain("marktile installed");
     expect(html).toContain("marktile config_only");
-    expect(html).toContain("marktile not_found");
-    expect(html).toContain(">Amp<");
     expect(html).not.toContain("<table");
+  });
+
+  it("gives a not-installed agent no tile, only its legend count", () => {
+    const snapshot = demoSnapshot();
+    snapshot.agents = [...snapshot.agents, uninstalled];
+    const html = render(snapshot);
+    expect(html).not.toContain("marktile not_found");
+    expect(html).not.toContain(">Amp<");
+    expect(html).toContain("1<!-- --> <!-- -->not installed");
   });
 
   it("names each tile's state, so the colour is never the only signal", () => {

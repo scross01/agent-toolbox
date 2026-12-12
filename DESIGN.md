@@ -220,10 +220,11 @@ entries were probed and which paths were absent.
 
 **Overview.** The landing canvas does not repeat the inventory tables. After the
 state strip, provenance and the first findings, it shows two mark grids. The
-Agents grid has one tile per agent — the agent's own mark above its name —
-tinted by install state and nothing else: `--lamp-ok` installed, `--lamp-attention`
-config only, `--ink-faint` not installed, with a legend giving each count, and
-tiles ordered installed, config only, not installed. The Model providers grid
+Agents grid has one tile per present agent — the agent's own mark above its name
+— tinted by install state and nothing else: `--lamp-ok` installed,
+`--lamp-attention` config only, with a legend giving each count, and tiles
+ordered installed then config only. An agent that is not installed gets no tile:
+there is no row to open, and its count stays in the legend. The Model providers grid
 follows, one tile per normalised endpoint, in the mark's own ink: a provider has
 no install state. Selecting a tile opens the destination that holds the row
 (Agents or Providers), selects that row so it scrolls into view, and opens the
@@ -319,8 +320,8 @@ travel to.
 
 After its skill lists the agent panel lists the agent's plugins and hooks, each
 in its own folded section titled with its count. A plugin row is the name, its
-marketplace in muted text, an `Off` stamp when the configuration disables it,
-and the file it came from. A hook row is the vendor's event name, its matcher,
+marketplace in muted text, an `Off` stamp when the configuration says the plugin
+is switched off, and the file it came from. A hook row is the vendor's event name, its matcher,
 the handler type, the redacted command and the file. Both are read-only: a hook
 command runs on the user's machine, so editing one needs its own safety design.
 A source that could not be read shows `unknown` in the section title, never `0`.
