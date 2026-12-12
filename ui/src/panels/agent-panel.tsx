@@ -4,7 +4,7 @@ import { FileIcon } from "../icons";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
-import { PathLine, PathRow } from "../mono";
+import { Dash, PathLine, PathRow } from "../mono";
 import { ProviderMark } from "../provider-mark";
 import { authWord } from "../provider-auth";
 import { SkillList } from "../skill-parts";
@@ -186,12 +186,12 @@ export function AgentPanel({
             : `${agent.model_providers} configured`}
         </span>
         {agent.model_providers === null || agent.model_providers === undefined ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             Unknown — this agent's provider configuration cannot be queried from a local
             file, or it could not be read.
           </span>
         ) : agentProviders.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None configured in this agent's own files.
           </span>
         ) : (
@@ -237,7 +237,7 @@ export function AgentPanel({
                 className="inspectpath mono"
                 title={`${decl.endpoint ?? "no declared endpoint"} · ${decl.source.file}`}
               >
-                {decl.endpoint ?? "—"}
+                {decl.endpoint ?? <Dash />}
               </span>
             </span>
           ))
@@ -246,7 +246,7 @@ export function AgentPanel({
 
       <FoldSection label={`MCP servers · ${agentMcp.length}`}>
         {agentMcp.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None configured in this agent's own files.
           </span>
         ) : (
@@ -291,7 +291,7 @@ export function AgentPanel({
 
       <FoldSection label={`Skills · ${agentSkills.length}`}>
         {agentSkills.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None installed in this agent's own directories.
           </span>
         ) : (
@@ -314,7 +314,7 @@ export function AgentPanel({
           loads, not only what it owns. */}
       <FoldSection label={`Shared skills · ${agentSkillsShared.length}`}>
         {agentSkillsShared.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None read from another directory.
           </span>
         ) : (
@@ -341,7 +341,7 @@ export function AgentPanel({
           label already says where it came from. */}
       <FoldSection label={`Built in skills · ${agentBuiltIn.length}`} startOpen={false}>
         {agentBuiltIn.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None shipped with this agent's installation.
           </span>
         ) : (
@@ -402,11 +402,11 @@ export function AgentPanel({
         label={`Plugins · ${agent.plugins == null ? "unknown" : agent.plugins}`}
       >
         {agent.plugins == null ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             Unknown — a plugin source could not be read.
           </span>
         ) : agentPlugins.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None declared or installed in this agent's own files.
           </span>
         ) : (
@@ -416,11 +416,11 @@ export function AgentPanel({
 
       <FoldSection label={`Hooks · ${agent.hooks == null ? "unknown" : agent.hooks}`}>
         {agent.hooks == null ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             Unknown — a hook source could not be read.
           </span>
         ) : agentHooks.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             None declared in this agent's own files.
           </span>
         ) : (

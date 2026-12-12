@@ -26,7 +26,7 @@ describe("agent table extension columns", () => {
     expect(html.indexOf(">Plugins<")).toBeLessThan(html.indexOf(">Hooks<"));
   });
 
-  it("shows a cross, not a dash, for a count the snapshot does not carry", () => {
+  it("shows a dash, not a cross, for a count the snapshot does not carry", () => {
     const snapshot = demoSnapshot();
     snapshot.agents = snapshot.agents.map((agent) => ({ ...agent, plugins: undefined, hooks: null }));
     const html = renderToString(
@@ -38,12 +38,13 @@ describe("agent table extension columns", () => {
       }),
     );
     expect(html).toContain('aria-label="unknown"');
-    expect(html).toContain("×");
+    expect(html).toContain('<span class="dash">—</span>');
+    expect(html).not.toContain("×");
   });
 
-  it("shows a dash for a real zero count, in the mono face", () => {
+  it("prints a real zero count as 0, not a dash", () => {
     const snapshot = demoSnapshot();
-    snapshot.agents = snapshot.agents.map((agent) => ({ ...agent, plugins: 0, hooks: 0, skills: 0 }));
+    snapshot.agents = snapshot.agents.map((agent) => ({ ...agent, plugins: 0, hooks: 0 }));
     const html = renderToString(
       createElement(AgentTable, {
         agents: snapshot.agents,
@@ -52,7 +53,8 @@ describe("agent table extension columns", () => {
         usage: undefined,
       }),
     );
-    expect(html).toContain('<span class="mono dim">—</span>');
+    // A dash is reserved for unknown; a count that is genuinely zero prints.
+    expect(html).toContain('title="0 in this agent&#x27;s own files">0</td>');
   });
 
   it("keeps a zero beside a shared count: 0 +3, not a dash", () => {
@@ -83,5 +85,30 @@ describe("agent table Sessions column", () => {
 
   it("is shown when Agents View answered", () => {
     expect(render({ available: true, by_agent: {} })).toContain(">Sessions<");
+  });
+
+  it("prints a zero, a dash for unknown, and a cross only when unmonitored", () => {
+    const snapshot = demoSnapshot();
+    const base = snapshot.agents[0];
+    snapshot.agents = [
+      { ...base, id: "zero", name: "Zero Agent", sessions: 0, monitored: true },
+      { ...base, id: "unknown", name: "Unknown Agent", sessions: undefined, monitored: true },
+      { ...base, id: "unwatched", name: "Unwatched Agent", sessions: undefined, monitored: false },
+    ];
+    const html = renderToString(
+      createElement(AgentTable, {
+        agents: snapshot.agents,
+        selection: null,
+        onSelect: () => {},
+        usage: { available: true, by_agent: {} },
+      }),
+    );
+    const rows = html.split("<tr").slice(1);
+    const rowFor = (name: string) => rows.find((row) => row.includes(name)) ?? "";
+    // A reported zero is a count; the dash is the unknown; the cross is the
+    // one mark that means Agents View does not watch this agent at all.
+    expect(rowFor("Zero Agent")).toContain('>0</td>');
+    expect(rowFor("Unknown Agent")).toContain('aria-label="unknown"');
+    expect(rowFor("Unwatched Agent")).toContain('aria-label="Not monitored by Agents View"');
   });
 });

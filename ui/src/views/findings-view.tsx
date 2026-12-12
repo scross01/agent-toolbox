@@ -20,7 +20,7 @@ export function FindingsView({ snapshot, selection, onSelect, onNavigate }: View
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Findings</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {snapshot.counters.findings} total · unfiltered
         </span>
       </div>

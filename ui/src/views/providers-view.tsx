@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
+import { Dash } from "../mono";
 import { ProviderMark } from "../provider-mark";
 import { AUTH_WORD, PROVIDER_AUTHS, authWord } from "../provider-auth";
 import { reveal } from "../reveal";
@@ -139,7 +140,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Model providers</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {snapshot.counters.model_providers} identified by endpoint
         </span>
       </div>
@@ -234,7 +235,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                         </span>
                       </td>
                       <td className="mono">
-                        {provider.endpoint ?? <span className="dim">—</span>}
+                        {provider.endpoint ?? <Dash />}
                       </td>
                       <td>
                         <span className="namecell">
@@ -278,7 +279,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                       <td>{authWords(provider)}</td>
                       <td>
                         {models.length === 0 ? (
-                          <span className="dim">—</span>
+                          <Dash />
                         ) : (
                           <span className="mono" title={models.join("\n")}>
                             {models.slice(0, 3).join(", ")}

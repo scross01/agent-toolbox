@@ -13,6 +13,7 @@ import type { McpServer, Plan, Selection, View } from "./types";
 import { NAV } from "./destinations";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
+import { Dash } from "./mono";
 import { escapeAction, followView, jumpTo } from "./navigation";
 import { Inspector } from "./inspector";
 import { reconcileSelection } from "./selection";
@@ -84,6 +85,31 @@ const SOURCE: Record<Loaded["source"], { word: string | null; note: string | nul
     note: "No snapshot source answered. Run `atb serve` or open the desktop app for real files.",
   },
 };
+
+/// The one toast, shared by the first-run shell and the main shell, so a
+/// failure looks the same before and after the first scan: a broken glyph and
+/// edge for an error, plain ink for a confirmation.
+function Toast({
+  toast,
+  onDismiss,
+}: {
+  toast: { text: string; error: boolean };
+  onDismiss: () => void;
+}) {
+  return (
+    <div className={toast.error ? "toast error" : "toast"} role={toast.error ? "alert" : "status"}>
+      {toast.error ? (
+        <span className="toast-glyph" aria-hidden="true">
+          ✕
+        </span>
+      ) : null}
+      <span>{toast.text}</span>
+      <button className="iconbtn" onClick={onDismiss}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
 
 export default function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -313,14 +339,7 @@ export default function App() {
         </div>
       </aside>
       <main className="canvas">{main}</main>
-      {toast ? (
-        <div className="toast" role={toast.error ? "alert" : "status"}>
-          <span>{toast.text}</span>
-          <button className="iconbtn" onClick={() => setToast(null)}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
+      {toast ? <Toast toast={toast} onDismiss={() => setToast(null)} /> : null}
     </div>
   );
 
@@ -384,7 +403,7 @@ export default function App() {
           )}
           <span aria-hidden="true">/</span>
           <b>{NAV.find((item) => item.view === view)?.label ?? "Overview"}</b>
-          {word ? <span className="micro" style={{ color: "var(--lamp-attention)" }}>· {word.toLowerCase()}</span> : null}
+          {word ? <span className="micro">· {word.toLowerCase()}</span> : null}
         </div>
 
         <button className="searchbox" onClick={() => setPalette(true)} aria-label="Open search">
@@ -463,7 +482,7 @@ export default function App() {
                 {item.label}
                 {count !== null || item.view === "usage" ? (
                   <span className="count">
-                    {count === null ? "—" : count.toLocaleString()}
+                    {count === null ? <Dash /> : count.toLocaleString()}
                   </span>
                 ) : null}
               </button>
@@ -491,7 +510,7 @@ export default function App() {
         {scanning ? <div className="scanbar" role="status" aria-label="Scanning" /> : null}
         {note ? (
           <div className="canvas-inner" style={{ paddingBottom: 0 }}>
-            <div className="filterbar" style={{ marginTop: 0, borderLeftColor: "var(--lamp-attention)" }}>
+            <div className="filterbar" style={{ marginTop: 0 }}>
               <b>{word}</b>
               <span className="dim">· {note}</span>
             </div>
@@ -544,14 +563,7 @@ export default function App() {
         <DiffSheet plan={plan} busy={applying} onClose={() => setPlan(null)} onApply={commitPlan} />
       ) : null}
 
-      {toast ? (
-        <div className="toast" role={toast.error ? "alert" : "status"}>
-          <span>{toast.text}</span>
-          <button className="iconbtn" onClick={() => setToast(null)}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
+      {toast ? <Toast toast={toast} onDismiss={() => setToast(null)} /> : null}
     </div>
   );
 }

@@ -186,7 +186,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     <div className="canvas-inner" style={{ maxWidth: "none" }}>
       <div className="page-head">
         <h1 className="page-title">MCP</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {names.length} servers · {agents.length} agents
         </span>
       </div>

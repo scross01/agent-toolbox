@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { loadConfig, saveConfig, startAgentsView } from "../api";
 import type { AppConfig } from "../api";
-import { copyText } from "../mono";
+import { copyText, Dash } from "../mono";
 import type { Agent, AgentUsage, UsageCause } from "../types";
 import { compareRows, SortHeader, type ViewProps } from "../view-shared";
 
@@ -158,7 +158,7 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
     <div className="section" style={{ marginTop: "var(--space-7)" }}>
       <div className="section-head">
         <h2 className="title">Agents View endpoint</h2>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {config.agentsview_url ? "set in config" : "auto-detected"}
         </span>
       </div>
@@ -246,7 +246,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <div className="canvas-inner">
         <div className="page-head">
           <h1 className="page-title">Usage</h1>
-          <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+          <span className="micro meta">
             reading Agents View…
           </span>
         </div>
@@ -272,7 +272,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       <div className="canvas-inner">
         <div className="page-head">
           <h1 className="page-title">Usage</h1>
-          <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+          <span className="micro meta">
             unavailable
           </span>
         </div>
@@ -390,7 +390,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Usage</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           read from {usage.endpoint ?? "an unrecorded endpoint"}
         </span>
       </div>
@@ -401,7 +401,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           <span className="num">
             {totalSessions === null ? "—" : totalSessions.toLocaleString()}
           </span>
-          <span className="micro" style={{ color: "var(--ink-faint)" }}>
+          <span className="micro faint">
             across {withUsage.length} agents
           </span>
         </div>
@@ -410,7 +410,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           <span className="num">
             {totalTokens === null ? "—" : totalTokens.toLocaleString()}
           </span>
-          <span className="micro" style={{ color: "var(--ink-faint)" }}>
+          <span className="micro faint">
             {usage.total_tokens !== undefined
               ? "archive total, reported by Agents View"
               : totalTokens === null
@@ -421,7 +421,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         <div className="counter">
           <span className="micro">Agents reporting</span>
           <span className="num">{withUsage.length}</span>
-          <span className="micro" style={{ color: "var(--ink-faint)" }}>
+          <span className="micro faint">
             of {snapshot.counters.agents} in the registry
           </span>
         </div>
@@ -495,10 +495,10 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
                         {agent.name}
                       </span>
                     </td>
-                    <td className="num">{agent.sessions ?? "—"}</td>
-                    <td className="num">{tokens === undefined ? "—" : tokens.toLocaleString()}</td>
-                    <td className="num">{cost === undefined ? "—" : `$${cost.toFixed(2)}`}</td>
-                    <td className="mono">{agent.last_used ?? "—"}</td>
+                    <td className="num">{agent.sessions ?? <Dash />}</td>
+                    <td className="num">{tokens === undefined ? <Dash /> : tokens.toLocaleString()}</td>
+                    <td className="num">{cost === undefined ? <Dash /> : `$${cost.toFixed(2)}`}</td>
+                    <td className="mono">{agent.last_used ?? <Dash />}</td>
                   </tr>
                 );
               })}

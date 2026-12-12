@@ -109,7 +109,7 @@ export interface ViewProps {
 /// The search field both inventory tables carry; one object so the two cannot
 /// drift in height or frame.
 const FILTER_INPUT_STYLE: CSSProperties = {
-  height: 24,
+  height: 28,
   padding: "0 8px",
   background: "var(--panel-inset)",
   border: "1px solid var(--rule)",

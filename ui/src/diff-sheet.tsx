@@ -34,7 +34,7 @@ export function DiffSheet({
       <div className="diffsheet-head">
         <span className="micro">{plan.op}</span>
         <span className="path">{plan.target}</span>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           +{counts.add} −{counts.remove}
         </span>
         <button className="iconbtn" onClick={onClose}>

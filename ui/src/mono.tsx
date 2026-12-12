@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { shortPath } from "./format";
+import { CopyIcon } from "./icons";
+
+/// The one mark for a value that is unknown or does not apply: an em dash in
+/// the mono face, so it stays one character wide in every table, in muted ink.
+/// Never a zero, and never a different face per destination.
+export function Dash() {
+  return <span className="dash">—</span>;
+}
 
 export function copyText(text: string) {
   if (navigator.clipboard?.writeText) {
@@ -14,23 +22,6 @@ export function copyText(text: string) {
   area.select();
   document.execCommand("copy");
   area.remove();
-}
-
-function CopyIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      aria-hidden="true"
-    >
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.4" />
-      <path d="M10.5 3.5H3.9c-.8 0-1.4.6-1.4 1.4v6.6" />
-    </svg>
-  );
 }
 
 export function CopyPath({ text, label }: { text: string; label?: string }) {

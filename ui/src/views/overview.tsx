@@ -145,7 +145,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Overview</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {snapshot.host}
         </span>
       </div>

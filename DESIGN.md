@@ -132,7 +132,7 @@ which says file or link in one quiet ink — and neither says who the agent is.
 - **UI: Archivo** (400 / 500 / 600). A slightly narrow, engineered grotesque
   with excellent figures, a real 500 weight, and none of the display-serif or
   geometric-startup signals. Set tighter at display sizes.
-- **Data: Commit Mono** (400 / 500). Paths, filenames, commands, JSON/TOML
+- **Data: Commit Mono** (400). Paths, filenames, commands, JSON/TOML
   snippets, session ids, versions, hashes. Quiet and legible at 11–12px, and not
   the default developer mono.
 - **Engraved labels are Archivo, not mono.** Mono labels are the reflex this

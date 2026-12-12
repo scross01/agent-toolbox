@@ -74,3 +74,13 @@ export function TrashIcon() {
     </Svg>
   );
 }
+
+/// The clipboard: copy a value.
+export function CopyIcon() {
+  return (
+    <Svg>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.4" />
+      <path d="M10.5 3.5H3.9c-.8 0-1.4.6-1.4 1.4v6.6" />
+    </Svg>
+  );
+}

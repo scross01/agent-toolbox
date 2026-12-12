@@ -3,6 +3,7 @@ import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { SURFACE_WORD, shortBinary } from "../format";
 import { Stamp } from "../lamps";
+import { Dash } from "../mono";
 import { reveal } from "../reveal";
 import type { Agent, Selection, Surface, UsageState } from "../types";
 import {
@@ -20,7 +21,7 @@ function SurfaceChips({ agent }: { agent: Agent }) {
   const installed = (agent.surfaces ?? []).filter((s) => s.state === "installed");
   const configured = (agent.surfaces ?? []).filter((s) => s.state === "config_only");
   const shown = installed.length ? installed : configured;
-  if (shown.length === 0) return <span className="dim">—</span>;
+  if (shown.length === 0) return <Dash />;
   return (
     <span style={{ display: "inline-flex", gap: 4 }}>
       {shown.map((surface) => (
@@ -43,9 +44,8 @@ function countTitle(count: number | null | undefined, source: string): string {
   return `${count} in this agent's own files`;
 }
 
-/// A count cell. A real zero shows a dash, so it never looks like an unknown
-/// source, and an unknown shows a cross. A zero with a shared count keeps its
-/// `0`, so `0 +3` reads as "none here, three borrowed".
+/// A count cell. A real zero prints as `0`; a dash means the count is unknown,
+/// with the reason in the title, so the two are never read as each other.
 function CountCell({
   count,
   title,
@@ -59,25 +59,15 @@ function CountCell({
   return (
     <td className="num" title={title}>
       {count == null ? (
-        <span className="monitored-x" role="img" aria-label="unknown">
-          ×
+        <span role="img" aria-label="unknown">
+          <Dash />
         </span>
-      ) : count === 0 && !shared ? (
-        <Dash />
       ) : (
         count
       )}
       {shared ? <span className="micro"> +{suffix}</span> : null}
     </td>
   );
-}
-
-/// The empty-cell dash, in the mono face and muted ink. The body face stretches
-/// an em dash into a long rule; mono draws it one character wide, the same short
-/// mark the Binary and Last used columns already show, and it stays quiet so a
-/// dash never competes with a count.
-function Dash() {
-  return <span className="mono dim">—</span>;
 }
 
 export function AgentTable({
@@ -215,11 +205,7 @@ export function AgentTable({
                 {showUsage ? (
                   <td className="num">
                     {agent.sessions !== undefined ? (
-                      agent.sessions === 0 ? (
-                        <Dash />
-                      ) : (
-                        agent.sessions
-                      )
+                      agent.sessions
                     ) : agent.monitored === false ? (
                       <span
                         className="monitored-x"
@@ -230,8 +216,12 @@ export function AgentTable({
                         ×
                       </span>
                     ) : (
-                      <span className="monitored-x" role="img" aria-label="unknown">
-                        ×
+                      <span
+                        role="img"
+                        aria-label="unknown"
+                        title="Agents View did not report a session count"
+                      >
+                        <Dash />
                       </span>
                     )}
                   </td>
@@ -292,7 +282,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Agents</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {snapshot.counters.agents} in inventory
         </span>
       </div>

@@ -4,7 +4,7 @@ import { parentDir, shortPath } from "./format";
 import { agentName } from "./view-shared";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "./icons";
 import { Lamp } from "./lamps";
-import { CopyPath } from "./mono";
+import { CopyPath, Dash } from "./mono";
 import type { Agent, BuiltInSkill, InstallCheck, Skill, SkillCopy } from "./types";
 
 const SYMLINK_KINDS = {
@@ -114,7 +114,7 @@ const SKILL_STATE_ORDER = ["drift", "duplicate", "shared", "single"];
 /// skill still ships, and the mark beside it is the one that mutes.
 export function BuiltInLamp() {
   return (
-    <Lamp tone="faint" glyph="◇">
+    <Lamp tone="builtin" glyph="◇">
       Built in
     </Lamp>
   );
@@ -126,7 +126,9 @@ export function CopyCount({ skill }: { skill?: Skill }) {
   return skill ? (
     <>{skill.copies.length}</>
   ) : (
-    <span title="Shipped inside the agent; there is no installed copy to count.">—</span>
+    <span title="Shipped inside the agent; there is no installed copy to count.">
+      <Dash />
+    </span>
   );
 }
 

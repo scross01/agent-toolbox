@@ -1,6 +1,6 @@
 import type { Counters, InstallState, Skill } from "./types";
 
-type Tone = "ok" | "attention" | "broken" | "disabled" | "faint";
+type Tone = "ok" | "attention" | "broken" | "disabled" | "builtin" | "faint";
 
 export function Lamp({ tone, glyph, children }: { tone: Tone; glyph: string; children: React.ReactNode }) {
   return (
@@ -46,7 +46,7 @@ export function StateStrip({ counters }: { counters: Counters }) {
         <div className="counter" key={item.label}>
           <span className="micro">{item.label}</span>
           <span className={`num ${item.className}`}>{item.value}</span>
-          <span className="micro" style={{ color: "var(--ink-faint)" }}>
+          <span className="micro faint">
             {item.note}
           </span>
         </div>

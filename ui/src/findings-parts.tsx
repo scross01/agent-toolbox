@@ -221,7 +221,7 @@ export function FindingList({
                 {label} · {total}
               </span>
               {group.length < total ? (
-                <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+                <span className="micro meta">
                   showing {group.length}
                 </span>
               ) : null}

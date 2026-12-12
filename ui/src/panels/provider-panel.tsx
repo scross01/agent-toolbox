@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { CopyPath, MonoBlock } from "../mono";
+import { CopyPath, Dash, MonoBlock } from "../mono";
 import { AUTH_DETAIL } from "../provider-auth";
 import type { ModelProvider, Selection, Snapshot, View } from "../types";
 import { agentName as agentNameIn } from "../view-shared";
@@ -34,7 +34,7 @@ export function ProviderPanel({
       <div className="field">
         <span className="micro">Endpoint</span>
         <span className="value mono" style={{ wordBreak: "break-all" }}>
-          {provider.endpoint ?? "—"}
+          {provider.endpoint ?? <Dash />}
         </span>
         {!provider.endpoint ? (
           <span className="dim">

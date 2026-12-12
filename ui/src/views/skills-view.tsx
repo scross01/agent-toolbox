@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
+import { Dash } from "../mono";
 import { reveal } from "../reveal";
 import { BuiltInLamp, CopyCount, InstallMark, NameMismatch, Reach } from "../skill-parts";
 import type { BuiltInSkill, Skill } from "../types";
@@ -210,7 +211,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
     <div className="canvas-inner">
       <div className="page-head">
         <h1 className="page-title">Skills</h1>
-        <span className="micro" style={{ marginLeft: "auto", color: "var(--ink-faint)" }}>
+        <span className="micro meta">
           {snapshot.counters.skills} names
           {builtIns.length > 0 ? ` · ${builtIns.length} built in` : ""}
         </span>
@@ -352,14 +353,14 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                       <>
                         {installedFrom.source}
                         {installedFrom.commit ? (
-                          <span style={{ color: "var(--ink-faint)" }}>
+                          <span className="faint">
                             {" · "}
                             {installedFrom.commit.slice(0, 10)}
                           </span>
                         ) : null}
                       </>
                     ) : (
-                      <span style={{ color: "var(--ink-faint)" }}>—</span>
+                      <Dash />
                     )}
                   </td>
                 </tr>

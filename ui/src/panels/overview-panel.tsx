@@ -72,7 +72,7 @@ export function OverviewPanel({
           Installed in {overviewAgentCount} agent{overviewAgentCount === 1 ? "" : "s"}
         </span>
         {overview.length === 0 ? (
-          <span className="value plain" style={{ color: "var(--ink-faint)" }}>
+          <span className="value plain faint">
             No agent declares this server.
           </span>
         ) : (

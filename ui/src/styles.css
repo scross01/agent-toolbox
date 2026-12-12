@@ -19,14 +19,6 @@
   src: url("./fonts/commit-mono-400.woff2") format("woff2");
 }
 
-@font-face {
-  font-family: "Commit Mono";
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url("./fonts/commit-mono-700.woff2") format("woff2");
-}
-
 :root {
   color-scheme: dark;
   --panel: #121716;
@@ -56,12 +48,21 @@
   --rail: 212px;
   --inspector: 336px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  /* Type scale: the sizes inline styles used to hardcode. */
+  /* Type scale: one token per role, from the engraved micro label to the
+     counter numeral. These are DESIGN.md's roles, not ad hoc sizes. */
+  --font-micro: 10px;
+  --font-head: 10.5px;
   --font-code: 11.5px;
   --font-small: 12px;
-  --font-body: 12.5px;
+  --font-cell: 12.5px;
+  --font-body: 13.5px;
+  --font-title: 15px;
   --font-display: 20px;
-  /* Spacing: the recurring inline margins, in the order they appear. */
+  --font-page: 26px;
+  --font-counter: 34px;
+  /* Spacing: the recurring inline margins, in the order they appear.
+     10 and 20 are optical half-steps; renumbering to the 4px rhythm needs a
+     rendered check, so they are named here rather than silently changed. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 10px;
@@ -107,7 +108,7 @@ body {
   background: var(--panel);
   color: var(--ink);
   font-family: var(--ui);
-  font-size: 13.5px;
+  font-size: var(--font-body);
   line-height: 21px;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
@@ -132,12 +133,19 @@ button {
 
 .mono {
   font-family: var(--mono);
-  font-size: 11.5px;
-  line-height: 16px;
+  font-size: var(--font-small);
+  line-height: 18px;
+}
+
+/* The one unknown mark, wherever a table or panel has no value to show. */
+.dash {
+  font-family: var(--mono);
+  font-size: var(--font-code);
+  color: var(--ink-muted);
 }
 
 .micro {
-  font-size: 10px;
+  font-size: var(--font-micro);
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.09em;
@@ -152,13 +160,21 @@ button {
 /* Panel section headings in the inspector: brighter and slightly tinted
    than the engraved labels elsewhere, so every panel's structure reads at
    a glance. Colour here carries hierarchy only, never status. */
-.inspector .field > .micro,
-.inspector .inspectgroup-head .micro {
+.inspector .field > .micro {
   color: var(--heading);
 }
 
 .faint {
   color: var(--ink-faint);
+}
+
+/* The right-aligned meta label every page and panel header repeats: the
+   count or host that sits at the end of a heading row. It is a label, so it
+   takes the label ink (muted), not the faint ink reserved for disabled and
+   empty-state prose. */
+.meta {
+  margin-left: auto;
+  color: var(--ink-muted);
 }
 
 /* ---------- shell ---------- */
@@ -191,7 +207,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   color: var(--ink-muted);
 }
 
@@ -221,21 +237,20 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
-  min-height: 28px;
+  height: 28px;
   min-width: 220px;
   padding: 0 8px;
   border: 1px solid var(--rule);
   border-radius: 3px;
   background: var(--panel-inset);
   color: var(--ink-faint);
-  font-size: 12.5px;
+  font-size: var(--font-cell);
 }
 
 .searchbox kbd {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-head);
   color: var(--ink-faint);
   border: 1px solid var(--rule);
   border-radius: 3px;
@@ -243,12 +258,11 @@ button {
 }
 
 .iconbtn {
-  height: 26px;
-  min-height: 28px;
+  height: 28px;
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 3px;
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   color: var(--ink-muted);
 }
 
@@ -261,12 +275,11 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  min-height: 28px;
+  height: 28px;
   padding: 0 10px;
   border-radius: 3px;
   border: 1px solid var(--rule-strong);
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   font-weight: 500;
   color: var(--ink);
   background: transparent;
@@ -327,14 +340,14 @@ button {
 }
 
 .rail-brand .name {
-  font-size: 13px;
+  font-size: var(--font-body);
   font-weight: 600;
   letter-spacing: -0.005em;
 }
 
 .rail-brand .ver {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-head);
   color: var(--ink-faint);
 }
 
@@ -350,7 +363,7 @@ button {
   padding: 0 16px;
   border-left: 2px solid transparent;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   text-align: left;
   width: 100%;
 }
@@ -369,7 +382,7 @@ button {
 .rail-item .count {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-code);
   color: var(--ink-muted);
 }
 
@@ -380,7 +393,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--font-code);
   color: var(--ink-faint);
 }
 
@@ -409,7 +422,7 @@ button {
 }
 
 .page-title {
-  font-size: 26px;
+  font-size: var(--font-page);
   line-height: 30px;
   font-weight: 550;
   letter-spacing: -0.01em;
@@ -435,9 +448,10 @@ button {
 }
 
 .section-head .title {
-  font-size: 15px;
+  font-size: var(--font-title);
   line-height: 20px;
   font-weight: 600;
+  letter-spacing: -0.005em;
 }
 
 /* A section title is a heading in the outline and a span on screen. */
@@ -488,7 +502,7 @@ h3.title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-code);
   line-height: 14px;
   color: var(--ink-muted);
 }
@@ -505,14 +519,6 @@ h3.title {
 
 .marktile.config_only .agentmark {
   color: var(--lamp-attention);
-}
-
-.marktile.not_found .agentmark {
-  color: var(--ink-faint);
-}
-
-.marktile.not_found .tile-name {
-  color: var(--ink-faint);
 }
 
 .sr-only {
@@ -553,7 +559,7 @@ h3.title {
 }
 
 .counter .num {
-  font-size: 34px;
+  font-size: var(--font-counter);
   line-height: 36px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -569,7 +575,7 @@ h3.title {
 
 .provenance-line {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink-faint);
 }
 
@@ -605,7 +611,7 @@ h3.title {
 }
 
 .finding .glyph {
-  font-size: 11px;
+  font-size: var(--font-code);
   line-height: 18px;
 }
 
@@ -653,14 +659,14 @@ h3.title {
 }
 
 .finding .title {
-  font-size: 13px;
+  font-size: var(--font-body);
   font-weight: 500;
 }
 
 .finding .path {
   grid-column: 2;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-code);
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
@@ -669,13 +675,13 @@ h3.title {
   grid-column: 3;
   grid-row: 1 / span 2;
   align-self: center;
-  font-size: 11.5px;
+  font-size: var(--font-code);
   color: var(--ink-muted);
   border: 1px solid var(--rule);
   border-radius: 3px;
   padding: 2px 6px;
-  min-height: 24px;
-  min-width: 24px;
+  min-height: 28px;
+  min-width: 28px;
   white-space: nowrap;
 }
 
@@ -684,17 +690,20 @@ h3.title {
   border-color: var(--rule-strong);
 }
 
-/* A refused open, stated under the path it concerns. */
+/* A refused open, stated under the path it concerns. The same broken ink as
+   the other local error surfaces, so an error never reads as a finding. */
 .finding .open-error {
   grid-column: 2;
   font-family: var(--mono);
-  font-size: 11px;
-  color: var(--lamp-attention);
+  font-size: var(--font-code);
+  color: var(--lamp-broken);
   word-break: break-all;
 }
 
 /* A sort header inside its <th>: the th keeps aria-sort, the button is the
-   keyboard stop. No chrome of its own, so the header looks as it always did. */
+   keyboard stop. No chrome of its own, so the header looks as it always did.
+   The block padding gives the control a real 28px target inside the header
+   row; the negative margin keeps the row's own height unchanged. */
 .th-sort {
   text-align: inherit;
   font-size: inherit;
@@ -702,6 +711,8 @@ h3.title {
   letter-spacing: inherit;
   text-transform: inherit;
   cursor: pointer;
+  padding-block: 7px;
+  margin-block: -7px;
 }
 
 /* tables */
@@ -714,7 +725,8 @@ h3.title {
 table.data {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--font-cell);
+  line-height: 18px;
 }
 
 table.data th {
@@ -725,7 +737,7 @@ table.data th {
   text-align: left;
   padding: 6px 12px;
   border-bottom: 1px solid var(--rule-strong);
-  font-size: 10.5px;
+  font-size: var(--font-head);
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.09em;
@@ -733,11 +745,6 @@ table.data th {
   color: var(--ink-muted);
   white-space: nowrap;
   user-select: none;
-}
-
-/* Only the sortable label is a target; a plain header is not clickable. */
-.th-sort {
-  cursor: pointer;
 }
 
 table.data th.num,
@@ -762,7 +769,7 @@ table.data td {
    read as zero sessions, and it carries its words in title and aria-label. */
 table.data td .monitored-x {
   color: var(--ink-faint);
-  font-size: 11px;
+  font-size: var(--font-code);
   line-height: 1;
   cursor: default;
 }
@@ -780,7 +787,8 @@ table.data tbody tr.selected td {
 }
 
 table.data td.mono {
-  font-size: 11.5px;
+  font-size: var(--font-code);
+  line-height: 16px;
   color: var(--ink-muted);
 }
 
@@ -804,12 +812,12 @@ table.data tbody tr.muted td.mono {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-small);
   white-space: nowrap;
 }
 
 .lamp .dot {
-  font-size: 11px;
+  font-size: var(--font-code);
   line-height: 1;
 }
 
@@ -823,6 +831,10 @@ table.data tbody tr.muted td.mono {
 
 .lamp.disabled .dot {
   color: var(--lamp-disabled);
+}
+
+.lamp.builtin .dot {
+  color: var(--lamp-builtin);
 }
 
 .lamp.broken .dot {
@@ -841,7 +853,7 @@ table.data tbody tr.muted td.mono {
   padding: 0 6px;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
-  font-size: 9.5px;
+  font-size: var(--font-micro);
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -854,8 +866,7 @@ table.data tbody tr.muted td.mono {
   border-color: color-mix(in srgb, var(--lamp-ok) 40%, var(--rule));
 }
 
-.stamp.config_only,
-.stamp.outside {
+.stamp.config_only {
   color: var(--lamp-attention);
   border-color: color-mix(in srgb, var(--lamp-attention) 40%, var(--rule));
 }
@@ -876,7 +887,7 @@ table.data tbody tr.muted td.mono {
 .redundant {
   flex: none;
   margin-left: 6px;
-  font-size: 9.5px;
+  font-size: var(--font-micro);
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -942,7 +953,6 @@ table.data tbody tr.muted td.mono {
   background: var(--panel-raised);
   border: 1px solid var(--rule-strong);
   border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
 
@@ -971,7 +981,7 @@ table.data tbody tr.muted td.mono {
 table.jack {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: var(--font-small);
 }
 
 table.jack th,
@@ -1055,7 +1065,7 @@ table.jack th.name .servername:hover {
 
 table.jack th.agent-col .glyph {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink);
 }
 
@@ -1068,7 +1078,7 @@ table.jack th.agent-col .short {
   overflow: hidden;
   text-align: center;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: var(--font-micro);
   color: var(--ink-muted);
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
@@ -1085,7 +1095,7 @@ table.jack th.name {
   z-index: 1;
   background: var(--panel);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   /* The name starts at the column's padding edge, like the header above it. A
      centred default floated the name button into the middle of a 240px cell. */
   text-align: left;
@@ -1280,22 +1290,21 @@ table.jack tbody tr.rowsel:hover th.name {
   justify-content: center;
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--lamp-ok) 38%, var(--rule));
-  border-radius: 8px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--lamp-ok) 9%, transparent);
   color: var(--lamp-ok);
   font-family: var(--mono);
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: var(--font-micro);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
 
 /* A skill the app has switched off greys that agent's mark instead of adding a
-   label to the row. The title and the inspector's copy line carry the words, so
-   the grey is never the only signal. */
+   label to the row. Solid ink, not opacity: the mark is a meaningful indicator
+   and must stay at 3:1. The title and the inspector's copy line carry the
+   words, so the grey is never the only signal. */
 .reach .init.off {
   color: var(--ink-faint);
-  opacity: 0.55;
 }
 
 /* inspector */
@@ -1323,7 +1332,7 @@ table.jack tbody tr.rowsel:hover th.name {
 }
 
 .inspector-head .title {
-  font-size: 13px;
+  font-size: var(--font-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1382,7 +1391,7 @@ table.jack tbody tr.rowsel:hover th.name {
 /* The caret points right when folded and down when open. */
 .foldhead .caret {
   display: inline-block;
-  font-size: 9px;
+  font-size: var(--font-micro);
   transition: transform 120ms ease;
 }
 
@@ -1392,7 +1401,7 @@ table.jack tbody tr.rowsel:hover th.name {
 
 .field .value {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   line-height: 17px;
   color: var(--ink);
   word-break: break-all;
@@ -1467,9 +1476,18 @@ table.jack tbody tr.rowsel:hover th.name {
 
 /* An agent whose only declaration here is an auth-store residual: the
    credential exists but the provider is not declared in its config, so it
-   is not usable until configured. Muted, but still clickable. */
+   is not usable until configured. Muted with a solid ink (never opacity: the
+   name and mark are text and must keep their contrast), but still clickable. */
 .provideragent.residual {
-  opacity: 0.55;
+  color: var(--ink-faint);
+}
+
+.provideragent.residual .agentmark {
+  color: var(--ink-faint);
+}
+
+.provideragent.residual .agent-head:hover .agentmark {
+  color: var(--ink);
 }
 
 .chiprow {
@@ -1568,7 +1586,7 @@ table.jack tbody tr.rowsel:hover th.name {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-head);
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--ink-muted);
@@ -1625,7 +1643,7 @@ button.agentchip.highlighted {
 .listname {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1656,20 +1674,6 @@ button.listname:hover {
 
 .inspectgroup + .inspectgroup {
   margin-top: 8px;
-}
-
-.inspectgroup-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 0 2px;
-}
-
-.statekey {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
 }
 
 .inspectrow {
@@ -1738,7 +1742,7 @@ button.listname:hover {
    instead of ellipsising so the file name is never the part that is lost. */
 .inspectpath {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-head);
   line-height: 14px;
   color: var(--ink-faint);
   direction: ltr;
@@ -1748,10 +1752,15 @@ button.listname:hover {
 
 .field .value.plain {
   font-family: var(--ui);
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   line-height: 19px;
   color: var(--ink-muted);
   word-break: normal;
+}
+
+/* A plain value with nothing in it: one step quieter than its default. */
+.field .value.plain.faint {
+  color: var(--ink-faint);
 }
 
 .actions {
@@ -1767,7 +1776,7 @@ button.listname:hover {
   border-radius: 3px;
   padding: 8px 10px;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   line-height: 17px;
   white-space: pre;
   overflow: auto;
@@ -1778,7 +1787,7 @@ button.listname:hover {
   position: absolute;
   top: 4px;
   right: 4px;
-  font-size: 10px;
+  font-size: var(--font-micro);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -1788,6 +1797,15 @@ button.listname:hover {
   padding: 1px 5px;
   min-height: 24px;
   min-width: 24px;
+}
+
+/* The chip is small so it does not cover the code it sits on, but its hit
+   area is the design's 28px floor: the pseudo-element (part of the button)
+   extends it by 2px on every side. */
+.mono-block .copy::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
 }
 
 .mono-block .copy:hover {
@@ -1807,7 +1825,7 @@ button.listname:hover {
 .redaction {
   display: inline-block;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-code);
   background: var(--panel-inset);
   border: 1px solid var(--rule);
   border-radius: 3px;
@@ -1825,10 +1843,9 @@ button.listname:hover {
   margin-top: 12px;
   padding: 6px 10px;
   border: 1px solid var(--rule);
-  border-left: 2px solid var(--ink);
   border-radius: 3px;
   background: var(--panel-raised);
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink-muted);
 }
 
@@ -1845,12 +1862,11 @@ button.listname:hover {
 }
 
 .chip {
-  height: 24px;
-  min-height: 28px;
+  height: 28px;
   padding: 0 9px;
   border: 1px solid var(--rule);
   border-radius: 3px;
-  font-size: 11.5px;
+  font-size: var(--font-code);
   color: var(--ink-muted);
 }
 
@@ -1888,7 +1904,7 @@ button.listname:hover {
 }
 
 .empty .title {
-  font-size: 14px;
+  font-size: var(--font-title);
   font-weight: 600;
 }
 
@@ -1944,7 +1960,7 @@ button.listname:hover {
   border-bottom: 1px solid var(--rule);
   color: var(--ink);
   font-family: var(--ui);
-  font-size: 14px;
+  font-size: var(--font-body);
   /* The global :focus-visible ring is the one focus indicator. */
 }
 
@@ -1966,12 +1982,12 @@ button.listname:hover {
   text-align: left;
   padding: 7px 8px;
   border-radius: 3px;
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 
 .palette-item .kind {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--font-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -2003,7 +2019,7 @@ button.listname:hover {
 
 .diffsheet-head .path {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink-muted);
   min-width: 0;
   overflow: hidden;
@@ -2016,7 +2032,7 @@ button.listname:hover {
   overflow: auto;
   padding: 16px 24px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-small);
   line-height: 19px;
   background: var(--panel-inset);
 }
@@ -2025,7 +2041,7 @@ button.listname:hover {
   white-space: pre-wrap;
   word-break: break-word;
   padding: 0 6px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .diff-line.add {
@@ -2057,19 +2073,6 @@ button.listname:hover {
   border-top: 1px solid var(--rule);
 }
 
-.console {
-  background: var(--panel-inset);
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  line-height: 17px;
-  padding: 8px 10px;
-  max-height: 220px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
 .usage-actions {
   display: flex;
   gap: 8px;
@@ -2080,7 +2083,7 @@ button.listname:hover {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr);
   gap: 4px 12px;
-  font-size: 12.5px;
+  font-size: var(--font-cell);
 }
 
 .kv dt {
@@ -2090,7 +2093,7 @@ button.listname:hover {
 .kv dd {
   margin: 0;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   word-break: break-all;
 }
 
@@ -2132,7 +2135,7 @@ button.listname:hover {
   background: var(--panel-raised);
   border: 1px solid var(--rule-strong);
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   color: var(--ink);
   z-index: 60;
   animation: rise 120ms var(--ease);
@@ -2140,6 +2143,19 @@ button.listname:hover {
 
 .toast span {
   overflow-wrap: anywhere;
+}
+
+/* A failure is not a confirmation: the same broken ink the other error
+   surfaces use, carried by the glyph and the edge, never by colour alone. */
+.toast.error {
+  border-color: var(--lamp-broken);
+}
+
+.toast .toast-glyph {
+  flex: none;
+  color: var(--lamp-broken);
+  font-size: var(--font-code);
+  line-height: 1;
 }
 
 @media (max-width: 1100px) {
@@ -2208,10 +2224,10 @@ button.listname:hover {
   padding: 0 10px;
   background: var(--panel-inset);
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: 3px;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--font-cell);
   /* The global :focus-visible ring is the one focus indicator. */
 }
 
@@ -2240,7 +2256,6 @@ button.listname:hover {
   background: var(--panel);
   border: 1px solid var(--rule);
   border-radius: 6px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
 
@@ -2259,20 +2274,20 @@ button.listname:hover {
 
 .manifest-title {
   margin: 0 0 4px;
-  font-size: 20px;
+  font-size: var(--font-display);
   color: var(--ink);
 }
 
 .manifest-source {
   margin: 0 0 14px;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink-muted);
 }
 
 /* The source line says where it came from; this says it is no longer that. */
 .manifest-changed {
   margin: -8px 0 14px;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--lamp-attention);
 }
 
@@ -2290,7 +2305,7 @@ button.listname:hover {
 }
 
 .upstreamcheck .checkresult {
-  font-size: 11.5px;
+  font-size: var(--font-code);
   line-height: 16px;
   color: var(--ink-muted);
 }
@@ -2298,7 +2313,7 @@ button.listname:hover {
 /* Or that the record cannot prove it either way. Muted: not a warning. */
 .manifest-unverified {
   margin: -8px 0 14px;
-  font-size: 12px;
+  font-size: var(--font-small);
   color: var(--ink-muted);
 }
 
@@ -2307,7 +2322,7 @@ button.listname:hover {
 .manifest-fields {
   margin: 0 0 18px;
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .manifest-field {
@@ -2324,14 +2339,14 @@ button.listname:hover {
 .manifest-field dd {
   margin: 0;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ink-muted);
 }
 
 .md {
-  font-size: 13px;
+  font-size: var(--font-body);
   line-height: 1.6;
   color: var(--ink-muted);
 }
@@ -2343,19 +2358,19 @@ button.listname:hover {
 }
 
 .md-h1 {
-  font-size: 20px;
+  font-size: var(--font-display);
 }
 
 .md-h2 {
-  font-size: 16px;
+  font-size: var(--font-title);
 }
 
 .md-h3 {
-  font-size: 14px;
+  font-size: var(--font-body);
 }
 
 .md-h4 {
-  font-size: 12px;
+  font-size: var(--font-small);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -2376,7 +2391,7 @@ button.listname:hover {
 
 .md-code {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--panel-raised);
@@ -2387,11 +2402,11 @@ button.listname:hover {
   margin: 0 0 12px;
   padding: 10px 12px;
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--panel-raised);
   overflow-x: auto;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--font-code);
   line-height: 1.5;
 }
 
@@ -2404,7 +2419,7 @@ button.listname:hover {
 }
 
 .md-table th {
-  font-size: 10.5px;
+  font-size: var(--font-head);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-muted);
@@ -2435,7 +2450,7 @@ button.listname:hover {
   position: absolute;
   top: 6px;
   right: 8px;
-  font-size: 9px;
+  font-size: var(--font-micro);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-faint);

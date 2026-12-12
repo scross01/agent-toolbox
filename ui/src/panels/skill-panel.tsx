@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { CopyPath } from "../mono";
+import { CopyPath, Dash } from "../mono";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "../icons";
 import { Lamp, SkillStateLamp } from "../lamps";
 import { UpstreamCheck } from "../upstream-check";
@@ -109,7 +109,7 @@ export function SkillPanel({
           >
             {skill.installed_from.source}
             {skill.installed_from.commit ? (
-              <span style={{ color: "var(--ink-faint)" }}>
+              <span className="faint">
                 {" · "}
                 {skill.installed_from.commit.slice(0, 10)}
               </span>
@@ -117,9 +117,7 @@ export function SkillPanel({
             <InstallMark skill={skill} />
           </span>
         ) : (
-          <span className="value" style={{ color: "var(--ink-faint)" }}>
-            —
-          </span>
+          <Dash />
         )}
         {/* Either verdict can be checked against the source tree: the
             record's own hash cannot say which files moved. */}
@@ -368,7 +366,7 @@ export function BuiltInSkillPanel({
                 <AgentMark id={built.agent} size={11} />
                 {agentName(built.agent)}
               </button>
-              <span className="micro" style={{ color: "var(--ink-faint)" }}>
+              <span className="micro faint">
                 {built.lines} lines · {(built.bytes / 1024).toFixed(1)} KB
               </span>
               {built.disabled ? (
