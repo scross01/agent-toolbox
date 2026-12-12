@@ -132,6 +132,12 @@ agent that has the skill both ways wears one doubled mark, the built-in copy
 layered behind the installed one, and a shipped skill the agent's own settings
 switch off keeps its muted mark.
 
+**Plugins and hooks.** Per agent: the plugins its own configuration declares
+or installs (package entries, marketplaces and local plugin files), and the
+hooks it runs on each event with the handler type and the command, redacted.
+Plugin and hook entries are read-only in v1. A source that cannot be read
+leaves that agent's count unknown, never zero.
+
 **Model providers.** Which model providers each agent is configured with,
 grouped by normalised endpoint — the endpoint (OpenAI/Codex style: scheme,
 host, port, path prefix, operation suffix and trailing API version removed) is the provider's unique
@@ -177,13 +183,15 @@ instead of removing it.
 
 **Registry.** Shipped declaratively and user-overridable:
 `~/.config/agent-toolbox/registry.toml` adds a harness (`[[agents]]` with its
-id, name, kind, binary names and roots) and appends MCP or skill sources
-(`[[mcp]]`, `[[skills]]`), so a user can add a harness or correct a path
+id, name, kind, binary names and roots) and appends MCP, skill, plugin or hook
+sources (`[[mcp]]`, `[[skills]]`, `[[plugins]]`, `[[hooks]]`), so a user can add
+a harness or correct a path
 without waiting for a release. The file is read after the built-in tables, and a
 path that does not sit under `$HOME` is refused rather than guessed.
 
 **CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb providers`, `atb skills`,
-`atb doctor`, `atb usage`, `atb config` — with `--json` and meaningful exit
+`atb plugins`, `atb hooks`, `atb doctor`, `atb usage`, `atb config` — with
+`--json` and meaningful exit
 codes for automation. `atb config --agentsview-url` sets or clears the one key the Usage
 panel edits and prints the result; with no flag it prints the current view. The
 CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for

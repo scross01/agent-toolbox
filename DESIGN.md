@@ -317,6 +317,14 @@ down a list of one agent's skills. A name there opens the built-in panel in
 place: the Skills table hides that class by default, so there is no row to
 travel to.
 
+After its skill lists the agent panel lists the agent's plugins and hooks, each
+in its own folded section titled with its count. A plugin row is the name, its
+marketplace in muted text, an `Off` stamp when the configuration disables it,
+and the file it came from. A hook row is the vendor's event name, its matcher,
+the handler type, the redacted command and the file. Both are read-only: a hook
+command runs on the user's machine, so editing one needs its own safety design.
+A source that could not be read shows `unknown` in the section title, never `0`.
+
 Marks sit in agent-name order. Most agents read the `~/.agents` hub, so that
 group is not drawn mark by mark: one **capsule** stands for it at the end of the
 strip — an oblong wider than one mark but far narrower than the run it replaces,
