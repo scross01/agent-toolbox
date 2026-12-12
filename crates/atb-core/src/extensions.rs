@@ -578,12 +578,24 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
                         bad_keys.push(key.to_string());
                         continue;
                     };
+                    // Codex's `plugins._default.enabled` sets the state of
+                    // every entry that does not name one; `_default` is not a
+                    // plugin of its own.
+                    let default_enabled = entries.get("_default").and_then(|entry| match entry {
+                        Value::Bool(enabled) => Some(*enabled),
+                        Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+                        _ => None,
+                    });
                     for (name, entry) in entries {
+                        if name == "_default" {
+                            continue;
+                        }
                         let enabled = match entry {
                             Value::Bool(enabled) => Some(*enabled),
                             Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
                             _ => None,
-                        };
+                        }
+                        .or(default_enabled);
                         specs.push(plugin_spec(name, enabled, provenance.clone()));
                     }
                 }
@@ -1170,6 +1182,32 @@ mod tests {
         assert_eq!(pdf.marketplace.as_deref(), Some("openai-bundled"));
         assert_eq!(pdf.enabled, Some(true));
         assert_eq!(read.own_count("codex"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn codex_default_decides_the_state_of_an_entry_without_one() {
+        let home = scratch("toml-default");
+        write(
+            &home,
+            ".codex/config.toml",
+            "[plugins._default]\nenabled = false\n\n[plugins.\"quiet@openai-bundled\"]\n\n[plugins.\"loud@openai-bundled\"]\nenabled = true\n",
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        assert!(
+            !read.plugins.iter().any(|row| row.name == "_default"),
+            "the default is not a plugin: {:?}",
+            read.plugins
+        );
+        let by = |name: &str| {
+            read.plugins
+                .iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("{name} is a row"))
+        };
+        assert_eq!(by("quiet").enabled, Some(false));
+        assert_eq!(by("loud").enabled, Some(true));
         std::fs::remove_dir_all(&home).ok();
     }
 
