@@ -792,6 +792,15 @@ fn symlink(target: &Path, at: &Path) -> io::Result<()> {
     }
 }
 
+/// Replace `path` with `text` as a private file: `0600` on unix whether or not
+/// it existed, and no backup or journal entry. For the one credential the user
+/// chooses to keep (the Agents View token): a settings write would copy it into
+/// both, and those are never a place for a secret.
+pub(crate) fn replace_private(path: &Path, text: &str) -> io::Result<()> {
+    atomic_write(path, text)?;
+    restrict(path, 0o600)
+}
+
 /// Write beside the target, then rename over it. A symlink is refused rather
 /// than followed: renaming over it would replace the user's link with a regular
 /// file, and writing through it would edit a file the plan never named.

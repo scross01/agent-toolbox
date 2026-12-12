@@ -212,8 +212,7 @@ async fn save_config(
     request: atb_core::config::SaveConfigRequest,
 ) -> Result<atb_core::config::ConfigView, ShellError> {
     blocking(move || {
-        atb_core::config::save_agentsview_url(request.agentsview_url.as_deref())
-            .map_err(ShellError::from_message)?;
+        atb_core::config::save(&request).map_err(ShellError::from_message)?;
         Ok(atb_core::config::view())
     })
     .await

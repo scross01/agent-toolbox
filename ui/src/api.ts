@@ -224,8 +224,11 @@ export async function applyPlan(planId: string): Promise<Applied> {
 export interface AppConfig {
   /** Absent when nothing is set, so the probe uses the daemon's own record. */
   agentsview_url: string | null;
+  /** Whether a token is stored; the token itself is never sent to a client. */
+  agentsview_token_set: boolean;
   default_url: string;
   config_file: string;
+  token_file: string;
 }
 
 /** Null when no local server or desktop shell can read/write the config. */
@@ -250,11 +253,18 @@ export async function startAgentsView(): Promise<void> {
   await postJson<{ started: boolean }>("/api/usage/start", {});
 }
 
-export async function saveConfig(agentsviewUrl: string | null): Promise<AppConfig> {
+/// `agentsviewToken` absent leaves the stored token alone; an empty string
+/// clears it. The token is write-only: the reply only says whether one is set.
+export async function saveConfig(
+  agentsviewUrl: string | null,
+  agentsviewToken?: string,
+): Promise<AppConfig> {
+  const request: { agentsview_url: string | null; agentsview_token?: string } = {
+    agentsview_url: agentsviewUrl,
+  };
+  if (agentsviewToken !== undefined) request.agentsview_token = agentsviewToken;
   if (tauri()) {
-    return invokeShell<AppConfig>("save_config", {
-      request: { agentsview_url: agentsviewUrl },
-    });
+    return invokeShell<AppConfig>("save_config", { request });
   }
-  return postJson<AppConfig>("/api/config", { agentsview_url: agentsviewUrl });
+  return postJson<AppConfig>("/api/config", request);
 }

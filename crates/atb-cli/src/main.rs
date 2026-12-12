@@ -116,7 +116,7 @@ enum Command {
         #[arg(long)]
         start_daemon: bool,
     },
-    /// Show or change the user's own settings (the Agents View endpoint)
+    /// Show or change the user's own settings (the Agents View endpoint and token)
     Config {
         /// Set the endpoint; only an http:// loopback address is accepted
         #[arg(long, value_name = "URL")]
@@ -124,6 +124,13 @@ enum Command {
         /// Remove the endpoint override and use the daemon's own record
         #[arg(long)]
         clear: bool,
+        /// Set the Agents View bearer token; `-` reads it from stdin. It is
+        /// stored in a private file and never printed back
+        #[arg(long, value_name = "TOKEN")]
+        agentsview_token: Option<String>,
+        /// Remove the stored Agents View token
+        #[arg(long)]
+        clear_token: bool,
     },
     /// Write the snapshot JSON (used by the desktop app and for scripting)
     Snapshot {
@@ -217,7 +224,16 @@ fn main() {
         Command::Config {
             agentsview_url,
             clear,
-        } => cmd::config::run(agentsview_url, clear, cli.json, &paint),
+            agentsview_token,
+            clear_token,
+        } => cmd::config::run(
+            agentsview_url,
+            clear,
+            agentsview_token,
+            clear_token,
+            cli.json,
+            &paint,
+        ),
         Command::Snapshot { out } => cmd::misc::snapshot(out),
         Command::Serve { port, dir } => serve::run(port, dir),
         Command::Undo { id } => cmd::misc::undo(id),

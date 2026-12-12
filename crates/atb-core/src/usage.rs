@@ -28,6 +28,12 @@ pub fn configured_endpoint() -> Option<String> {
     crate::config::Config::load().agentsview_url
 }
 
+/// The token stored beside that endpoint, if any. Read at call time, like the
+/// daemon's own token, and held in memory for the request only.
+fn configured_token() -> Option<String> {
+    crate::config::Config::load().agentsview_token
+}
+
 pub fn fetch() -> UsageState {
     let mut state = collect();
     state.total_sessions = total_sessions(&state.by_agent, &state.unmapped);
@@ -157,10 +163,15 @@ fn collect() -> UsageState {
         }
     }
 
-    let mut token = daemon
-        .as_ref()
-        .filter(|entry| entry.require_auth)
-        .and_then(|_| read_token(&dir));
+    // An explicitly stored token wins over the daemon record's: it is there
+    // because the daemon's own token was missing or not enough. Otherwise read
+    // the daemon's token only when it says it wants one.
+    let mut token = configured_token().or_else(|| {
+        daemon
+            .as_ref()
+            .filter(|entry| entry.require_auth)
+            .and_then(|_| read_token(&dir))
+    });
 
     let mut ping = http_get(&addr, "/api/ping", token.as_deref());
     // A configured endpoint may want the token the daemon record did not mention.

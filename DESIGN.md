@@ -665,7 +665,7 @@ improvised. It has exactly four causes and each one names itself:
 |---|---|---|---|
 | **Not installed** | no `agentsview` on `PATH` and no runtime record under `~/.agentsview` | "Agents View is not installed. Usage is read from its API, so nothing else on this panel is affected." | `Copy install command` |
 | **Daemon not running** | `~/.agentsview` exists, no live runtime record, `/api/ping` unreachable | "Agents View is installed but its daemon isn't running. Usage comes from its API, not its database." | `Start Agents View`, `Copy command` |
-| **Token rejected** | the first request returns 401 or 403 | "Agents View rejected the token. Its `auth_token` may have changed since this build read it." | `Recheck`, `Copy command` |
+| **Token rejected** | the first request returns 401 or 403 | "Agents View rejected the token. Its `auth_token` may have changed, or a token saved in the endpoint control may be stale." | `Recheck`, `Copy command` |
 | **API version not understood** | ping succeeds but the advertised version falls outside the supported range, or a required field is missing | "Agents View answered with an API version this build does not understand (found X, supports Y)." | `Recheck`, `Copy command` |
 
 - **No placeholder zeros.** Unreachable renders `—` and "unknown", never
@@ -677,13 +677,15 @@ improvised. It has exactly four causes and each one names itself:
   background service. The passive probe is `/api/ping` only.
 - **The endpoint is editable in place.** A daemon can move ports, so the panel
   carries an *Agents View endpoint* control: one input (blank with the default as
-  placeholder), `Save endpoint`, and `Clear override`. It writes only
-  `agentsview_url` in `~/.config/agent-toolbox/config.toml`, shows that path, and
-  states whether the address currently comes from the file or from auto-detection.
-  A refused value (non-loopback, a path, `https://`) is reported inline and leaves
-  the file untouched. The control is present in the unavailable states too —
-  "daemon not running" is exactly when pointing at another port matters — and it
-  is absent in demo/static mode, where nothing can write.
+  placeholder), an optional token field, `Save endpoint`, and `Clear override`.
+  It writes only `agentsview_url` in `~/.config/agent-toolbox/config.toml`, shows
+  that path, and states whether the address currently comes from the file or from
+  auto-detection. The token is write-only: the core stores it in a private file
+  beside the config, the panel says only whether one is set, and `Clear token`
+  deletes it. A refused value (non-loopback, a path, `https://`) is reported
+  inline and leaves the file untouched. The control is present in the unavailable
+  states too — "daemon not running" is exactly when pointing at another port
+  matters — and it is absent in demo/static mode, where nothing can write.
 - **Four causes are never merged into one message.** "Usage unavailable" alone is
   not a design; the user's next action differs completely between an install and
   a rejected token.

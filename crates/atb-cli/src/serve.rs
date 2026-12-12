@@ -349,7 +349,7 @@ fn route(
             let Ok(request) = decode::<atb_core::config::SaveConfigRequest>(body) else {
                 return (400, Response::error("body is not a config request"));
             };
-            match atb_core::config::save_agentsview_url(request.agentsview_url.as_deref()) {
+            match atb_core::config::save(&request) {
                 Ok(()) => (200, Response::json(&atb_core::config::view())),
                 Err(error) => (400, Response::error(&error)),
             }

@@ -95,9 +95,9 @@ const CAUSE_COPY: Record<
   },
   token_rejected: {
     title: "Agents View rejected the token",
-    body: "Its auth_token may have changed since this build read it from ~/.agentsview/config.toml.",
+    body: "Its auth_token may have changed since this build read it from ~/.agentsview/config.toml, or a saved token may be stale.",
     commands: ["agentsview token --show"],
-    note: "The token is held in memory only and never written to the snapshot or logs.",
+    note: "A token saved below is kept in a private file; no token is written to the snapshot or logs.",
   },
   api_version_not_understood: {
     title: "Agents View answered with an API version this build does not understand",
@@ -115,10 +115,13 @@ const CAUSE_COPY: Record<
 
 /// Agents View moves between ports, so its address is a setting, not a constant.
 /// It is written to the user's config file through the same core the CLI reads,
-/// and disappears in demo/static mode where nothing can write it.
+/// and disappears in demo/static mode where nothing can write it. The optional
+/// token is write-only: the core stores it privately and reports only whether
+/// one is set.
 function EndpointSetting({ onRescan }: { onRescan: () => void }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [value, setValue] = useState("");
+  const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -137,14 +140,16 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
 
   if (!config) return null;
 
-  const store = async (next: string | null) => {
+  const store = async (next: string | null, nextToken?: string) => {
     setSaving(true);
     setError(null);
     setSaved(false);
     try {
-      const reply = await saveConfig(next);
+      const reply = await saveConfig(next, nextToken);
       setConfig(reply);
       setValue(reply.agentsview_url ?? "");
+      // The token is write-only: the field is emptied after every save.
+      setToken("");
       setSaved(true);
       onRescan();
     } catch (failure) {
@@ -171,7 +176,10 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
         className="endpoint-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void store(value.trim() ? value.trim() : null);
+          void store(
+            value.trim() ? value.trim() : null,
+            token.trim() ? token.trim() : undefined,
+          );
         }}
       >
         <input
@@ -187,6 +195,21 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
             setSaved(false);
           }}
         />
+        <input
+          aria-label="Agents View token"
+          autoComplete="off"
+          className="endpoint-input"
+          placeholder={
+            config.agentsview_token_set ? "token saved — type to replace" : "optional token"
+          }
+          spellCheck={false}
+          type="password"
+          value={token}
+          onChange={(event) => {
+            setToken(event.target.value);
+            setSaved(false);
+          }}
+        />
         <button className="btn primary" type="submit" disabled={saving}>
           {saving ? "Saving…" : "Save endpoint"}
         </button>
@@ -198,7 +221,22 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
         >
           Clear override
         </button>
+        {config.agentsview_token_set ? (
+          <button
+            className="btn"
+            type="button"
+            disabled={saving}
+            onClick={() => void store(config.agentsview_url, "")}
+          >
+            Clear token
+          </button>
+        ) : null}
       </form>
+      <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+        The token is optional and write-only: it is stored privately in{" "}
+        <span className="mono">{config.token_file}</span>, never in the config file, and is never
+        shown again.
+      </p>
       {error ? (
         <p
           id="endpoint-error"

@@ -1,12 +1,18 @@
 //! The user's own settings, at `~/.config/agent-toolbox/config.toml`.
 //!
 //! TOML because the file is meant to be hand-edited, and `toml_edit` keeps a
-//! user's comments and ordering when the panel writes a value back. Only the
-//! Agents View endpoint lives here today.
+//! user's comments and ordering when the panel writes a value back. The
+//! Agents View endpoint lives here.
 //!
 //! The endpoint is loopback-only, matching decision D2: usage is read over HTTP
 //! from a daemon on this machine, never from its database and never across the
 //! network.
+//!
+//! The Agents View token is the one setting kept outside that file. It is a
+//! credential, so it lives in `agentsview.token` beside it: written `0600`,
+//! never echoed back, and never taken through the settings write, whose backup
+//! and undo journal would copy it. An empty or absent file means no token is
+//! stored and the daemon's own token is used.
 
 use crate::paths;
 use crate::write::{self, Plan};
@@ -16,20 +22,29 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_AGENTSVIEW_URL: &str = "http://127.0.0.1:8080";
 
-/// What the panel receives. The file path is shown so a terminal user can find
-/// the same setting without the GUI.
+/// The token file beside `config.toml`. It holds one line: the bearer token.
+pub const TOKEN_FILE: &str = "agentsview.token";
+
+/// What the panel receives. The file paths are shown so a terminal user can
+/// find the same settings without the GUI, and the token is only ever reported
+/// as set or not: its value never leaves the process that read it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConfigView {
     /// Absent when the user has not chosen an endpoint, so the probe falls back
     /// to the daemon's runtime record and then to the default.
     pub agentsview_url: Option<String>,
+    /// Whether a token is stored in `token_file`. The token itself is never
+    /// returned.
+    pub agentsview_token_set: bool,
     pub default_url: &'static str,
     pub config_file: String,
+    pub token_file: String,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Config {
     pub agentsview_url: Option<String>,
+    pub agentsview_token: Option<String>,
 }
 
 pub fn dir() -> PathBuf {
@@ -40,28 +55,37 @@ pub fn path() -> PathBuf {
     dir().join("config.toml")
 }
 
+pub fn token_path() -> PathBuf {
+    dir().join(TOKEN_FILE)
+}
+
 impl Config {
     pub fn load() -> Self {
-        let Ok(text) = fs::read_to_string(path()) else {
-            return Self::default();
-        };
-        let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else {
-            return Self::default();
-        };
-        Self {
-            agentsview_url: doc
-                .get("agentsview_url")
-                .and_then(|item| item.as_str())
-                .map(str::to_string),
+        let mut config = Self::default();
+        if let Ok(text) = fs::read_to_string(path()) {
+            if let Ok(doc) = text.parse::<toml_edit::DocumentMut>() {
+                config.agentsview_url = doc
+                    .get("agentsview_url")
+                    .and_then(|item| item.as_str())
+                    .map(str::to_string);
+            }
         }
+        config.agentsview_token = fs::read_to_string(token_path())
+            .ok()
+            .map(|text| text.trim().to_string())
+            .filter(|token| !token.is_empty());
+        config
     }
 }
 
 pub fn view() -> ConfigView {
+    let config = Config::load();
     ConfigView {
-        agentsview_url: Config::load().agentsview_url,
+        agentsview_url: config.agentsview_url,
+        agentsview_token_set: config.agentsview_token.is_some(),
         default_url: DEFAULT_AGENTSVIEW_URL,
         config_file: paths::display(&path()),
+        token_file: paths::display(&token_path()),
     }
 }
 
@@ -71,6 +95,25 @@ pub fn view() -> ConfigView {
 pub struct SaveConfigRequest {
     #[serde(default)]
     pub agentsview_url: Option<String>,
+    /// Absent leaves the stored token alone; an empty string clears it.
+    #[serde(default)]
+    pub agentsview_token: Option<String>,
+}
+
+/// Save both settings. The URL is validated before anything is written, so a
+/// refused endpoint cannot half-apply a token.
+pub fn save(request: &SaveConfigRequest) -> Result<(), String> {
+    if let Some(raw) = request.agentsview_url.as_deref() {
+        // An empty value clears the override, exactly as the save below does;
+        // only a real address is validated.
+        if !raw.trim().is_empty() {
+            normalize_url(raw)?;
+        }
+    }
+    if let Some(token) = request.agentsview_token.as_deref() {
+        save_agentsview_token(token)?;
+    }
+    save_agentsview_url(request.agentsview_url.as_deref())
 }
 
 /// Set or clear the endpoint. `None` (or an empty string) removes the key so the
@@ -133,6 +176,32 @@ pub fn save_agentsview_url_at(
         .map_err(|error| format!("cannot write {}: {error}", paths::display(&plan.target)))
 }
 
+/// Store the token in its private file, or remove the file when `raw` is empty.
+/// It never goes through the settings write: that would put it in a backup and
+/// the undo journal.
+pub fn save_agentsview_token(raw: &str) -> Result<(), String> {
+    save_agentsview_token_at(raw, &token_path())
+}
+
+/// The token save with the file handed in, so a test stays in a scratch
+/// directory. One line, `0600`, replaced atomically.
+pub fn save_agentsview_token_at(raw: &str, file: &Path) -> Result<(), String> {
+    let token = raw.trim();
+    if token.is_empty() {
+        return match fs::remove_file(file) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("cannot remove {}: {error}", paths::display(file))),
+        };
+    }
+    // The token becomes a header value: a line break would end the header.
+    if token.contains('\r') || token.contains('\n') {
+        return Err("the token contains a line break".into());
+    }
+    write::replace_private(file, token)
+        .map_err(|error| format!("cannot write {}: {error}", paths::display(file)))
+}
+
 /// Accept only a loopback `http://host[:port]` endpoint; Agents View is never
 /// read across the network and this build does not speak TLS.
 pub fn normalize_url(raw: &str) -> Result<String, String> {
@@ -165,7 +234,7 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_url, save_agentsview_url_at};
+    use super::{normalize_url, save_agentsview_token_at, save_agentsview_url_at};
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("atb-config-{name}-{}", std::process::id()));
@@ -212,6 +281,48 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "other = 1\n");
         assert!(!data.join("backups").exists());
         assert!(crate::write::journal_in(&data).is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The token is a credential: its file is private, it never enters the
+    /// journaled settings write, and clearing it removes the file.
+    #[test]
+    fn a_saved_token_is_private_and_outside_the_journal() {
+        let dir = scratch("token");
+        let file = dir.join("agentsview.token");
+        let data = dir.join("data");
+
+        save_agentsview_token_at("  secret-token  ", &file).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "secret-token");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "a token file is private");
+        }
+        assert!(!data.join("backups").exists(), "a token is never backed up");
+        assert!(
+            crate::write::journal_in(&data).is_empty(),
+            "a token never enters the journal"
+        );
+
+        save_agentsview_token_at("", &file).unwrap();
+        assert!(!file.exists());
+        // Clearing an absent token is not an error.
+        save_agentsview_token_at("", &file).unwrap();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The token becomes a header value, so a line break is refused before
+    /// anything is written.
+    #[test]
+    fn a_token_with_a_line_break_is_refused() {
+        let dir = scratch("token-break");
+        let file = dir.join("agentsview.token");
+        assert!(save_agentsview_token_at("a\r\nX-Injected: 1", &file).is_err());
+        assert!(!file.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -193,8 +193,10 @@ path that does not sit under `$HOME` is refused rather than guessed.
 **CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb providers`, `atb skills`,
 `atb plugins`, `atb hooks`, `atb doctor`, `atb usage`, `atb config` — with
 `--json` and meaningful exit
-codes for automation. `atb config --agentsview-url` sets or clears the one key the Usage
-panel edits and prints the result; with no flag it prints the current view. The
+codes for automation. `atb config --agentsview-url` sets or clears the endpoint the
+Usage panel edits, `--agentsview-token` (or `-` for stdin) sets the stored token and
+`--clear-token` removes it, and with no flag it prints the current view. A token is
+never printed back. The
 CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for
 editability: `file` (writable here), `shared` (read in from another agent's
 file) or `app` (held in an application's own database, so it changes inside that
@@ -288,10 +290,13 @@ that limit and then reports its own cause.
 **Endpoint.** The daemon's runtime record is the default, but ports move: the
 endpoint can be set to any loopback `http://host[:port]` in
 `~/.config/agent-toolbox/config.toml` (`agentsview_url`), which takes precedence
-over the record. The Usage panel edits that one key through the same core the CLI
+over the record. The Usage panel edits those settings through the same core the CLI
 reads — the file is TOML and stays the source of truth, so a hand edit and a GUI
-save cannot disagree. Off-machine and `https://` endpoints are refused rather
-than silently attempted, because the probe never leaves loopback.
+save cannot disagree. An optional bearer token can be stored beside it in
+`agentsview.token` (mode `0600`) for a daemon whose token is not the one in its
+own config; it is write-only in every surface and never echoed back. Off-machine
+and `https://` endpoints are refused rather than silently attempted, because the
+probe never leaves loopback.
 
 **Reasoning.**
 
@@ -336,8 +341,11 @@ the one integration that could otherwise violate it.
 
 **Token handling.** A daemon token is read from Agents View's own configuration
 at call time, held in memory for that request, and never written to
-Agent Toolbox state, logs, exports or the undo journal — the same rule the MCP
-secret handling follows.
+Agent Toolbox state, logs, exports or the undo journal. A token the user chooses
+to store from the endpoint control is the one deliberate exception: it lives in
+a private `0600` file beside the config, outside `config.toml`, so the settings
+write's backup and journal never copy it. No surface returns it to a client, and
+clearing it deletes the file.
 
 ## Brand Commitments
 
