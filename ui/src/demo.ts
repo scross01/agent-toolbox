@@ -14,8 +14,8 @@ export function demoSnapshot(): Snapshot {
     ["poolside", "Poolside", "config_only", 0, 0, 9],
   ] as const;
 
-  // Read-only extension points. No real command appears here: a value that
-  // would be a credential is shown redacted, as the core reports it.
+  // Read-only extension points. A plugin name that would be a credential is
+  // shown redacted, as the core reports it; hooks are presence rows only.
   const plugins: Plugin[] = [
     { name: "context7", agent: "claude", marketplace: "claude-plugins", enabled: true, source: { file: "~/.claude/settings.json" }, redacted: [] },
     { name: "impeccable", agent: "claude", marketplace: "claude-plugins", enabled: false, source: { file: "~/.claude/settings.json" }, redacted: [] },
@@ -23,9 +23,9 @@ export function demoSnapshot(): Snapshot {
     { name: "vibeguard", agent: "opencode", marketplace: "1.2.0", enabled: true, source: { file: "~/.config/opencode/opencode.json" }, redacted: [] },
   ];
   const hooks: Hook[] = [
-    { agent: "claude", event: "SessionStart", matcher: "Bash", kind: "command", command: "echo session", timeout: 30, source: { file: "~/.claude/settings.json" }, redacted: [] },
-    { agent: "claude", event: "Stop", kind: "command", command: "notify-done --token ⟨redacted⟩", enabled: false, source: { file: "~/.claude/settings.json" }, redacted: ["command"] },
-    { agent: "codex", event: "beforeShellExecution", kind: "command", command: "echo ⟨redacted⟩", source: { file: "~/.codex/hooks.json" }, redacted: ["command"] },
+    { agent: "claude", event: "SessionStart", source: { file: "~/.claude/settings.json" } },
+    { agent: "claude", event: "Stop", enabled: false, source: { file: "~/.claude/settings.json" } },
+    { agent: "codex", event: "beforeShellExecution", source: { file: "~/.codex/hooks.json" } },
   ];
 
   // The rows are written once and every counter is derived from them: a

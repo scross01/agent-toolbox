@@ -206,19 +206,12 @@
     {
       "agent": "contract-agent",
       "event": "SessionStart",
-      "matcher": "Bash",
-      "kind": "command",
-      "command": "contract-hook ⟨redacted⟩",
-      "timeout": 30,
       "enabled": false,
       "source": {
         "file": "~/.contract/settings.json",
         "line": 3,
         "path": "/Users/contract/.contract/settings.json"
-      },
-      "redacted": [
-        "command"
-      ]
+      }
     }
   ],
   "findings": [

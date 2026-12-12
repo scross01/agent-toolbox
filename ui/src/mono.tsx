@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { shortPath } from "./format";
 
 export function copyText(text: string) {
   if (navigator.clipboard?.writeText) {
@@ -65,6 +66,50 @@ export function PathLine({
         <span className="micro">{label}</span> {text}
       </span>
       <CopyPath text={text} label={label} />
+    </span>
+  );
+}
+
+/// Group entries by a path, in path order. One path yields one group and
+/// several yield one group each, so a list that shares a file or directory
+/// reads it once whether or not every entry shares it.
+export function groupByPath<T>(
+  entries: T[],
+  pathOf: (entry: T) => string,
+): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const path = pathOf(entry);
+    const rows = groups.get(path);
+    if (rows) rows.push(entry);
+    else groups.set(path, [entry]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/// One path line in a dense list row: the path shortened for the panel, and
+/// the copy control at the end of the line, where every other path row puts
+/// it. `text` replaces the visible text (a count, a joined list) without
+/// changing what is copied.
+export function PathRow({
+  path,
+  label,
+  kind = "file",
+  text,
+  title,
+}: {
+  path: string;
+  label?: string;
+  kind?: "file" | "dir";
+  text?: string;
+  title?: string;
+}) {
+  return (
+    <span className="pathrow">
+      <span className="inspectpath" style={{ flex: 1, minWidth: 0 }} title={title ?? path}>
+        {text ?? shortPath(path, kind)}
+      </span>
+      <CopyPath text={path} label={label} />
     </span>
   );
 }

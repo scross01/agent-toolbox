@@ -134,9 +134,10 @@ switch off keeps its muted mark.
 
 **Plugins and hooks.** Per agent: the plugins its own configuration declares
 or installs (package entries, marketplaces and local plugin files), and the
-hooks it runs on each event with the handler type and the command, redacted.
-Plugin and hook entries are read-only in v1. A source that cannot be read
-leaves that agent's count unknown, never zero.
+hooks it has configured on each event, with the file each came from. A hook
+row is presence, not payload: the command is not read. Plugin and hook entries
+are read-only in v1. A source that cannot be read leaves that agent's count
+unknown, never zero.
 
 **Model providers.** Which model providers each agent is configured with,
 grouped by normalised endpoint — the endpoint (OpenAI/Codex style: scheme,

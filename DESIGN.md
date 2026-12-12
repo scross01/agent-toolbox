@@ -319,12 +319,22 @@ place: the Skills table hides that class by default, so there is no row to
 travel to.
 
 After its skill lists the agent panel lists the agent's plugins and hooks, each
-in its own folded section titled with its count. A plugin row is the name, its
-marketplace in muted text, an `Off` stamp when the configuration says the plugin
-is switched off, and the file it came from. A hook row is the vendor's event name, its matcher,
-the handler type, the redacted command and the file. Both are read-only: a hook
-command runs on the user's machine, so editing one needs its own safety design.
-A source that could not be read shows `unknown` in the section title, never `0`.
+in its own folded section titled with its count. Entries are grouped under the
+file that declared them, so an agent whose entries all live in one config file
+reads that file once, and one that spreads them over several still shows each
+file once; the heading carries the path and its copy control. A plugin row is
+the name, its marketplace in muted text, and an `Off` stamp when the
+configuration says the plugin is switched off. A hook row is the vendor's event
+name and an `Off` stamp when the source declares it disabled. Both are
+read-only: a hook command runs on the user's machine, so editing one needs its
+own safety design. A source that could not be read shows `unknown` in the
+section title, never `0`.
+
+Skill rows group under the directory that holds their copies, and MCP server
+rows group under the file that declares them, for the same reason. A skill's
+copy control sits on the skill line and copies that skill's own directory; a
+disabled MCP server keeps its row and wears an `Off` stamp instead of moving to
+a separate section.
 
 Marks sit in agent-name order. Most agents read the `~/.agents` hub, so that
 group is not drawn mark by mark: one **capsule** stands for it at the end of the

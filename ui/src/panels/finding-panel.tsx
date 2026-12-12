@@ -3,7 +3,7 @@ import { AgentMark } from "../agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "../format";
 import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
-import { copyText } from "../mono";
+import { CopyPath, copyText } from "../mono";
 import type { Finding, Selection, Snapshot, View } from "../types";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
@@ -45,9 +45,15 @@ export function FindingPanel({
       <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: "var(--font-body)", lineHeight: "19px" }}>{finding.detail}</p>
       <div className="field">
         <span className="micro">Evidence</span>
-        <span className="value">
-          {finding.evidence.file}
-          {finding.evidence.line ? `:${finding.evidence.line}` : ""}
+        <span className="pathrow">
+          <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+            {finding.evidence.file}
+            {finding.evidence.line ? `:${finding.evidence.line}` : ""}
+          </span>
+          <CopyPath
+            text={`${finding.evidence.file}${finding.evidence.line ? `:${finding.evidence.line}` : ""}`}
+            label="evidence path"
+          />
         </span>
       </div>
       {appDatabase ? (

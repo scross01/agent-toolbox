@@ -223,15 +223,8 @@ export interface Hook {
   agent: string;
   /** The vendor's event name, verbatim. */
   event: string;
-  matcher?: string;
-  /** The vendor's handler type, verbatim (`command`, `http`, …). */
-  kind: string;
-  /** The command or URL, with credential-shaped text replaced. */
-  command?: string;
-  timeout?: number;
   enabled?: boolean;
   source: Provenance;
-  redacted: string[];
 }
 
 export interface Skill {

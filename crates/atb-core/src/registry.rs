@@ -142,6 +142,16 @@ pub enum PluginFormat {
     JsonMap,
     /// TOML tables named `[<key>."name@marketplace"]`.
     TomlTable,
+    /// A TOML array of specifiers or tables with a `name`/`package` field.
+    TomlArray,
+    /// A YAML object mapping a plugin name to an entry (bool or object).
+    YamlMap,
+    /// YAML arrays of names: `keys` are enabled, `disabled_keys` are excluded.
+    /// Hermes uses this allow-list rather than a map.
+    YamlAllowList,
+    /// The same allow-list schema, in TOML: Vibe
+    /// (`enabled_plugins` / `disabled_plugins`) and gptme (`plugins.enabled`).
+    TomlAllowList,
     /// A directory: each immediate child is one installed plugin.
     Directory,
 }
@@ -154,6 +164,21 @@ pub struct PluginSource {
     /// Several keys are alternatives (`plugin` and `plugins`): read all of
     /// them and let the reader dedupe.
     pub keys: &'static [&'static str],
+    /// Array keys whose entries are explicitly disabled. Only the allow-list
+    /// formats (`YamlAllowList`, `TomlAllowList`) read these; the deny-list
+    /// wins over the allow-list.
+    pub disabled_keys: &'static [&'static str],
+    /// Directory children that are not plugins: reserved sub-categories,
+    /// caches or index files.
+    pub ignore: &'static [&'static str],
+    /// For a directory source, a file that must exist inside a child directory
+    /// for that child to count as a plugin. `None` accepts the current reader's
+    /// files and directories.
+    pub manifest: Option<&'static str>,
+    /// The state of a directory child the agent's config does not name.
+    /// Hermes discovers plugins but loads only its allow-list, so its
+    /// directory rows default to disabled.
+    pub default_enabled: Option<bool>,
     pub owners: &'static [&'static str],
     pub label: &'static str,
 }
@@ -164,8 +189,21 @@ pub enum HookFormat {
     JsonNested,
     /// event -> [ { type?, command, timeout? } ]
     JsonFlat,
+    /// { "<hook set>": { event: [ … ] } }, Antigravity's `hooks.json`.
+    JsonHookSet,
+    /// A directory of JSON files, each `keys` -> event map (`Grok`, `Copilot`).
+    JsonDirectory,
     /// The same event schema as `JsonNested`, in TOML.
     TomlNested,
+    /// The same event schema as `JsonFlat`, in TOML.
+    TomlFlat,
+    /// A TOML array of hook tables, event named by an `event`/`type` field.
+    TomlArray,
+    /// The same event schema as `JsonNested`, in YAML.
+    YamlNested,
+    /// A directory of `<name>/HOOK.yaml` manifests whose `keys` array names
+    /// the events (Hermes gateway hooks). The handler is code, not a command.
+    YamlEventDirectory,
 }
 
 #[derive(Clone)]

@@ -1684,6 +1684,41 @@ button.listname:hover {
   border-top: 1px solid var(--rule);
 }
 
+/* Provider declarations in the agent panel are one short list under a
+   heading; a rule between them would cut it into strips. */
+.providerrow + .providerrow {
+  border-top: 0;
+}
+
+/* Extension rows grouped by the config file that declared them: the file is
+   the heading and is read once, not under every plugin or hook. */
+.extgroup + .extgroup {
+  margin-top: var(--space-2);
+}
+
+.extgroup > .pathrow {
+  align-items: center;
+  padding: 2px 0;
+}
+
+/* A group heading whose path has no copy control of its own: the rows under
+   it carry the copy for their own paths. */
+.extgroup-title {
+  padding: 2px 0;
+}
+
+/* A skill row now carries its copy control on the name line; let that line
+   wrap instead of squeezing the name when an agent has several stamps. */
+.skillrows .inspecttop {
+  flex-wrap: wrap;
+}
+
+/* The file heading already separates one group from the next, so the rows
+   inside a group read as one block without rules between them. */
+.extgroup .inspectrow + .inspectrow {
+  border-top: 0;
+}
+
 /* The agent panel's skill rows carry no rule of their own: the fold and its
    group labels already separate them, so the list reads as one block. */
 .skillrows .inspectrow + .inspectrow {

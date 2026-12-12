@@ -1,5 +1,6 @@
 import { AgentMark } from "../agent-mark";
 import { TRANSPORT_WORD, shortPath } from "../format";
+import { PathRow } from "../mono";
 import { Lamp } from "../lamps";
 import type { McpServer, Selection, Snapshot, View } from "../types";
 
@@ -105,11 +106,12 @@ export function OverviewPanel({
                         {entry.enabled ? "enabled" : "disabled"}
                       </span>
                     </span>
-                    <span className="inspectpath" title={files.join("\n")}>
-                      {files.length === 1
-                        ? shortPath(files[0], "file")
-                        : `${files.length} files`}
-                    </span>
+                    <PathRow
+                      path={files.join("\n")}
+                      text={files.length === 1 ? shortPath(files[0], "file") : `${files.length} files`}
+                      label={files.length === 1 ? "file path" : "file paths"}
+                      title={files.join("\n")}
+                    />
                   </span>
                 );
               })}

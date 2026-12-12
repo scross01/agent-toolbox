@@ -63,6 +63,14 @@ export function shortPath(path: string, kind: "file" | "dir") {
   return base.replace(/^~\/Library\/Application Support\//, "~/…/");
 }
 
+/// The directory that holds a path, or the path itself when it has no
+/// separator. The skills lists group copies by it: the panel showed this
+/// parent under every row already, so it is read once instead.
+export function parentDir(path: string) {
+  const cut = path.lastIndexOf("/");
+  return cut > 0 ? path.slice(0, cut) : path;
+}
+
 /// The binary column's path. A macOS app's binary sits inside its bundle, and
 /// the bundle is what was installed, so the path stops at `.app`. A CLI and a
 /// Linux AppImage are one file already, so they show as they stand. The CLI's

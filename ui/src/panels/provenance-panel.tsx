@@ -1,13 +1,19 @@
+import { CopyPath } from "../mono";
 import type { Probe, Snapshot } from "../types";
 
 /// What the panel shows when no row is selected: the scan's own provenance.
 export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
+  // The same path can be probed for several agents; one line per path is the
+  // fact, not one line per prober.
+  const probes: Probe[] = [
+    ...new Map(snapshot.probes.map((probe) => [probe.path, probe])).values(),
+  ].sort((a, b) => a.path.localeCompare(b.path));
   return (
     <aside className="inspector" aria-label="Scan provenance">
       <div className="inspector-head">
         <span className="title">Scan provenance</span>
         <span className="micro" style={{ marginLeft: "auto" }}>
-          {snapshot.probes.length} probes
+          {probes.length} probes
         </span>
       </div>
       <div className="inspector-body">
@@ -20,8 +26,8 @@ export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
         <div className="field">
           <span className="micro">Probed paths</span>
           <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: "var(--space-1)" }}>
-            {snapshot.probes.slice(0, 40).map((probe: Probe) => (
-              <div key={probe.path} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+            {probes.map((probe: Probe) => (
+              <div key={probe.path} className="pathrow" style={{ gap: 8 }}>
                 <span
                   aria-hidden="true"
                   style={{
@@ -35,16 +41,22 @@ export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
                 >
                   {probe.result === "found" ? "●" : probe.result === "absent" ? "○" : "✕"}
                 </span>
-                <span className="mono" style={{ color: "var(--ink-muted)", wordBreak: "break-all" }}>
+                <span
+                  className="mono"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: "var(--ink-muted)",
+                    wordBreak: "break-all",
+                  }}
+                >
                   {probe.path}
                 </span>
+                <CopyPath text={probe.path} label="probe path" />
               </div>
             ))}
           </div>
         </div>
-        <p className="dim" style={{ margin: 0, fontSize: "var(--font-small)" }}>
-          Select a row to see the file and line it came from.
-        </p>
       </div>
     </aside>
   );

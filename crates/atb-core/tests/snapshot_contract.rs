@@ -137,14 +137,9 @@ fn shape() -> Snapshot {
         hooks: vec![Hook {
             agent: "contract-agent".into(),
             event: "SessionStart".into(),
-            matcher: Some("Bash".into()),
-            kind: "command".into(),
-            command: Some("contract-hook ⟨redacted⟩".into()),
-            timeout: Some(30),
             enabled: Some(false),
             source: Provenance::new("~/.contract/settings.json", Some(3))
                 .with_path("/Users/contract/.contract/settings.json"),
-            redacted: vec!["command".into()],
         }],
         skills: vec![Skill {
             name: "contract-skill".into(),

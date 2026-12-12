@@ -62,6 +62,7 @@ impl HookReadout {
 enum Syntax {
     Json,
     Toml,
+    Yaml,
 }
 
 /// A document that does not parse. Deliberately carries no message: parser
@@ -75,6 +76,7 @@ fn parse_document(raw: &str, syntax: Syntax) -> Result<Value, ParseError> {
             .parse::<toml_edit::DocumentMut>()
             .map(|doc| document_to_json(&doc))
             .map_err(|_| ParseError),
+        Syntax::Yaml => serde_yaml_ng::from_str(raw).map_err(|_| ParseError),
     }
 }
 
@@ -450,6 +452,114 @@ fn plugin_spec(raw_name: &str, enabled: Option<bool>, source: Provenance) -> Plu
     }
 }
 
+/// The value under a dotted key, or the document itself for an empty key.
+fn plugin_value<'a>(document: &'a Value, key: &str) -> Result<Option<&'a Value>, ()> {
+    if key.is_empty() {
+        return Ok(Some(document));
+    }
+    jsonc::dotted_get(document, key).map_err(|_| ())
+}
+
+/// A plugin name in an array entry: a bare string, or a table with `name` or
+/// `package` (Vibe and some JSON arrays use a table).
+fn array_plugin_name(entry: &Value) -> Option<&str> {
+    match entry {
+        Value::String(spec) => Some(spec.as_str()),
+        Value::Object(map) => map
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| map.get("package").and_then(Value::as_str)),
+        _ => None,
+    }
+}
+
+fn push_plugin_arrays(
+    document: &Value,
+    keys: &[&str],
+    enabled: Option<bool>,
+    skip: &std::collections::HashSet<String>,
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let keys: Vec<&str> = if keys.is_empty() {
+        vec![""]
+    } else {
+        keys.to_vec()
+    };
+    for key in keys {
+        let value = match plugin_value(document, key) {
+            Ok(value) => value,
+            Err(()) => {
+                bad_keys.push(key.to_string());
+                continue;
+            }
+        };
+        let Some(value) = value else { continue };
+        let Some(entries) = value.as_array() else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        for entry in entries {
+            let Some(name) = array_plugin_name(entry) else {
+                bad_keys.push(key.to_string());
+                continue;
+            };
+            if name.starts_with('-') || skip.contains(name) {
+                continue;
+            }
+            specs.push(plugin_spec(name, enabled, provenance.clone()));
+        }
+    }
+}
+
+fn push_plugin_maps(
+    document: &Value,
+    keys: &[&str],
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let keys: Vec<&str> = if keys.is_empty() {
+        vec![""]
+    } else {
+        keys.to_vec()
+    };
+    for key in keys {
+        let value = match plugin_value(document, key) {
+            Ok(value) => value,
+            Err(()) => {
+                bad_keys.push(key.to_string());
+                continue;
+            }
+        };
+        let Some(value) = value else { continue };
+        let Some(entries) = value.as_object() else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        // Codex's `plugins._default.enabled` sets the state of every entry
+        // that does not name one; `_default` is not a plugin of its own.
+        let default_enabled = entries.get("_default").and_then(|entry| match entry {
+            Value::Bool(enabled) => Some(*enabled),
+            Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+            _ => None,
+        });
+        for (name, entry) in entries {
+            if name == "_default" {
+                continue;
+            }
+            let enabled = match entry {
+                Value::Bool(enabled) => Some(*enabled),
+                Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+                _ => None,
+            }
+            .or(default_enabled);
+            specs.push(plugin_spec(name, enabled, provenance.clone()));
+        }
+    }
+}
+
 pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
     let mut out = PluginReadout {
         plugins: Vec::new(),
@@ -488,7 +598,10 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
 
         let syntax = match source.format {
             PluginFormat::JsonArray | PluginFormat::JsonMap => Syntax::Json,
-            PluginFormat::TomlTable => Syntax::Toml,
+            PluginFormat::TomlTable | PluginFormat::TomlArray | PluginFormat::TomlAllowList => {
+                Syntax::Toml
+            }
+            PluginFormat::YamlMap | PluginFormat::YamlAllowList => Syntax::Yaml,
             PluginFormat::Directory => unreachable!(),
         };
         let document = match parse_document(&file.raw, syntax) {
@@ -511,96 +624,75 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
         let provenance = provenance(&file.display, &path);
 
         match source.format {
-            PluginFormat::JsonArray => {
-                let keys: Vec<&str> = if source.keys.is_empty() {
-                    vec![""]
-                } else {
-                    source.keys.to_vec()
-                };
-                for key in keys {
-                    let value = if key.is_empty() {
-                        Some(&document)
-                    } else {
-                        match jsonc::dotted_get(&document, key) {
-                            Ok(value) => value,
-                            Err(_) => {
-                                bad_keys.push(key.to_string());
-                                continue;
-                            }
+            PluginFormat::JsonArray | PluginFormat::TomlArray => push_plugin_arrays(
+                &document,
+                source.keys,
+                None,
+                &Default::default(),
+                &provenance,
+                &mut specs,
+                &mut bad_keys,
+            ),
+            PluginFormat::YamlAllowList | PluginFormat::TomlAllowList => {
+                // The deny-list wins, and is read first so a disabled name
+                // keeps its false state even if it is also in the allow-list.
+                let mut disabled = std::collections::HashSet::new();
+                for key in source.disabled_keys {
+                    let value = match plugin_value(&document, key) {
+                        Ok(value) => value,
+                        Err(()) => {
+                            bad_keys.push((*key).to_string());
+                            continue;
                         }
                     };
                     let Some(value) = value else { continue };
                     let Some(entries) = value.as_array() else {
-                        bad_keys.push(key.to_string());
+                        bad_keys.push((*key).to_string());
                         continue;
                     };
+                    push_plugin_arrays(
+                        &document,
+                        &[*key],
+                        Some(false),
+                        &Default::default(),
+                        &provenance,
+                        &mut specs,
+                        &mut bad_keys,
+                    );
                     for entry in entries {
-                        match entry {
-                            Value::String(spec) => {
-                                if spec.starts_with('-') {
-                                    continue;
-                                }
-                                specs.push(plugin_spec(spec, None, provenance.clone()));
-                            }
-                            Value::Object(map) => {
-                                match map.get("package").and_then(Value::as_str) {
-                                    Some(spec) => {
-                                        specs.push(plugin_spec(spec, None, provenance.clone()));
-                                    }
-                                    None => bad_keys.push(key.to_string()),
-                                }
-                            }
-                            _ => bad_keys.push(key.to_string()),
+                        if let Some(name) = array_plugin_name(entry) {
+                            disabled.insert(name.to_string());
                         }
                     }
                 }
+                push_plugin_arrays(
+                    &document,
+                    source.keys,
+                    Some(true),
+                    &disabled,
+                    &provenance,
+                    &mut specs,
+                    &mut bad_keys,
+                );
             }
-            PluginFormat::JsonMap | PluginFormat::TomlTable => {
-                let keys: Vec<&str> = if source.keys.is_empty() {
-                    vec![""]
-                } else {
-                    source.keys.to_vec()
-                };
-                for key in keys {
-                    let value = if key.is_empty() {
-                        Some(&document)
-                    } else {
-                        match jsonc::dotted_get(&document, key) {
-                            Ok(value) => value,
-                            Err(_) => {
-                                bad_keys.push(key.to_string());
-                                continue;
-                            }
-                        }
-                    };
-                    let Some(value) = value else { continue };
-                    let Some(entries) = value.as_object() else {
-                        bad_keys.push(key.to_string());
-                        continue;
-                    };
-                    // Codex's `plugins._default.enabled` sets the state of
-                    // every entry that does not name one; `_default` is not a
-                    // plugin of its own.
-                    let default_enabled = entries.get("_default").and_then(|entry| match entry {
-                        Value::Bool(enabled) => Some(*enabled),
-                        Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
-                        _ => None,
-                    });
-                    for (name, entry) in entries {
-                        if name == "_default" {
-                            continue;
-                        }
-                        let enabled = match entry {
-                            Value::Bool(enabled) => Some(*enabled),
-                            Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
-                            _ => None,
-                        }
-                        .or(default_enabled);
-                        specs.push(plugin_spec(name, enabled, provenance.clone()));
-                    }
-                }
+            PluginFormat::JsonMap | PluginFormat::TomlTable | PluginFormat::YamlMap => {
+                push_plugin_maps(
+                    &document,
+                    source.keys,
+                    &provenance,
+                    &mut specs,
+                    &mut bad_keys,
+                );
             }
             PluginFormat::Directory => unreachable!(),
+        }
+
+        if let Some(default_enabled) = source.default_enabled {
+            for spec in &mut specs {
+                if spec.enabled.is_none() {
+                    spec.enabled = Some(default_enabled);
+                }
+            }
         }
 
         if !bad_keys.is_empty() {
@@ -734,30 +826,44 @@ fn read_plugin_directory(
     let mut specs = Vec::new();
     for (name, child) in children {
         let name = name.to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "node_modules" {
+        if name.starts_with('.') || name == "node_modules" || source.ignore.contains(&name.as_str())
+        {
             continue;
         }
-        let plugin_name = match child.metadata() {
-            Ok(metadata) if metadata.is_dir() => name.clone(),
-            Ok(metadata) if metadata.is_file() => {
-                let accepted = matches!(
-                    child.extension().and_then(|extension| extension.to_str()),
-                    Some("js" | "ts" | "mjs" | "cjs")
-                );
-                if !accepted {
-                    continue;
-                }
-                child
-                    .file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| name.clone())
+        let metadata = match child.metadata() {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        let plugin_name = if let Some(manifest) = source.manifest {
+            // A manifest keeps reserved sub-categories, caches and stray
+            // directories out of the plugin inventory.
+            if !metadata.is_dir() || !child.join(manifest).is_file() {
+                continue;
             }
-            _ => continue,
+            name.clone()
+        } else {
+            match metadata {
+                metadata if metadata.is_dir() => name.clone(),
+                metadata if metadata.is_file() => {
+                    let accepted = matches!(
+                        child.extension().and_then(|extension| extension.to_str()),
+                        Some("js" | "ts" | "mjs" | "cjs")
+                    );
+                    if !accepted {
+                        continue;
+                    }
+                    child
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| name.clone())
+                }
+                _ => continue,
+            }
         };
         let child_display = crate::paths::display(&child);
         specs.push(plugin_spec(
             &plugin_name,
-            None,
+            source.default_enabled,
             provenance(&child_display, &child),
         ));
     }
@@ -777,69 +883,31 @@ fn read_plugin_directory(
     }
 }
 
-/// One hook declaration before it is attributed to an owner.
+/// One hook declaration before it is attributed to an owner. Only presence
+/// and the declared state are kept: the command, matcher and timeout are not
+/// extracted, so a row says a hook is configured, not what it runs.
 struct HookSpec {
     event: String,
-    matcher: Option<String>,
-    kind: String,
-    command: Option<String>,
-    timeout: Option<u64>,
     enabled: Option<bool>,
-    redacted: Vec<String>,
     source: Provenance,
 }
 
-struct Handler {
-    kind: String,
-    command: Option<String>,
-    timeout: Option<u64>,
-    enabled: Option<bool>,
+/// A handler object names its command under one of the documented spellings;
+/// the outer matcher group names none and carries a `hooks` array instead.
+fn has_command(map: &serde_json::Map<String, Value>) -> bool {
+    ["command", "bash", "exec", "url"]
+        .iter()
+        .any(|key| map.contains_key(*key))
 }
 
-fn handler(value: &Value) -> Option<Handler> {
-    let map = value.as_object()?;
-    let kind = map
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("command")
-        .to_string();
-    let command = map
-        .get("command")
-        .and_then(Value::as_str)
-        .or_else(|| map.get("url").and_then(Value::as_str))
-        .map(str::to_string);
-    let timeout = map.get("timeout").and_then(Value::as_u64);
-    let enabled = map.get("enabled").and_then(Value::as_bool);
-    Some(Handler {
-        kind,
-        command,
-        timeout,
-        enabled,
-    })
+fn enabled_of(map: &serde_json::Map<String, Value>) -> Option<bool> {
+    map.get("enabled").and_then(Value::as_bool)
 }
 
-fn hook_spec(
-    event: &str,
-    matcher: Option<String>,
-    handler: Handler,
-    source: Provenance,
-) -> HookSpec {
-    let mut redacted = Vec::new();
-    let command = handler.command.map(|command| {
-        let clean = redact_command(&command);
-        if clean != command {
-            redacted.push("command".to_string());
-        }
-        clean
-    });
+fn hook_spec(event: &str, enabled: Option<bool>, source: Provenance) -> HookSpec {
     HookSpec {
         event: event.to_string(),
-        matcher,
-        kind: handler.kind,
-        command,
-        timeout: handler.timeout,
-        enabled: handler.enabled,
-        redacted,
+        enabled,
         source,
     }
 }
@@ -863,47 +931,26 @@ fn walk_nested(
             match group {
                 Value::Object(map) => {
                     if let Some(handlers) = map.get("hooks").and_then(Value::as_array) {
-                        let matcher = map
-                            .get("matcher")
-                            .and_then(Value::as_str)
-                            .map(str::to_string);
                         for value in handlers {
-                            match handler(value) {
-                                Some(found) => specs.push(hook_spec(
+                            match value {
+                                Value::Object(handler) => specs.push(hook_spec(
                                     event,
-                                    matcher.clone(),
-                                    found,
+                                    enabled_of(handler),
                                     provenance.clone(),
                                 )),
-                                None => bad_events.push(event.clone()),
+                                Value::String(_) => {
+                                    specs.push(hook_spec(event, None, provenance.clone()))
+                                }
+                                _ => bad_events.push(event.clone()),
                             }
                         }
-                    } else if map.contains_key("command") || map.contains_key("url") {
-                        let matcher = map
-                            .get("matcher")
-                            .and_then(Value::as_str)
-                            .map(str::to_string);
-                        match handler(group) {
-                            Some(found) => {
-                                specs.push(hook_spec(event, matcher, found, provenance.clone()))
-                            }
-                            None => bad_events.push(event.clone()),
-                        }
+                    } else if has_command(map) {
+                        specs.push(hook_spec(event, enabled_of(map), provenance.clone()));
                     } else {
                         bad_events.push(event.clone());
                     }
                 }
-                Value::String(command) => specs.push(hook_spec(
-                    event,
-                    None,
-                    Handler {
-                        kind: "command".to_string(),
-                        command: Some(command.clone()),
-                        timeout: None,
-                        enabled: None,
-                    },
-                    provenance.clone(),
-                )),
+                Value::String(_) => specs.push(hook_spec(event, None, provenance.clone())),
                 _ => bad_events.push(event.clone()),
             }
         }
@@ -927,23 +974,339 @@ fn walk_flat(
         };
         for entry in entries {
             match entry {
-                Value::String(command) => specs.push(hook_spec(
-                    event,
-                    None,
-                    Handler {
-                        kind: "command".to_string(),
-                        command: Some(command.clone()),
-                        timeout: None,
-                        enabled: None,
-                    },
-                    provenance.clone(),
-                )),
-                Value::Object(_) => match handler(entry) {
-                    Some(found) => specs.push(hook_spec(event, None, found, provenance.clone())),
-                    None => bad_events.push(event.clone()),
-                },
+                Value::String(_) => specs.push(hook_spec(event, None, provenance.clone())),
+                Value::Object(map) => {
+                    specs.push(hook_spec(event, enabled_of(map), provenance.clone()))
+                }
                 _ => bad_events.push(event.clone()),
             }
+        }
+    }
+}
+
+/// A top-level map of named hook sets, each with the usual event map.
+fn walk_hook_set(
+    root: &Value,
+    provenance: &Provenance,
+    specs: &mut Vec<HookSpec>,
+    bad_events: &mut Vec<String>,
+) {
+    let Some(sets) = root.as_object() else {
+        bad_events.push("the document".to_string());
+        return;
+    };
+    for (set, events) in sets {
+        let Some(events) = events.as_object() else {
+            bad_events.push(set.clone());
+            continue;
+        };
+        let mut inner = Vec::new();
+        walk_nested(
+            &Value::Object(events.clone()),
+            provenance,
+            specs,
+            &mut inner,
+        );
+        for event in inner {
+            bad_events.push(format!("{set}.{event}"));
+        }
+    }
+}
+
+/// An array of hook tables. The event is a field, not the table key.
+fn walk_array(
+    root: &Value,
+    provenance: &Provenance,
+    specs: &mut Vec<HookSpec>,
+    bad_events: &mut Vec<String>,
+) {
+    let Some(entries) = root.as_array() else {
+        bad_events.push("the document".to_string());
+        return;
+    };
+    for entry in entries {
+        let Some(map) = entry.as_object() else {
+            bad_events.push("an entry".to_string());
+            continue;
+        };
+        let event = map.get("event").and_then(Value::as_str).or_else(|| {
+            map.get("type")
+                .and_then(Value::as_str)
+                .filter(|kind| !matches!(*kind, "command" | "http"))
+        });
+        let Some(event) = event else {
+            bad_events.push("an entry".to_string());
+            continue;
+        };
+        specs.push(hook_spec(event, enabled_of(map), provenance.clone()));
+    }
+}
+
+/// A parsed hook document: the rows, plus the events that did not fit the
+/// schema. `None` means the declared key is absent, which is zero rows and not
+/// a finding.
+type HookCollection = Option<(Vec<HookSpec>, Vec<String>)>;
+
+/// Parse one hook document.
+fn collect_hooks(
+    raw: &str,
+    syntax: Syntax,
+    format: HookFormat,
+    keys: &[&str],
+    provenance: &Provenance,
+) -> Result<HookCollection, ParseError> {
+    let document = parse_document(raw, syntax)?;
+    let Some(root) = at_keys(&document, keys) else {
+        return Ok(None);
+    };
+    let mut specs = Vec::new();
+    let mut bad_events = Vec::new();
+    match format {
+        HookFormat::JsonNested | HookFormat::TomlNested | HookFormat::YamlNested => {
+            if !root.is_object() {
+                bad_events.push("the document".to_string());
+            } else {
+                walk_nested(root, provenance, &mut specs, &mut bad_events);
+            }
+        }
+        HookFormat::JsonFlat | HookFormat::TomlFlat => {
+            if !root.is_object() {
+                bad_events.push("the document".to_string());
+            } else {
+                walk_flat(root, provenance, &mut specs, &mut bad_events);
+            }
+        }
+        HookFormat::JsonHookSet => walk_hook_set(root, provenance, &mut specs, &mut bad_events),
+        HookFormat::TomlArray => walk_array(root, provenance, &mut specs, &mut bad_events),
+        HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => unreachable!(),
+    }
+    Ok(Some((specs, bad_events)))
+}
+
+fn report_bad_hooks(
+    out: &mut HookReadout,
+    probe_at: usize,
+    source: &registry::HookSource,
+    display: &str,
+    mut bad_events: Vec<String>,
+) {
+    if bad_events.is_empty() {
+        return;
+    }
+    bad_events.sort_unstable();
+    bad_events.dedup();
+    unrecognised(
+        &mut out.probes,
+        &mut out.findings,
+        &mut out.unknown,
+        probe_at,
+        &SourceContext {
+            label: source.label,
+            noun: "hooks",
+            display,
+            owners: source.owners,
+        },
+        Some(&bad_events.join(", ")),
+    );
+}
+
+fn publish_hook_specs(out: &mut HookReadout, specs: Vec<HookSpec>, source: &registry::HookSource) {
+    // One row per hook presence: repeated declarations of the same event with
+    // the same state in one file are the same fact.
+    let mut seen: std::collections::BTreeSet<(String, String, Option<bool>)> = Default::default();
+    for spec in specs {
+        for owner in source.owners {
+            if !seen.insert(((*owner).to_string(), spec.event.clone(), spec.enabled)) {
+                continue;
+            }
+            out.hooks.push(Hook {
+                agent: (*owner).to_string(),
+                event: spec.event.clone(),
+                enabled: spec.enabled,
+                source: spec.source.clone(),
+            });
+        }
+    }
+}
+
+/// Read one hook file. Returns whether it was present and parsed.
+fn read_hook_file(
+    out: &mut HookReadout,
+    source: &registry::HookSource,
+    path: &Path,
+    syntax: Syntax,
+    format: HookFormat,
+) -> bool {
+    let Some(file) = read_source(
+        &mut out.probes,
+        &mut out.findings,
+        &mut out.unknown,
+        source.label,
+        "hooks",
+        path,
+        source.owners,
+    ) else {
+        return false;
+    };
+    let provenance = provenance(&file.display, path);
+    match collect_hooks(&file.raw, syntax, format, source.keys, &provenance) {
+        Err(_) => {
+            unparseable(
+                &mut out.findings,
+                &mut out.unknown,
+                source.label,
+                "hooks",
+                &file.display,
+                source.owners,
+            );
+            false
+        }
+        Ok(None) => true,
+        Ok(Some((specs, bad_events))) => {
+            report_bad_hooks(out, file.probe_at, source, &file.display, bad_events);
+            publish_hook_specs(out, specs, source);
+            true
+        }
+    }
+}
+
+/// One Hermes gateway hook manifest: `HOOK.yaml` names the events, and the
+/// handler is code rather than a command. The directory is trusted by
+/// placement, so a valid manifest is an enabled row.
+fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, path: &Path) {
+    let Some(file) = read_source(
+        &mut out.probes,
+        &mut out.findings,
+        &mut out.unknown,
+        source.label,
+        "hooks",
+        path,
+        source.owners,
+    ) else {
+        return;
+    };
+    let document = match parse_document(&file.raw, Syntax::Yaml) {
+        Ok(document) => document,
+        Err(_) => {
+            unparseable(
+                &mut out.findings,
+                &mut out.unknown,
+                source.label,
+                "hooks",
+                &file.display,
+                source.owners,
+            );
+            return;
+        }
+    };
+    let Some(events) = at_keys(&document, source.keys) else {
+        return;
+    };
+    let Some(events) = events.as_array() else {
+        unrecognised(
+            &mut out.probes,
+            &mut out.findings,
+            &mut out.unknown,
+            file.probe_at,
+            &SourceContext {
+                label: source.label,
+                noun: "hooks",
+                display: &file.display,
+                owners: source.owners,
+            },
+            source.keys.first().copied(),
+        );
+        return;
+    };
+    let provenance = provenance(&file.display, path);
+    let mut specs = Vec::new();
+    let mut bad = Vec::new();
+    for event in events {
+        match event.as_str() {
+            Some(event) => specs.push(hook_spec(event, Some(true), provenance.clone())),
+            None => bad.push("events".to_string()),
+        }
+    }
+    report_bad_hooks(out, file.probe_at, source, &file.display, bad);
+    publish_hook_specs(out, specs, source);
+}
+
+/// Read a directory of hook files, or a directory of `<name>/HOOK.yaml`
+/// manifests. Returns after pushing the directory's own probe.
+fn read_hook_directory(
+    out: &mut HookReadout,
+    source: &registry::HookSource,
+    path: &Path,
+    display: &str,
+) {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            return;
+        }
+        Err(err) => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Unreadable,
+                detail: Some(err.to_string()),
+            });
+            out.findings.push(
+                Finding::new(
+                    FindingKind::ConfigUnreadable,
+                    format!("{} hooks config cannot be read", source.label),
+                    format!("{display}: {err}. Its hooks are unknown, not zero."),
+                    Provenance::new(display.to_string(), None),
+                    None,
+                )
+                .about(source.owners.iter().copied()),
+            );
+            note_unknown(&mut out.unknown, source.owners);
+            return;
+        }
+    };
+
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Found,
+        detail: None,
+    });
+
+    let mut children: Vec<(std::ffi::OsString, std::path::PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| (entry.file_name(), entry.path()))
+        .collect();
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (name, child) in children {
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        match source.format {
+            HookFormat::JsonDirectory => {
+                if child.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                    continue;
+                }
+                read_hook_file(out, source, &child, Syntax::Json, HookFormat::JsonNested);
+            }
+            HookFormat::YamlEventDirectory => {
+                if !child.is_dir()
+                    || !child.join("handler.py").is_file()
+                    || !child.join("HOOK.yaml").is_file()
+                {
+                    continue;
+                }
+                read_event_manifest(out, source, &child.join("HOOK.yaml"));
+            }
+            _ => unreachable!(),
         }
     }
 }
@@ -964,121 +1327,25 @@ pub fn read_hooks(tables: &registry::Merged) -> HookReadout {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
-        let Some(file) = read_source(
-            &mut out.probes,
-            &mut out.findings,
-            &mut out.unknown,
-            source.label,
-            "hooks",
-            &path,
-            source.owners,
-        ) else {
-            continue;
-        };
 
-        let syntax = match source.format {
-            HookFormat::JsonNested | HookFormat::JsonFlat => Syntax::Json,
-            HookFormat::TomlNested => Syntax::Toml,
-        };
-        let document = match parse_document(&file.raw, syntax) {
-            Ok(document) => document,
-            Err(_) => {
-                unparseable(
-                    &mut out.findings,
-                    &mut out.unknown,
-                    source.label,
-                    "hooks",
-                    &file.display,
-                    source.owners,
-                );
-                continue;
-            }
-        };
-
-        let Some(root) = at_keys(&document, source.keys) else {
-            continue;
-        };
-        if !root.is_object() {
-            unrecognised(
-                &mut out.probes,
-                &mut out.findings,
-                &mut out.unknown,
-                file.probe_at,
-                &SourceContext {
-                    label: source.label,
-                    noun: "hooks",
-                    display: &file.display,
-                    owners: source.owners,
-                },
-                source.keys.first().copied(),
-            );
-            continue;
-        }
-
-        let provenance = provenance(&file.display, &path);
-        let mut specs = Vec::new();
-        let mut bad_events = Vec::new();
         match source.format {
-            HookFormat::JsonNested | HookFormat::TomlNested => {
-                walk_nested(root, &provenance, &mut specs, &mut bad_events)
+            HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => {
+                let display = crate::paths::display(&path);
+                read_hook_directory(&mut out, source, &path, &display);
             }
-            HookFormat::JsonFlat => walk_flat(root, &provenance, &mut specs, &mut bad_events),
-        }
-
-        if !bad_events.is_empty() {
-            bad_events.sort_unstable();
-            bad_events.dedup();
-            unrecognised(
-                &mut out.probes,
-                &mut out.findings,
-                &mut out.unknown,
-                file.probe_at,
-                &SourceContext {
-                    label: source.label,
-                    noun: "hooks",
-                    display: &file.display,
-                    owners: source.owners,
-                },
-                Some(&bad_events.join(", ")),
-            );
-        }
-
-        let mut redacted_entries = 0;
-        let mut fields: Vec<String> = Vec::new();
-        for spec in specs {
-            if !spec.redacted.is_empty() {
-                redacted_entries += 1;
-                for field in &spec.redacted {
-                    if !fields.contains(field) {
-                        fields.push(field.clone());
+            format => {
+                let syntax = match format {
+                    HookFormat::JsonNested | HookFormat::JsonFlat | HookFormat::JsonHookSet => {
+                        Syntax::Json
                     }
-                }
+                    HookFormat::TomlNested | HookFormat::TomlFlat | HookFormat::TomlArray => {
+                        Syntax::Toml
+                    }
+                    HookFormat::YamlNested => Syntax::Yaml,
+                    HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => unreachable!(),
+                };
+                read_hook_file(&mut out, source, &path, syntax, format);
             }
-            for owner in source.owners {
-                out.hooks.push(Hook {
-                    agent: (*owner).to_string(),
-                    event: spec.event.clone(),
-                    matcher: spec.matcher.clone(),
-                    kind: spec.kind.clone(),
-                    command: spec.command.clone(),
-                    timeout: spec.timeout,
-                    enabled: spec.enabled,
-                    source: spec.source.clone(),
-                    redacted: spec.redacted.clone(),
-                });
-            }
-        }
-
-        if redacted_entries > 0 {
-            secret_finding(
-                &mut out.findings,
-                source.label,
-                "hook commands",
-                &file.display,
-                source.owners,
-                redacted_entries,
-                &fields,
-            );
         }
     }
 
@@ -1235,12 +1502,12 @@ mod tests {
     }
 
     #[test]
-    fn nested_hooks_read_matcher_handlers_and_timeout() {
+    fn nested_hooks_keep_presence_and_declared_state() {
         let home = scratch("nested");
         write(
             &home,
             ".claude/settings.json",
-            r#"{"hooks":{"SessionStart":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo start","timeout":30}]}],"Stop":[{"type":"command","command":"echo stop"}]}}"#,
+            r#"{"hooks":{"SessionStart":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo start","timeout":30,"enabled":false}]}],"Stop":[{"type":"command","command":"echo stop"}]}}"#,
         );
         let read = hooks_in(&home);
         assert_eq!(read.hooks.len(), 2, "{:?}", read.hooks);
@@ -1249,16 +1516,19 @@ mod tests {
             .iter()
             .find(|hook| hook.event == "SessionStart")
             .expect("the start hook");
-        assert_eq!(start.matcher.as_deref(), Some("Bash"));
-        assert_eq!(start.kind, "command");
-        assert_eq!(start.command.as_deref(), Some("echo start"));
-        assert_eq!(start.timeout, Some(30));
+        assert_eq!(start.enabled, Some(false));
+        let stop = read
+            .hooks
+            .iter()
+            .find(|hook| hook.event == "Stop")
+            .expect("the stop hook");
+        assert_eq!(stop.enabled, None);
         assert_eq!(read.own_count("claude"), Some(2));
         std::fs::remove_dir_all(&home).ok();
     }
 
     #[test]
-    fn flat_hooks_read_cursor_shape() {
+    fn flat_hooks_are_one_row_per_event_state() {
         let home = scratch("flat");
         write(
             &home,
@@ -1266,18 +1536,11 @@ mod tests {
             r#"{"hooks":{"beforeShellExecution":[{"command":"echo one","type":"command"},{"url":"https://example.invalid/hook"},"echo two"]}}"#,
         );
         let read = hooks_in(&home);
-        assert_eq!(read.hooks.len(), 3);
-        assert!(read
-            .hooks
-            .iter()
-            .all(|hook| hook.event == "beforeShellExecution" && hook.matcher.is_none()));
-        assert_eq!(
-            read.hooks
-                .iter()
-                .find(|hook| hook.command.as_deref() == Some("https://example.invalid/hook"))
-                .map(|hook| hook.kind.as_str()),
-            Some("command")
-        );
+        // Three declarations of the same event with the same unknown state are
+        // one presence row: the command is never extracted.
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        assert_eq!(read.hooks[0].event, "beforeShellExecution");
+        assert_eq!(read.hooks[0].enabled, None);
         std::fs::remove_dir_all(&home).ok();
     }
 
@@ -1293,9 +1556,7 @@ mod tests {
         assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
         let hook = &read.hooks[0];
         assert_eq!(hook.event, "SessionStart");
-        assert_eq!(hook.matcher.as_deref(), Some("Bash"));
-        assert_eq!(hook.command.as_deref(), Some("echo start"));
-        assert_eq!(hook.timeout, Some(10));
+        assert_eq!(hook.enabled, None);
         std::fs::remove_dir_all(&home).ok();
     }
 
@@ -1381,8 +1642,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_command_with_a_token_is_redacted_and_reported() {
-        let home = scratch("secrets");
+    fn hook_rows_carry_no_command_text() {
+        let home = scratch("hook-secrets");
         write(
             &home,
             ".claude/settings.json",
@@ -1391,20 +1652,23 @@ mod tests {
         let read = hooks_in(&home);
         assert_eq!(read.hooks.len(), 1);
         let serialized = serde_json::to_string(&read.hooks[0]).expect("the hook serialises");
-        for leaked in ["not-a-real-value", "sk-test-only", "not-a-real-password"] {
+        for leaked in [
+            "not-a-real-value",
+            "sk-test-only",
+            "not-a-real-password",
+            "run --token",
+        ] {
             assert!(
                 !serialized.contains(leaked),
                 "{leaked} leaked: {serialized}"
             );
         }
-        assert!(serialized.contains(secrets::REDACTED), "{serialized}");
-        assert_eq!(read.hooks[0].redacted, ["command"]);
-        assert_eq!(
-            read.findings
+        assert!(
+            !read
+                .findings
                 .iter()
-                .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
-                .count(),
-            1
+                .any(|finding| finding.kind == FindingKind::SecretInPlaintext),
+            "nothing was read, so nothing is reported"
         );
         std::fs::remove_dir_all(&home).ok();
     }
@@ -1481,6 +1745,323 @@ owners = ["claude", "codex"]
         assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
         assert_eq!(read.own_count("claude"), Some(1));
         assert_eq!(read.own_count("codex"), Some(1));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn yaml_allow_list_reads_enabled_and_disabled_names() {
+        let home = scratch("hermes-allow");
+        write(
+            &home,
+            ".hermes/config.yaml",
+            "plugins:\n  enabled:\n    - alpha\n    - beta\n  disabled:\n    - beta\n",
+        );
+        let read = plugins_in(&home);
+        let by = |name: &str| {
+            read.plugins
+                .iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("{name} is a row"))
+        };
+        assert_eq!(by("alpha").enabled, Some(true));
+        assert_eq!(by("beta").enabled, Some(false));
+        assert_eq!(read.own_count("hermes"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn hermes_directory_requires_a_manifest_and_defaults_to_disabled() {
+        let home = scratch("hermes-plugins");
+        write(
+            &home,
+            ".hermes/config.yaml",
+            "plugins:\n  enabled:\n    - alpha\n  disabled:\n    - beta\n",
+        );
+        write(&home, ".hermes/plugins/alpha/plugin.yaml", "name: alpha\n");
+        write(&home, ".hermes/plugins/beta/plugin.yaml", "name: beta\n");
+        write(&home, ".hermes/plugins/gamma/plugin.yaml", "name: gamma\n");
+        // Reserved sub-categories are not general plugins, even with a
+        // manifest in the sub-category directory.
+        write(
+            &home,
+            ".hermes/plugins/platforms/plugin.yaml",
+            "name: platforms\n",
+        );
+        // A directory without a manifest is not a plugin.
+        write(&home, ".hermes/plugins/latent/notes.md", "not a plugin\n");
+
+        let read = plugins_in(&home);
+        let mut names: Vec<&str> = read.plugins.iter().map(|row| row.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["alpha", "beta", "gamma"]);
+        let by = |name: &str| {
+            read.plugins
+                .iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("{name} is a row"))
+        };
+        assert_eq!(by("alpha").enabled, Some(true));
+        assert_eq!(by("beta").enabled, Some(false));
+        assert_eq!(
+            by("gamma").enabled,
+            Some(false),
+            "a discovered but unlisted plugin is disabled"
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn antigravity_reads_its_hook_set_not_gemini_clis_settings() {
+        let home = scratch("agy-hooks");
+        write(
+            &home,
+            ".gemini/config/hooks.json",
+            r#"{"cmux":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo agy"}]}]}}"#,
+        );
+        write(
+            &home,
+            ".gemini/settings.json",
+            r#"{"hooks":{"SessionStart":[{"command":"echo gemini"}]}}"#,
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        let hook = &read.hooks[0];
+        assert_eq!(hook.event, "PreToolUse");
+        assert!(hook.source.file.ends_with(".gemini/config/hooks.json"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn yaml_nested_hooks_read_hermes_shell_shape() {
+        let home = scratch("hermes-hooks");
+        write(
+            &home,
+            ".hermes/config.yaml",
+            "hooks:\n  on_session_start:\n    - command: echo start\n      timeout: 5\n",
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        let hook = &read.hooks[0];
+        assert_eq!(hook.agent, "hermes");
+        assert_eq!(hook.event, "on_session_start");
+        assert_eq!(hook.enabled, None);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn hermes_gateway_hooks_are_inventoried_from_their_manifests() {
+        let home = scratch("hermes-gateway");
+        write(
+            &home,
+            ".hermes/hooks/audit/HOOK.yaml",
+            "name: audit\nevents:\n  - agent:start\n  - agent:end\n",
+        );
+        write(
+            &home,
+            ".hermes/hooks/audit/handler.py",
+            "def handle(**kw): pass\n",
+        );
+        // The vendor skips a directory without both files.
+        write(
+            &home,
+            ".hermes/hooks/incomplete/HOOK.yaml",
+            "name: incomplete\nevents:\n  - session:start\n",
+        );
+
+        let read = hooks_in(&home);
+        let mut events: Vec<&str> = read.hooks.iter().map(|hook| hook.event.as_str()).collect();
+        events.sort_unstable();
+        assert_eq!(events, ["agent:end", "agent:start"]);
+        assert!(read.hooks.iter().all(|hook| hook.enabled == Some(true)));
+        assert_eq!(read.own_count("hermes"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn toml_array_hooks_read_event_and_type_fields() {
+        let home = scratch("toml-array-hooks");
+        write(
+            &home,
+            ".kimi/config.toml",
+            "[[hooks]]\nevent = \"PostToolUse\"\nmatcher = \"Write\"\ncommand = \"echo kimi\"\ntimeout = 10\n",
+        );
+        write(
+            &home,
+            ".vibe/hooks.toml",
+            "[[hooks]]\nname = \"guard\"\ntype = \"pre_tool\"\nmatch = \"bash\"\ncommand = \"echo vibe\"\n",
+        );
+        let read = hooks_in(&home);
+        let by_agent = |agent: &str| {
+            read.hooks
+                .iter()
+                .find(|hook| hook.agent == agent)
+                .unwrap_or_else(|| panic!("{agent} has a hook"))
+        };
+        let kimi = by_agent("kimi");
+        assert_eq!(kimi.event, "PostToolUse");
+        let vibe = by_agent("vibe");
+        assert_eq!(vibe.event, "pre_tool");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn toml_flat_hooks_read_an_event_keyed_array() {
+        let home = scratch("toml-flat-hooks");
+        write(
+            &home,
+            ".jcode/config.toml",
+            "[hooks]\nSessionStart = [\"echo start\"]\n",
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        assert_eq!(read.hooks[0].event, "SessionStart");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_json_hook_directory_reads_each_file() {
+        let home = scratch("json-hook-dir");
+        write(
+            &home,
+            ".grok/hooks/session.json",
+            r#"{"hooks":{"SessionStart":[{"type":"command","command":"echo start"}]}}"#,
+        );
+        write(
+            &home,
+            ".grok/hooks/stop.json",
+            r#"{"hooks":{"Stop":[{"type":"command","command":"echo stop"}]}}"#,
+        );
+        write(&home, ".grok/hooks/notes.txt", "ignored\n");
+        let read = hooks_in(&home);
+        let mut events: Vec<&str> = read.hooks.iter().map(|hook| hook.event.as_str()).collect();
+        events.sort_unstable();
+        assert_eq!(events, ["SessionStart", "Stop"]);
+        assert_eq!(
+            read.hooks
+                .iter()
+                .filter(|hook| hook.source.file.ends_with(".grok/hooks/session.json"))
+                .count(),
+            1
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn toml_array_plugins_read_vibe_enabled_plugins() {
+        let home = scratch("vibe-plugins");
+        write(
+            &home,
+            ".vibe/config.toml",
+            "enabled_plugins = [\"alpha\", \"beta@market\"]\n",
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        let beta = read
+            .plugins
+            .iter()
+            .find(|row| row.name == "beta")
+            .expect("beta is a row");
+        assert_eq!(beta.marketplace.as_deref(), Some("market"));
+        assert_eq!(read.own_count("vibe"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_toml_allow_list_reads_both_agent_shapes() {
+        let home = scratch("toml-allow");
+        write(
+            &home,
+            ".vibe/config.toml",
+            "enabled_plugins = [\"alpha\"]\ndisabled_plugins = [\"beta\"]\n",
+        );
+        // gptme's `plugins` table also holds `paths`; only the allow-list is a
+        // plugin, and `paths` must never appear as one.
+        write(
+            &home,
+            ".config/gptme/config.toml",
+            "[plugins]\nenabled = [\"gamma\"]\npaths = [\"~/plugins\"]\n",
+        );
+        let read = plugins_in(&home);
+        let by = |name: &str| {
+            read.plugins
+                .iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("{name} is a row"))
+        };
+        assert_eq!(by("alpha").enabled, Some(true));
+        assert_eq!(by("beta").enabled, Some(false));
+        assert_eq!(by("gamma").enabled, Some(true));
+        assert!(
+            read.plugins.iter().all(|row| row.name != "paths"),
+            "a discovery path is not a plugin"
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn yaml_map_plugins_read_goose_extensions() {
+        let home = scratch("goose-plugins");
+        write(
+            &home,
+            ".config/goose/config.yaml",
+            "extensions:\n  alpha:\n    enabled: true\n  beta:\n    enabled: false\n",
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        assert_eq!(
+            read.plugins
+                .iter()
+                .find(|row| row.name == "alpha")
+                .map(|row| row.enabled),
+            Some(Some(true))
+        );
+        assert_eq!(
+            read.plugins
+                .iter()
+                .find(|row| row.name == "beta")
+                .map(|row| row.enabled),
+            Some(Some(false))
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn ignored_directory_children_are_not_plugins() {
+        let home = scratch("grok-ignore");
+        write(
+            &home,
+            ".grok/plugins/marketplaces/cache/plugin.json",
+            "{}\n",
+        );
+        write(&home, ".grok/plugins/known_marketplaces.json", "{}\n");
+        write(&home, ".grok/plugins/real-plugin/readme.md", "one plugin\n");
+        let read = plugins_in(&home);
+        let names: Vec<&str> = read.plugins.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["real-plugin"]);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_manifest_directory_skips_children_without_the_manifest() {
+        let home = scratch("qwen-manifest");
+        write(&home, ".qwen/extensions/good/qwen-extension.json", "{}\n");
+        write(&home, ".qwen/extensions/bad/other.txt", "not a plugin\n");
+        let read = plugins_in(&home);
+        let names: Vec<&str> = read.plugins.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["good"]);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_malformed_yaml_plugin_source_is_unknown() {
+        let home = scratch("bad-yaml");
+        write(&home, ".hermes/config.yaml", "plugins: [\n");
+        let read = plugins_in(&home);
+        assert_eq!(read.own_count("hermes"), None);
+        assert!(read
+            .findings
+            .iter()
+            .any(|finding| finding.kind == FindingKind::ConfigUnparseable));
         std::fs::remove_dir_all(&home).ok();
     }
 }

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { shortPath, TRANSPORT_WORD } from "./format";
+import { TRANSPORT_WORD } from "./format";
 import { PowerIcon, TrashIcon } from "./icons";
+import { groupByPath, PathRow } from "./mono";
 import type { McpServer } from "./types";
 
 /// Every declaration of one server name for one agent, keyed `${name}:${agent}`.
@@ -18,9 +19,10 @@ export function indexServers(servers: McpServer[]): Map<string, McpServer[]> {
   return index;
 }
 
-/// MCP servers use the same two-line rows as skills. The state is the group
-/// heading (a disabled server is not an error, just off), which leaves the row
-/// free for the name, the transport and the file it came from.
+/// MCP servers use the same two-line rows as skills, grouped by the file that
+/// declares them so a shared config file is read and copied once. A disabled
+/// server is not an error, just off, so it keeps its row and wears an `Off`
+/// stamp rather than moving to a separate section.
 ///
 /// A server the agent owns takes two action icons: a power switch, which plans
 /// an enable or a disable, and a bin. The core says whether this file can be
@@ -38,38 +40,23 @@ export function McpGroups({
   /// from an agent to the entry it declares without using the rail.
   onOpen: (server: McpServer) => void;
 }) {
-  const groups = useMemo(() => {
-    const by = new Map<boolean, McpServer[]>();
-    for (const entry of entries) {
-      const list = by.get(entry.enabled) ?? [];
-      list.push(entry);
-      by.set(entry.enabled, list);
-    }
-    return [...by.entries()]
-      .sort((a, b) => Number(b[0]) - Number(a[0]))
-      .map(([enabled, rows]) => ({
-        enabled,
-        rows: [...rows].sort(
+  const groups = useMemo(
+    () =>
+      groupByPath(
+        [...entries].sort(
           (a, b) => a.name.localeCompare(b.name) || a.source.file.localeCompare(b.source.file),
         ),
-      }));
-  }, [entries]);
+        (server) => server.source.file,
+      ),
+    [entries],
+  );
 
   return (
     <>
-      {groups.map((group) => (
-        <div className="inspectgroup" key={String(group.enabled)}>
-          <span className="inspectgroup-head">
-            <span
-              className="statekey"
-              style={{
-                background: group.enabled ? "var(--lamp-ok)" : "var(--lamp-disabled)",
-              }}
-            />
-            <span className="micro">{group.enabled ? "enabled" : "disabled"}</span>
-            <span className="micro dim">{group.rows.length}</span>
-          </span>
-          {group.rows.map((mcp) => (
+      {groups.map(([file, rows]) => (
+        <div className="extgroup" key={file}>
+          <PathRow path={file} label="server file" />
+          {rows.map((mcp) => (
             <span className="inspectrow" key={`${mcp.name}:${mcp.source.file}`}>
               <span className="inspecttop">
                 <button
@@ -81,6 +68,7 @@ export function McpGroups({
                   {mcp.name}
                 </button>
                 <span className="micro dim">{TRANSPORT_WORD[mcp.transport]}</span>
+                {!mcp.enabled ? <span className="stamp off">Off</span> : null}
                 {mcp.writable && onToggle && onDelete ? (
                   <>
                     <button
@@ -105,9 +93,6 @@ export function McpGroups({
                     </button>
                   </>
                 ) : null}
-              </span>
-              <span className="inspectpath" title={mcp.source.file}>
-                {shortPath(mcp.source.file, "file")}
               </span>
             </span>
           ))}

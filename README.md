@@ -133,7 +133,7 @@ cargo build --release -p atb-cli          # -> target/release/atb
 cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 ```
 
-`atb scan`, `atb agents`, `atb skills`, `atb mcp`, `atb providers`, `atb doctor`, `atb usage` read state; `atb doctor` exits 2 on a blocker and 1 on an attention finding, so it works as a CI gate. `--json` before the subcommand emits JSON instead of a table. `atb providers` lists the model providers agents are configured with, grouped by normalised endpoint (`docs/model-providers.md` surveys which agents expose that configuration locally).
+`atb scan`, `atb agents`, `atb skills`, `atb mcp`, `atb providers`, `atb doctor`, `atb usage` read state; `atb doctor` exits 2 on a blocker and 1 on an attention finding, so it works as a CI gate. `--json` before the subcommand emits JSON instead of a table. `atb providers` lists the model providers agents are configured with, grouped by normalised endpoint (`docs/model-providers.md` surveys which agents expose that configuration locally). `atb plugins` and `atb hooks` do the same for extension points; `docs/plugins-hooks.md` records the documented user-level paths against what the scan reads.
 
 `atb skills --verify <path>` checks one installed skill against the upstream GitHub folder tree its lock entry names, file by file: content bytes and the executable bit. `--verify-all` runs the same check for every skill with an install record and ends with a one-line count. Both are read-only, use the network, and exit 1 when the files differ, 3 when nothing could be checked (no tree, GitHub unreachable).
 

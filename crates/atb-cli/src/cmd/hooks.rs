@@ -31,19 +31,16 @@ pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
         .map(|row| {
             vec![
                 row.event.clone(),
-                row.matcher.clone().unwrap_or_else(|| "—".into()),
-                row.kind.clone(),
-                row.command.clone().unwrap_or_else(|| "—".into()),
+                match row.enabled {
+                    Some(true) => "on".into(),
+                    Some(false) => "off".into(),
+                    None => "—".into(),
+                },
                 row.agent.clone(),
                 row.source.file.clone(),
             ]
         })
         .collect();
-    table(
-        &rows,
-        &["event", "matcher", "type", "command", "agent", "source"],
-        p,
-        &[],
-    );
+    table(&rows, &["event", "enabled", "agent", "source"], p, &[]);
     0
 }

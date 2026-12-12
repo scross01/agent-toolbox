@@ -101,7 +101,7 @@ enum Command {
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
     },
-    /// List hooks each agent runs, with commands redacted
+    /// List the hooks each agent has configured
     Hooks {
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,

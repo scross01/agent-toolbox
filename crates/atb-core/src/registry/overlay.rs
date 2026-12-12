@@ -40,13 +40,21 @@
 //!
 //! [[plugins]]
 //! path = "~/.my-agent/plugins.json"
-//! format = "json_array"  # json_array | json_map | toml_table | directory
+//! format = "json_array"  # json_array | json_map | toml_table | toml_array |
+//!                        # yaml_map | yaml_allow_list | toml_allow_list |
+//!                        # directory
 //! keys = ["plugins"]      # or one `key`
+//! disabled_keys = []      # allow-list formats only
+//! ignore = []             # directory children that are not plugins
+//! manifest = "plugin.json" # directory child must contain this file
+//! default_enabled = false # directory child state when the config is silent
 //! owners = ["my-agent"]
 //!
 //! [[hooks]]
 //! path = "~/.my-agent/hooks.json"
-//! format = "json_nested"  # json_nested | json_flat | toml_nested
+//! format = "json_nested"  # json_nested | json_flat | json_hook_set |
+//!                        # json_directory | toml_nested | toml_flat |
+//!                        # toml_array | yaml_nested | yaml_event_directory
 //! keys = ["hooks"]
 //! owners = ["my-agent"]
 //! ```
@@ -150,6 +158,10 @@ struct OverlayPlugin {
     path: String,
     format: PluginFormat,
     keys: Vec<String>,
+    disabled_keys: Vec<String>,
+    ignore: Vec<String>,
+    manifest: Option<String>,
+    default_enabled: Option<bool>,
     owners: Vec<String>,
     label: Option<String>,
 }
@@ -260,6 +272,10 @@ fn parse(text: &str) -> Option<Overlay> {
             path,
             format,
             keys,
+            disabled_keys: strings(table, "disabled_keys"),
+            ignore: strings(table, "ignore"),
+            manifest: string(table, "manifest").filter(|value| !value.is_empty()),
+            default_enabled: boolean(table, "default_enabled"),
             owners,
             label: string(table, "label").filter(|value| !value.is_empty()),
         });
@@ -363,6 +379,10 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
             path: common(leak(&source.path)),
             format: source.format,
             keys: leak_list(source.keys),
+            disabled_keys: leak_list(source.disabled_keys),
+            ignore: leak_list(source.ignore),
+            manifest: source.manifest.as_deref().map(leak),
+            default_enabled: source.default_enabled,
             owners,
             label,
         });
@@ -533,6 +553,10 @@ fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
         "json_array" => Some(PluginFormat::JsonArray),
         "json_map" => Some(PluginFormat::JsonMap),
         "toml_table" => Some(PluginFormat::TomlTable),
+        "toml_array" => Some(PluginFormat::TomlArray),
+        "yaml_map" => Some(PluginFormat::YamlMap),
+        "yaml_allow_list" => Some(PluginFormat::YamlAllowList),
+        "toml_allow_list" => Some(PluginFormat::TomlAllowList),
         "directory" => Some(PluginFormat::Directory),
         _ => None,
     }
@@ -542,7 +566,13 @@ fn hook_format_of(raw: &str) -> Option<HookFormat> {
     match raw {
         "json_nested" => Some(HookFormat::JsonNested),
         "json_flat" => Some(HookFormat::JsonFlat),
+        "json_hook_set" => Some(HookFormat::JsonHookSet),
+        "json_directory" => Some(HookFormat::JsonDirectory),
         "toml_nested" => Some(HookFormat::TomlNested),
+        "toml_flat" => Some(HookFormat::TomlFlat),
+        "toml_array" => Some(HookFormat::TomlArray),
+        "yaml_nested" => Some(HookFormat::YamlNested),
+        "yaml_event_directory" => Some(HookFormat::YamlEventDirectory),
         _ => None,
     }
 }
@@ -570,6 +600,10 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn boolean(table: &Table, key: &str) -> Option<bool> {
+    table.get(key).and_then(Item::as_bool)
 }
 
 #[cfg(test)]

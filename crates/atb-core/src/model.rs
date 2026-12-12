@@ -543,20 +543,10 @@ pub struct Hook {
     pub agent: String,
     /// The vendor's event name, verbatim (`SessionStart`, `beforeShellExecution`).
     pub event: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub matcher: Option<String>,
-    /// The vendor's handler type, verbatim (`command`, `http`, …).
-    pub kind: String,
-    /// The command or URL, with credential-shaped text replaced.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub timeout: Option<u64>,
     /// Whether the agent runs it; absent when the source does not say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     pub source: Provenance,
-    pub redacted: Vec<String>,
 }
 
 /// A skill a vendor ships inside its own installation.

@@ -4,7 +4,7 @@ import { FileIcon } from "../icons";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
 import { McpGroups } from "../mcp-parts";
-import { PathLine } from "../mono";
+import { PathLine, PathRow } from "../mono";
 import { ProviderMark } from "../provider-mark";
 import { authWord } from "../provider-auth";
 import { SkillList } from "../skill-parts";
@@ -154,22 +154,24 @@ export function AgentPanel({
           <span className="micro">
             {SURFACE_WORD[surface.surface]} · {SURFACE_STATE_WORD[surface.state]}
           </span>
+          {surface.app ? <PathLine label="bundle" text={surface.app} /> : null}
           {surface.binary ? (
             <PathLine
               label={surface.surface === "cli" ? "binary" : "app binary"}
               text={surface.binary}
             />
           ) : null}
-          {surface.app ? <PathLine label="bundle" text={surface.app} /> : null}
-          {surface.roots.map((root) => (
-            <PathLine
-              key={root.path}
-              label="config"
-              marker={root.exists ? "●" : "○"}
-              tone={root.exists ? "var(--lamp-ok)" : "var(--ink-faint)"}
-              text={root.path}
-            />
-          ))}
+          {[...surface.roots]
+            .sort((a, b) => a.path.localeCompare(b.path))
+            .map((root) => (
+              <PathLine
+                key={root.path}
+                label="config"
+                marker={root.exists ? "●" : "○"}
+                tone={root.exists ? "var(--lamp-ok)" : "var(--ink-faint)"}
+                text={root.path}
+              />
+            ))}
           {!surface.binary && !surface.app && surface.roots.length === 0 ? (
             <span className="value">No path registered for this surface</span>
           ) : null}
@@ -195,7 +197,7 @@ export function AgentPanel({
         ) : (
           agentProviders.map(({ provider, decl }) => (
             <span
-              className="inspectrow"
+              className="inspectrow providerrow"
               key={`${providerKey(provider)}:${decl.source.file}`}
             >
               <span className="inspecttop">
@@ -213,6 +215,10 @@ export function AgentPanel({
                 >
                   {decl.name}
                 </button>
+                <span className="micro dim">
+                  {authWord(decl.auth)}
+                  {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}
+                </span>
                 {decl.active && decl.configured !== false ? (
                   <span className="stamp installed">Active</span>
                 ) : null}
@@ -221,10 +227,6 @@ export function AgentPanel({
                     Not configured
                   </span>
                 ) : null}
-                <span className="micro dim">
-                  {authWord(decl.auth)}
-                  {decl.auth_ref ? ` · ${decl.auth_ref}` : ""}
-                </span>
               </span>
               <span
                 className="inspectpath mono"
@@ -372,12 +374,13 @@ export function AgentPanel({
                     </span>
                   ) : null}
                 </span>
-                <span
-                  className="inspectpath"
+                <PathRow
+                  path={built.dir}
+                  kind="dir"
+                  text={built.dir}
+                  label="built-in directory"
                   title={`${built.dir} · ${built.lines} lines · ${(built.bytes / 1024).toFixed(1)} KB`}
-                >
-                  {built.dir}
-                </span>
+                />
               </span>
             ))}
           </div>
