@@ -302,7 +302,9 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Trae",
         kind: AgentKind::IdeExtension,
         bins: &["trae"],
-        roots: &[common(".trae")],
+        // ~/.trae is the international build; the China build keeps its own
+        // home at ~/.trae-cn, where its global skills live.
+        roots: &[common(".trae"), common(".trae-cn")],
         app: "Trae",
         linux_app: "",
     },
@@ -340,7 +342,14 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Nanocoder",
         kind: AgentKind::Cli,
         bins: &["nanocoder"],
-        roots: &[common(".nanocoder")],
+        // Its global config and skills live in the platform config directory,
+        // not under the ~/.nanocoder state folder.
+        roots: &[
+            common(".nanocoder"),
+            linux(".config/nanocoder"),
+            macos("Library/Preferences/nanocoder"),
+            windows("AppData/nanocoder"),
+        ],
         app: "",
         linux_app: "",
     },
@@ -367,6 +376,8 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[
             macos("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"),
+            linux(".config/Code/User/globalStorage/saoudrizwan.claude-dev"),
+            windows("AppData/Roaming/Code/User/globalStorage/saoudrizwan.claude-dev"),
             common(".cline"),
         ],
         app: "",
@@ -381,6 +392,8 @@ pub const AGENTS: &[AgentDef] = &[
         bins: &[],
         roots: &[
             macos("Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline"),
+            linux(".config/Code/User/globalStorage/rooveterinaryinc.roo-cline"),
+            windows("AppData/Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline"),
             common(".roo"),
         ],
         app: "",
@@ -483,7 +496,13 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Warp",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[common(".warp"), windows("AppData/Local/warp/Warp")],
+        // MCP servers and bundled skills live in ~/.warp on every platform;
+        // the Warp Agent CLI keeps its own MCP file under ~/.warp_cli.
+        roots: &[
+            common(".warp"),
+            common(".warp_cli"),
+            windows("AppData/Local/warp/Warp"),
+        ],
         app: "Warp",
         linux_app: "",
     },
@@ -495,7 +514,9 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Muse",
         kind: AgentKind::Desktop,
         bins: &[],
-        roots: &[],
+        // Muse Code keeps its settings and skill roots under ~/.config/muse
+        // (XDG on macOS and Linux too).
+        roots: &[unix(".config/muse")],
         app: "Muse",
         linux_app: "",
     },
@@ -611,7 +632,9 @@ pub const AGENTS: &[AgentDef] = &[
         name: "Hanzo",
         kind: AgentKind::Cli,
         bins: &["hanzo"],
-        roots: &[common(".hanzo")],
+        // ~/.hanzo is the product home; ~/.code is the CODE_HOME its skill
+        // docs still name for the Codex-derived engine.
+        roots: &[common(".hanzo"), common(".code")],
         app: "",
         linux_app: "",
     },

@@ -1,0 +1,316 @@
+# MCP servers: what the scan reads
+
+Agent Toolbox lists the Model Context Protocol servers each agent declares in
+its global (`$HOME`) configuration. The engine is
+`crates/atb-core/src/mcp.rs`; the readers are in `crates/atb-core/src/mcp/readers.rs`,
+and the file list is `crates/atb-core/src/registry/mcp_sources.rs` with the
+shared-hub readers in `SHARED_READERS` (`crates/atb-core/src/registry.rs`).
+This document records, agent by agent, what each vendor documents for its
+user-level MCP configuration and whether this build reads it.
+
+Scope is the user's home directory. Project files (`.mcp.json`,
+`.vscode/mcp.json`, `.cursor/mcp.json`, …) are out of scope, as they are for
+skills and plugins. A source must sit under a root the owning agent declares
+in `crates/atb-core/src/registry/agents.rs`; a vendor path outside those roots
+is not addable without first correcting the registry.
+
+## How a server is read
+
+Each source is a file or an application database, a key that holds the server
+map, and one or more owning agents. A server is normalised into a row and then
+attributed to every agent that loads the source: its owners first, then the
+tools recorded as shared readers. A shared row is another agent's declaration
+and is not writable from here.
+
+| Format | Shape |
+|---|---|
+| JSON, JSONC | a server map under a key; a dotted key follows nesting (`mcp.servers`); an empty key means the file is the map |
+| TOML | `[mcp_servers.<name>]` tables, `[[mcp_servers]]` array-of-tables (Vibe), or a dotted path (`mcp.servers`) |
+| YAML | a server map (Hermes, Goose, Poolside) or a self-naming sequence (Continue) |
+
+The readers accept the field spellings vendors use: `command`/`args`/`env`,
+`environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
+split into the executable and its leading arguments. A server is *enabled*
+unless the file says otherwise (`enabled: false`, `disabled: true`). Transport
+is inferred from `command` or the URL.
+
+Rows carry provenance: the file, the line where the entry starts, and the
+entry's own snippet. Snippets and findings are redacted: an inline credential
+becomes `[redacted]`, while an environment-variable *name* or an auth-store
+entry type is configuration and stays. A plaintext credential still raises a
+secret finding.
+
+Two rules keep "unknown" distinct from "zero":
+
+- A source that cannot be read, or a key present in a shape the reader does not
+  accept, makes the owning agent's count unknown and is shown as `—`. A
+  missing file is simply absent.
+- A database whose *schema* has moved (no such table or column) is the vendor's
+  problem: the count is unknown and no finding is raised. A database that
+  cannot be opened at all is the user's: it raises a finding.
+
+Same-named servers across agents are compared once, in the core. Auth fields
+(header and environment-variable *values*) are excluded from that comparison,
+so two agents holding one server's key under different names are not reported
+as diverged. A managed bundle is never part of the comparison.
+
+## MCP, agent by agent
+
+Status: `match` reads what the vendor documents; `missing` reads none of it;
+`partial` reads some of it; `unverified` is a declared source with no vendor
+page behind it; `none documented` means the vendor documents no user-level MCP
+configuration; `out of scope` means the vendor only documents a project file.
+
+| Agent | Documented user-level MCP | Scan reads | Status | Source |
+|---|---|---|---|---|
+| aider | none | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
+| aider-desk | `~/.aider-desk/mcp-servers.json` → `mcpServers` (a bare map is also accepted) | same file; a wrapped map is unwrapped, a bare map is read at the root | match | [docs](https://aiderdesk.dev/docs/agent-mode/mcp-servers) |
+| amp | `~/.config/amp/settings.json` → `amp.mcpServers` | same | match | [docs](https://ampcode.com/docs/customize/mcp) |
+| antigravity | `~/.gemini/config/mcp_config.json` (shared by App, IDE and CLI) | same, as a shared reader | match | [docs](https://antigravity.google/docs/settings/) |
+| antigravity-cli | `~/.gemini/config/mcp_config.json` → `mcpServers` | same | match; `~/.gemini/settings.json` is no longer attributed to it | [docs](https://antigravity.google/docs/cli/gcli-migration/) |
+| augure-cli | `~/.augure/config.toml` → `[mcp_servers]` (Codex fork) | same | match | [docs](https://augureai.ca/docs/cli) |
+| augure-desktop | `~/.augure-desktop/config.yaml` → `mcp_servers` (Hermes engine) | same | match on macOS; the engine shape is documented, the file is not on the audit machine | [docs](https://augureai.ca/docs) |
+| augment | `~/.augment/settings.json` → `mcpServers` | same | match | [docs](https://docs.augmentcode.com/cli/integrations) |
+| cherry | `cherrystudio.sqlite` → `mcp_server` table | same | match | [source](https://github.com/CherryHQ/cherry-studio/blob/main/src/main/data/db/schemas/mcpServer.ts) |
+| chatgpt | shares `~/.codex/config.toml` | same, as a shared reader | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
+| claude | `~/.claude.json` → top-level `mcpServers` (user) and `projects.<path>.mcpServers` (local) | top-level `mcpServers` only | partial: per-project local servers are not read | [docs](https://code.claude.com/docs/en/mcp) |
+| cline | CLI `~/.cline/data/settings/cline_mcp_settings.json`; IDE `…/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | both | match | [docs](https://docs.cline.bot/mcp/mcp-overview) |
+| codebuddy | `~/.codebuddy/.mcp.json`, `~/.codebuddy/mcp.json` (deprecated), `~/.codebuddy.json` (legacy) | all three | match | [docs](https://www.codebuddy.ai/docs/cli/mcp) |
+| codebuff | `~/.agents/mcp.json` | the file is read, but codebuff is not recorded as a reader | partial | [docs](https://staging-api.freebuff.com/docs/tips/mcp-servers) |
+| codex | `~/.codex/config.toml` → `[mcp_servers]` | same | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
+| commandcode | `~/.commandcode/mcp.json` (user), `settings.json` → inline `mcp.servers` (an array), `~/.commandcode/projects/<p>/mcp.json` (local) | user `mcp.json` only | partial: the inline form is an array the reader does not accept, and the per-project form is out of scope | [docs](https://commandcode.ai/docs/mcp) |
+| continue | `~/.continue/config.yaml` → `mcpServers` sequence; legacy `config.json` | both | match | [docs](https://docs.continue.dev/reference) |
+| copilot | `~/.copilot/mcp-config.json` → `mcpServers` | same | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) |
+| crush | legacy `~/.config/crush/crush.json` → `mcp`; current `crushrc` is Bash | the legacy JSON | partial: `crushrc` is a program, never parsed | [docs](https://crush.charm.land/configuration/) |
+| cursor | `~/.cursor/mcp.json` → `mcpServers` | same | match | [docs](https://cursor.com/docs) |
+| deepseek-harness | none | — | none documented | [docs](https://deepseek-harness.github.io/deepseek-harness/) |
+| devin | `~/.config/devin/mcp_config.json` (Windows `%APPDATA%\devin`), older `config.json` migrated | same | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
+| factory | `~/.factory/mcp.json` → `mcpServers` | same | match | [docs](https://docs.factory.com/harness/mcp) |
+| forge | `~/.forge/.mcp.json` (recovery tooling) or `~/forge/.mcp.json` (vendor README) → `mcpServers` | `~/.forge/.mcp.json` | partial: the vendor README names a root the registry does not declare | [repo](https://github.com/tailcallhq/forgecode/) |
+| freebuff | Desktop installs bundles in `~/.freebuff/mcp.json` | same, as managed bundles | match | [docs](https://freebuff.com/docs/skills) |
+| freebuff-cli | `~/.agents/mcp.json` → `mcpServers` | same, as a shared reader | match | [docs](https://freebuff.com/docs/skills) |
+| gptme | `~/.config/gptme/config.toml` → `[[mcp.servers]]`; `config.local.toml` merges by name | both | match | [docs](https://gptme.org/docs/mcp.html) |
+| goose | `~/.config/goose/config.yaml` → `extensions` (Windows `%APPDATA%\Block\goose\config\config.yaml`) | both | match; non-MCP extension types are skipped | [docs](https://goose-docs.ai/docs/guides/config-files/) |
+| grok | `~/.grok/config.toml` → `[mcp_servers]` | same | match | [docs](https://docs.grok.com/build/features/mcp-servers) |
+| hanzo | `~/.hanzo/config.toml` or `~/.hanzo/dev/config.toml` → `[mcp_servers]`; `~/.code/config.toml` (CODE_HOME) | all three | match; the legacy Codex file is not attributed | [docs](https://docs.hanzo.ai/docs/dev/configuration/example-config/) |
+| hermes | `~/.hermes/config.yaml` → `mcp_servers` | same | match | [docs](https://hermesagent.com/docs/user-guide/features/mcp) |
+| iflow | `~/.iflow/settings.json` → `mcpServers` (also `~/.iflow/mcp/config.json`) | `settings.json` | match; the second path is not declared | [docs](https://platform.iflow.cn/en/cli/examples/mcp) |
+| jan | platform Jan data `mcp_config.json` → `mcpServers` | same | match | [docs](https://docs.jan.ai/desktop/integrations/mcp-servers) |
+| jcode | `~/.jcode/mcp.json`; `~/.claude.json`; project `.mcp.json` | own file and Claude's, as a shared reader | match for the user scope; the project file is out of scope | [docs](https://jcode.sh/docs) |
+| junie | `~/.junie/mcp/mcp.json` → `mcpServers` | same | match | [docs](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html) |
+| kilo | `~/.config/kilo/kilo.json(c)` → `mcp`; legacy `~/.kilocode/cli/global/settings/mcp_settings.json`; VS Code `…/kilocode.kilo-code/settings/mcp_settings.json` | all | match | [docs](https://kilo.ai/docs/automate/mcp/using-in-kilo-code) |
+| kimi | `~/.kimi-code/mcp.json`, `~/.kimi/mcp.json` | both | match | [docs](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/mcp) |
+| kiro | `~/.kiro/settings/mcp.json` → `mcpServers` | same | match | [docs](https://kiro.dev/docs/mcp/configuration/) |
+| minimax | `~/.minimax/mcp.json` → `mcpServers` | same | match | [docs](https://code.minimax.io/docs/code/agents/mcp) |
+| mimocode | `~/.config/mimocode/{config,mimocode}.json(c)` → `mcp`; `~/.claude.json` compatibility | the config files and Claude | match | [docs](https://mimo.xiaomi.com/mimocode/mcp-servers) |
+| nanocoder | platform config `.mcp.json` (`~/.config/nanocoder`, `~/Library/Preferences/nanocoder`, `%APPDATA%\nanocoder`) | all three | match | [docs](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/configuration/mcp-configuration) |
+| omp | `~/.omp/agent/mcp.json`; named profile `~/.omp/profiles/<p>/agent/mcp.json` | the default profile | partial: an active profile is env-selected | [docs](https://omp.sh/docs/mcp) |
+| openclaw | `~/.openclaw/openclaw.json` → `mcp.servers` (JSON5) | same, parsed as JSONC | match for comments/trailing commas; unquoted JSON5 keys are not accepted | [docs](https://docs.openclaw.ai/tools/mcp) |
+| opencode | `~/.config/opencode/opencode.json(c)` → `mcp`; V2 nests servers under `mcp.servers` | key `mcp`, unwrapping a `servers` member | match | [docs](https://opencode.ai/docs/mcp-servers/) |
+| openhands | `~/.openhands/mcp.json` → `mcpServers` | same | match | [docs](https://docs.openhands.dev/openhands/usage/cli/mcp-servers) |
+| openinterpreter | `~/.openinterpreter/config.toml` → `[mcp_servers]` | same | match | [docs](https://www.openinterpreter.com/docs/terminal/mcp) |
+| openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |
+| pi | `~/.pi/agent/mcp.json` → `mcpServers` | same | match | [docs](https://docs.pi.dev/latest/mcp) |
+| poolside | `~/.config/poolside/settings.yaml` → `mcp_servers` | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
+| qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |
+| qwen | `~/.qwen/settings.json` → `mcpServers` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) |
+| roocode | VS Code `…/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | same | match; project `.roo/mcp.json` is out of scope | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
+| rovodev | `~/.rovodev/mcp.json` → `mcpServers` | same | match | [docs](https://support.atlassian.com/rovo/docs/connect-to-an-mcp-server-in-rovo-dev-cli/) |
+| smallcode | `~/.config/smallcode/mcp.json` | same | match | [repo](https://github.com/Doorman11991/smallcode) |
+| tabnine | `~/.tabnine/agent/settings.json` → `mcpServers` | same | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-agent/mcp-intro-and-setup/mcp-server-config) |
+| trae | `~/.trae/mcp.json` → `mcpServers` | same | match | [docs](https://docs.trae.ai/ide/mcp-server-install-links) |
+| unsloth | `studio.db` MCP server table | none | missing | [PR](https://github.com/unslothai/unsloth/pull/5750) |
+| vibe | `~/.vibe/config.toml` → `[[mcp_servers]]` | same | match | [docs](https://docs.mistral.ai/vibe/code/cli/mcp-servers) |
+| vscode | user profile `mcp.json` (deprecated Local harness); Copilot Global is `~/.copilot/mcp-config.json` | default `Code/User/mcp.json` | partial: profiles are not read; the Copilot file is read under copilot | [docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+| warp | `~/.warp/.mcp.json`; `~/.agents/.mcp.json`; `~/.claude.json`; `~/.codex/config.toml`; CLI `~/.warp_cli/.mcp.json` | all five | match | [docs](https://docs.warp.dev/agents/capabilities/mcp/) |
+| windsurf | `~/.codeium/windsurf/mcp_config.json`; renamed engine `~/.config/devin/mcp_config.json` | both | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
+| zcode | `~/.zcode/cli/config.json` → `mcp.servers`; `~/.agents/mcp.json` fallback | both | match | [docs](https://www.zcode.network/en/docs/mcp-services/) |
+| zed | `~/.config/zed/settings.json` → `context_servers` (Windows `%APPDATA%\Zed`) | both | match | [docs](https://zed.dev/docs/ai/mcp.html) |
+| zencoder | `~/.zencoder/mcp.json` | same | match | [docs](https://docs.zencoder.ai/features/mcp-deep-dive) |
+| zot | `$ZOT_HOME/mcp.json` → `mcpServers` | all three platform paths | match | [docs](https://www.zot.sh/docs/mcp) |
+| nod | profile PostgreSQL `discovered_connections` | same, read-only while the app runs | match | [docs](https://docs.n8n.io/) |
+| muse | Muse Code: `~/.config/muse/settings.json` → `mcpServers` (legacy `mcp_servers` accepted) | same | match | [docs](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/) |
+| ollama | none: an MCP client PR was closed, and its experimental `~/.ollama/mcp-servers.json` never shipped | — | none documented | [PR](https://github.com/ollama/ollama/pull/13700) |
+
+### Application databases
+
+| Agent | Path | Table | Kind |
+|---|---|---|---|
+| Cherry Studio | platform `CherryStudio/Data/cherrystudio.sqlite` | `mcp_server` | SQLite, read-only |
+| Nod | profile `…/profiles/local/database/data` | `discovered_connections` | PostgreSQL, queried while the app runs; nothing is started |
+
+### Bundles
+
+| Agent | Path | Shape |
+|---|---|---|
+| Freebuff Desktop | `~/.freebuff/mcp.json` | `servers.<id>` with `configKey` and `enabled`; the app launches it, so the row is managed, not toggled |
+
+## Shared readers
+
+| Source | Recorded readers |
+|---|---|
+| `~/.agents/mcp.json` | freebuff-cli, zcode, codebuff |
+| `~/.agents/.mcp.json` | warp |
+| `~/.claude.json` | mimocode, warp, gptme, jcode |
+| `~/.codex/config.toml` | chatgpt, warp, gptme |
+| `~/.cursor/mcp.json` | gptme |
+| `~/.gemini/config/mcp_config.json` | antigravity |
+
+Two documented readers are deliberately not recorded. Oh-My-Pi imports only
+project-level Claude, Codex and OpenCode MCP config (since 19.3.0), never a
+home-directory file. Hanzo's read of `~/.codex/config.toml` is a legacy path
+only, so attributing every Codex server to Hanzo would be worse than omitting it.
+
+## Where discovery diverges
+
+**A file that belongs to another product.** `~/.gemini` is one directory with
+three products in it. Antigravity CLI now owns `config/mcp_config.json`, which
+the App, IDE and CLI share; the IDE is a shared reader. The legacy
+`~/.gemini/settings.json` `mcpServers` map is no longer attributed to the CLI:
+Gemini CLI is the product that documented that file, and it is not a registry
+agent. The IDE's legacy `~/.gemini/antigravity/mcp_config.json` and
+`mcp-server-enablement.json` are likewise unread.
+
+**Remaining vendor files with no source.** Unsloth keeps servers in
+`studio.db`, and its table was not present in the audit machine's database, so
+nothing is declared. Command Code's inline `mcp.servers` is an array, which the
+JSON reader does not accept as a server map; declaring it would raise a false
+"wrong shape" finding. Forge's vendor README names `~/forge` while the
+registry declares `~/.forge`.
+
+**One file, two meanings.** `~/.claude.json` holds Claude Code's own servers and
+is also a compatibility source for MiMoCode, Warp, gptme and jcode.
+`~/.codex/config.toml` is Codex's, shared with the ChatGPT app, Warp and gptme.
+The rows are marked shared; the owner stays the file's product.
+
+**Environment-relocated homes are not expanded.** `CODEX_HOME`,
+`CLAUDE_CONFIG_DIR`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR`, `OMP_PROFILE`,
+`ZOT_HOME`, `MINIMAX_DATA_DIR`, `VIBE_HOME`, `MIMOCODE_HOME`, `JCODE_HOME`,
+`GOOSE_PATH_ROOT`, `AIDER_DESK_HOME_DIR`, `NANOCODER_CONFIG_DIR` and
+`OPENCLAW_STATE_DIR` all move a declared source or add a profile. The scan reads
+the default location only.
+
+**VS Code has two eras in one directory.** `Code/User/mcp.json` (`servers`) is
+the deprecated Local harness format; the Copilot harness reads
+`~/.copilot/mcp-config.json` (`mcpServers`). Profile `mcp.json` files under
+`Code/User/profiles/<id>/` are a third copy and are not read.
+
+**JSON5 is read as JSONC.** OpenClaw documents JSON5 for `openclaw.json`. The
+JSONC parser strips comments and trailing commas but not unquoted keys or
+single-quoted strings, so a hand-edited file can fail to parse. The failure is
+reported as unparseable (unknown), never as zero.
+
+## Reader shapes
+
+| Shape | Agents | Reader |
+|---|---|---|
+| JSON server map | Claude, Codex (TOML), Cursor, Copilot, Kimi, Qwen, Augment, Zed, OMP, Pi, Amp, OpenWorker, OpenHands, Command Code, Junie, CodeBuddy, Warp, Jan, MiniMax, Tabnine, Rovo Dev, Zot | `read_json` |
+| JSONC with comments | OpenCode, Kilo, MiMoCode, Zed, Amp, OpenClaw | `jsonc::parse_jsonc` |
+| Bare server map | AiderDesk | key `""`, with a `servers`/`mcpServers` unwrap |
+| Dotted key | gptme, OpenClaw, ZCode | `jsonc::dotted_get` |
+| TOML map | Codex, Grok, Open Interpreter, gptme, Pi (via JSON) | `read_toml` |
+| TOML array of tables | Mistral Vibe | `read_toml`, self-naming entries |
+| YAML map | Goose, Hermes, Poolside | `read_yaml` |
+| YAML sequence | Continue | `read_yaml_list` |
+| SQLite table | Cherry Studio | `read_db`, opened read-only |
+| PostgreSQL table | Nod | `read_nod`, loopback query while running |
+| Managed bundles | Freebuff Desktop | `read_bundles` |
+
+Still absent:
+
+| Shape | Agents | What it needs |
+|---|---|---|
+| SQLite MCP table | Unsloth | a `studio.db` table reader |
+| JSON5 proper | OpenClaw | unquoted keys and single quotes |
+| Profile-selected files | OMP, VS Code, Warp CLI | the active profile, which the file does not name |
+| Per-project user maps | Claude (`projects.<path>.mcpServers`) | a keyed-project reader |
+| Inline settings arrays | Command Code (`mcp.servers`) | an array-of-servers reader |
+| Bundled/plugin-provided servers | Codex, Claude, Kilo, ZCode | plugin manifests, one level below the plugin directory |
+
+## Local corroboration
+
+Observed on the audit machine, existence and shape only; no server value was
+copied out:
+
+- Declared and present: `~/.claude.json`, `~/.codex/config.toml`,
+  `~/.cursor/mcp.json`, `~/.copilot/mcp-config.json`,
+  `~/.config/devin/mcp_config.json`, `~/.config/opencode/opencode.json`,
+  `~/.config/zed/settings.json`, `~/.gemini/config/mcp_config.json`,
+  `~/.grok/config.toml`, `~/.hermes/config.yaml`, `~/.minimax/mcp.json`,
+  `~/.vibe/config.toml`, `~/.zcode/cli/config.json`, `~/.agents/mcp.json`,
+  `~/.freebuff/mcp.json`, `~/.config/goose/config.yaml`,
+  `~/.config/kilo/kilo.json`, `~/.config/mimocode/mimocode.jsonc`,
+  `~/.kilocode/cli/global/settings/mcp_settings.json`, `~/.jcode/mcp.json`
+  (`servers`: computer-use, node_repl), Cline's and Roo Code's VS Code
+  `mcp_settings.json` (Roo Code has two servers).
+- Present but not declared: `~/.gemini/settings.json` (`mcpServers`: context7,
+  solidcraft), `~/.gemini/mcp-server-enablement.json`, `~/.hanzo/mcp/*.json`,
+  a VS Code profile `mcp.json`.
+- `~/.gemini/settings.json` is Gemini CLI's legacy shape; it is no longer
+  attributed to Antigravity CLI, whose current file is
+  `~/.gemini/config/mcp_config.json` (`mcpServers`: context7).
+
+No MCP configuration was modified to produce this audit.
+
+## Evidence
+
+Vendor pages, by group:
+
+- Anthropic: [MCP](https://code.claude.com/docs/en/mcp),
+  [MCP quickstart](https://code.claude.com/docs/en/mcp-quickstart)
+- OpenAI: [customization](https://learn.chatgpt.com/docs/customization/overview)
+- Google: [Antigravity settings](https://antigravity.google/docs/settings/),
+  [customization discovery](https://antigravity.google/docs/customization-discovery/),
+  [CLI migration](https://antigravity.google/docs/cli/gcli-migration/)
+- OpenCode: [MCP servers](https://opencode.ai/docs/mcp-servers/),
+  [config](https://opencode.ai/docs/config)
+- Cursor: [MCP](https://cursor.com/docs)
+- GitHub: [Copilot CLI config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
+  [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+- Qwen: [MCP](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/)
+- Amp: [MCP](https://ampcode.com/docs/customize/mcp)
+- Goose: [extensions](https://goose-docs.ai/docs/getting-started/using-extensions/)
+- Augment: [integrations and MCP](https://docs.augmentcode.com/cli/integrations)
+- Zed: [MCP](https://zed.dev/docs/ai/mcp.html)
+- Mistral: [Vibe MCP](https://docs.mistral.ai/vibe/code/cli/mcp-servers)
+- Charm: [Crush configuration](https://crush.charm.land/configuration/)
+- Poolside: [MCP servers](https://docs.poolside.ai/mcp-servers)
+- Kimi: [MCP](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/mcp)
+- ZCode: [MCP](https://www.zcode.network/en/docs/mcp-services/)
+- Factory: [MCP](https://docs.factory.com/harness/mcp)
+- Junie: [MCP configuration](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html)
+- Cline: [MCP](https://docs.cline.bot/mcp/mcp-overview)
+- Roo Code: [MCP](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo)
+- Kilo: [MCP](https://kilo.ai/docs/automate/mcp/using-in-kilo-code)
+- Zot: [MCP](https://www.zot.sh/docs/mcp)
+- Hermes: [MCP](https://hermesagent.com/docs/user-guide/features/mcp)
+- Command Code: [MCP](https://commandcode.ai/docs/mcp)
+- Pi: [MCP](https://docs.pi.dev/latest/mcp)
+- Oh-My-Pi: [MCP](https://omp.sh/docs/mcp)
+- Devin: [MCP configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration)
+- Tabnine: [MCP server config](https://docs.tabnine.com/main/getting-started/tabnine-agent/mcp-intro-and-setup/mcp-server-config)
+- Rovo Dev: [MCP](https://support.atlassian.com/rovo/docs/connect-to-an-mcp-server-in-rovo-dev-cli/)
+- AiderDesk: [MCP servers](https://aiderdesk.dev/docs/agent-mode/mcp-servers)
+- Open Interpreter: [MCP](https://www.openinterpreter.com/docs/terminal/mcp)
+- gptme: [MCP](https://gptme.org/docs/mcp.html)
+- OpenClaw: [MCP](https://docs.openclaw.ai/tools/mcp)
+- Warp: [MCP](https://docs.warp.dev/agents/capabilities/mcp/)
+- Jan: [MCP servers](https://docs.jan.ai/desktop/integrations/mcp-servers)
+- MiniMax: [MCP servers](https://code.minimax.io/docs/code/agents/mcp)
+- MiMoCode: [MCP servers](https://mimo.xiaomi.com/mimocode/mcp-servers)
+- Nanocoder: [MCP configuration](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/configuration/mcp-configuration)
+- Hanzo: [config example](https://docs.hanzo.ai/docs/dev/configuration/example-config/)
+- Jcode: [docs](https://jcode.sh/docs)
+- SmallCode: [repository](https://github.com/Doorman11991/smallcode)
+- Unsloth: [MCP servers PR](https://github.com/unslothai/unsloth/pull/5750)
+- iFlow: [MCP](https://platform.iflow.cn/en/cli/examples/mcp)
+- Qoder: [MCP servers](https://docs.qoder.com/cli/mcp-servers.md)
+- Kiro: [MCP configuration](https://kiro.dev/docs/mcp/configuration/)
+- Trae: [MCP](https://docs.trae.ai/ide/mcp-server-install-links)
+- Zencoder: [MCP deep dive](https://docs.zencoder.ai/features/mcp-deep-dive)
+- OpenHands: [MCP servers](https://docs.openhands.dev/openhands/usage/cli/mcp-servers)
+- OpenWorker: [MCP config source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py)
+- Warp: [file locations](https://docs.warp.dev/terminal/settings/file-locations/)
+- Muse: [MCP servers](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/)
+- Forge: [repository](https://github.com/tailcallhq/forgecode/)
+- Ollama: [MCP client PR](https://github.com/ollama/ollama/pull/13700)

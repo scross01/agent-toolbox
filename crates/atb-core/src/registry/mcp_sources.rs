@@ -153,8 +153,10 @@ pub const MCP_SOURCES: &[McpSource] = &[
         owners: &["kilo"],
         label: "Kilo Code (VS Code)",
     },
+    // Antigravity (App, IDE and CLI) reads global MCP servers from this
+    // profile, not from the legacy inline `mcpServers` in settings.json.
     McpSource {
-        path: common("~/.gemini/settings.json"),
+        path: common("~/.gemini/config/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["antigravity-cli"],
@@ -492,6 +494,209 @@ pub const MCP_SOURCES: &[McpSource] = &[
         key: "mcp.servers",
         owners: &["openclaw"],
         label: "OpenClaw",
+    },
+    // Cline keeps its servers in the editor's extension storage (or the CLI's
+    // own data dir), not in ~/.cline.
+    McpSource {
+        path: macos("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["cline"],
+        label: "Cline (VS Code)",
+    },
+    McpSource {
+        path: linux("~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["cline"],
+        label: "Cline (VS Code)",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["cline"],
+        label: "Cline (VS Code)",
+    },
+    McpSource {
+        path: common("~/.cline/data/settings/cline_mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["cline"],
+        label: "Cline CLI",
+    },
+    // Roo Code stores user servers in the VS Code extension's settings dir;
+    // project servers live in .roo/mcp.json (out of scope).
+    McpSource {
+        path: macos("Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["roocode"],
+        label: "Roo Code (VS Code)",
+    },
+    McpSource {
+        path: linux("~/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["roocode"],
+        label: "Roo Code (VS Code)",
+    },
+    McpSource {
+        path: windows("AppData/Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["roocode"],
+        label: "Roo Code (VS Code)",
+    },
+    McpSource {
+        path: common("~/.qoder/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["qoder"],
+        label: "Qoder",
+    },
+    McpSource {
+        path: common("~/.kiro/settings/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["kiro"],
+        label: "Kiro",
+    },
+    McpSource {
+        path: common("~/.trae/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["trae"],
+        label: "Trae",
+    },
+    McpSource {
+        path: common("~/.zencoder/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["zencoder"],
+        label: "Zencoder",
+    },
+    McpSource {
+        path: common("~/.iflow/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["iflow"],
+        label: "iFlow",
+    },
+    // Hanzo Dev reads its own config and the Codex-derived CODE_HOME one.
+    McpSource {
+        path: common("~/.hanzo/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["hanzo"],
+        label: "Hanzo",
+    },
+    McpSource {
+        path: common("~/.hanzo/dev/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["hanzo"],
+        label: "Hanzo",
+    },
+    McpSource {
+        path: common("~/.code/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["hanzo"],
+        label: "Hanzo (CODE_HOME)",
+    },
+    // Jcode accepts the canonical `mcpServers` key and its historical `servers`.
+    McpSource {
+        path: common("~/.jcode/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["jcode"],
+        label: "Jcode",
+    },
+    McpSource {
+        path: unix("~/.config/smallcode/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["smallcode"],
+        label: "Smallcode",
+    },
+    // Augure CLI is a Codex fork and keeps the same `[mcp_servers]` tables.
+    McpSource {
+        path: common("~/.augure/config.toml"),
+        format: McpFormat::Toml,
+        key: "mcp_servers",
+        owners: &["augure-cli"],
+        label: "Augure CLI",
+    },
+    // Augure Desktop runs a Hermes engine, whose servers are `mcp_servers:`.
+    McpSource {
+        path: macos("~/.augure-desktop/config.yaml"),
+        format: McpFormat::Yaml,
+        key: "mcp_servers",
+        owners: &["augure-desktop"],
+        label: "Augure Desktop",
+    },
+    // The Warp Agent CLI keeps its own file, separate from the app's.
+    McpSource {
+        path: common("~/.warp_cli/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["warp"],
+        label: "Warp Agent CLI",
+    },
+    McpSource {
+        path: unix("~/.config/muse/settings.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["muse"],
+        label: "Muse",
+    },
+    // Forge's global config lives in its dot-directory; its README also names
+    // ~/forge, which this registry does not declare.
+    McpSource {
+        path: common("~/.forge/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["forge"],
+        label: "Forge",
+    },
+    // Nanocoder's global .mcp.json sits in its platform config directory.
+    McpSource {
+        path: linux("~/.config/nanocoder/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
+    McpSource {
+        path: macos("Library/Preferences/nanocoder/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
+    McpSource {
+        path: windows("AppData/nanocoder/.mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
+    // The legacy home-level file, lowest priority in CodeBuddy's chain.
+    McpSource {
+        path: common("~/.codebuddy.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["codebuddy"],
+        label: "CodeBuddy (legacy)",
+    },
+    // The local overlay merges into config.toml by server name.
+    McpSource {
+        path: unix("~/.config/gptme/config.local.toml"),
+        format: McpFormat::Toml,
+        key: "mcp.servers",
+        owners: &["gptme"],
+        label: "gptme (local)",
     },
 ];
 

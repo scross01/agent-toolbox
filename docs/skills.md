@@ -1,0 +1,359 @@
+# Skills: what the scan reads
+
+Agent Toolbox lists the Agent Skills each agent can load from its global
+(`$HOME`) configuration. The engine is `crates/atb-core/src/skills.rs`; the
+directory list is `crates/atb-core/src/registry/skill_sources.rs`, and the
+shared-hub readers are `SHARED_READERS` in `crates/atb-core/src/registry.rs`.
+This document records, agent by agent, what each vendor documents for its
+user-level skill configuration and whether this build reads it.
+
+Scope is the user's home directory. Project skill folders
+(`.agents/skills/`, `.claude/skills/`, `.opencode/skills/`, … inside a
+repository) are out of scope, as they are for MCP and plugins; where a vendor
+documents only a project path, the table says so instead of inventing a home
+path.
+
+Three rules frame every row:
+
+- A source must sit under a root the owning agent declares in
+  `crates/atb-core/src/registry/agents.rs`. A vendor path outside those roots
+  is not addable without first correcting the registry.
+- A skill is a directory containing `SKILL.md`. A **flat** source lists
+  immediate children; a **catalog** source (Augure CLI, Augure Desktop,
+  MiMoCode) descends through category folders until it finds a `SKILL.md`, but
+  never into a skill's own resources.
+- A vendor's bundled library is read separately as a **built-in**: it has no
+  install record, no copy count and no drift, and never adds to the installed
+  total.
+
+## How a skill copy is identified
+
+Identity is the pair **(name, resolved real path)**. A skill reached through
+the shared hub, through a symlink into it, and through an independent copy is
+therefore classified rather than counted twice:
+
+| State | Meaning |
+|---|---|
+| single | One real path, one agent |
+| shared | One real path, several agents load it |
+| duplicate | Several real paths with identical content |
+| drift | Several real paths with different content |
+
+A broken symlink is still reported as a copy, with no content. A setting that
+switches a skill off for one app leaves the copy installed and marks it
+`disabled` for that app; the setting belongs to the app, not the copy.
+
+## What is read today
+
+| Surface | Agent | Path | Shape |
+|---|---|---|---|
+| skills | claude | `~/.claude/skills` | flat directory |
+| skills | shared | `~/.agents/skills` | flat directory, the de-facto hub |
+| skills | shared | `~/.config/agents/skills` | flat directory |
+| skills | commandcode | `~/.commandcode/skills` | flat directory |
+| skills | codex | `~/.codex/skills` | flat directory (legacy location) |
+| skills | opencode | `~/.config/opencode/skills` | flat directory |
+| skills | zot | `$ZOT_HOME/skills` (`~/Library/Application Support/zot`, `~/.local/state/zot`, `%LOCALAPPDATA%\zot`) | flat directory |
+| skills | kilo | `~/.kilocode/skills`, `~/.kilo/skills` | flat directories |
+| skills | antigravity-cli | `~/.gemini/skills`, `~/.gemini/config/skills` | flat directories |
+| skills | vibe | `~/.vibe/skills` | flat directory |
+| skills | zcode | `~/.zcode/skills` | flat directory |
+| skills | copilot | `~/.copilot/skills` | flat directory |
+| skills | factory | `~/.factory/skills` | flat directory |
+| skills | antigravity | `~/.agent/skills` | flat directory |
+| skills | crush | `~/.config/crush/skills`, `%LOCALAPPDATA%\crush\skills` | flat directories |
+| skills | kimi | `~/.kimi/skills`, `~/.kimi-code/skills` | flat directories |
+| skills | cursor | `~/.cursor/skills` | flat directory |
+| skills | omp | `~/.omp/agent/skills` | flat directory |
+| skills | pi | `~/.pi/agent/skills` | flat directory |
+| skills | amp | `~/.config/amp/skills` | flat directory |
+| skills | mimocode | `~/.config/mimocode/skills` | catalog |
+| skills | qwen | `~/.qwen/skills` | flat directory |
+| skills | poolside | `~/.config/poolside/skills` | flat directory |
+| skills | augure-cli | `~/.augure/skills` | catalog |
+| skills | augure-desktop | `~/.augure-desktop/skills` | catalog |
+| skills | hermes | `~/.hermes/skills` | flat directory |
+| skills | openhands | `~/.openhands/skills` | flat directory |
+| skills | openworker | `~/.config/coworker/skills` | flat directory |
+| skills | smallcode | `~/.smallcode/skills`, `~/.config/smallcode/skills` | flat directories |
+| skills | kiro | `~/.kiro/skills` | flat directory |
+| skills | cline | `~/.cline/skills` | flat directory |
+| skills | roocode | `~/.roo/skills` | flat directory |
+| skills | augment | `~/.augment/skills` | flat directory |
+| skills | qoder | `~/.qoder/skills` | flat directory |
+| skills | trae | `~/.trae/skills` | flat directory |
+| skills | goose | `~/.goose/skills` | flat directory (legacy) |
+| skills | zencoder | `~/.zencoder/skills` | flat directory (legacy) |
+| skills | cherry | platform `CherryStudio/Data/Agents/.claude/skills` | flat directory |
+| skills | windsurf | `~/.codeium/windsurf/skills` | flat directory |
+| skills | junie | `~/.junie/skills` | flat directory |
+| skills | codebuddy | `~/.codebuddy/skills` | flat directory |
+| skills | forge | `~/.forge/skills` | flat directory |
+| skills | grok | `~/.grok/skills` | flat directory |
+| skills | minimax | `~/.minimax/skills` | flat directory |
+| skills | devin, windsurf | `~/.config/devin/skills`, `%APPDATA%\devin\skills` | flat directories |
+| skills | tabnine | `~/.tabnine/agent/skills` | flat directory |
+| skills | rovodev | `~/.rovodev/skills` | flat directory |
+| skills | aider-desk | `~/.aider-desk/skills` | flat directory |
+| skills | openinterpreter | `~/.openinterpreter/skills` | flat directory (legacy) |
+| skills | gptme | `~/.config/gptme/skills` | flat directory |
+| skills | openclaw | `~/.openclaw/skills` | flat directory |
+| skills | jcode | `~/.jcode/skills` | flat directory |
+| skills | goose | `~/.config/goose/skills` | flat directory (platform config dir) |
+| skills | hanzo | `~/.hanzo/dev/skills`, `~/.code/skills` | flat directories |
+| skills | trae | `~/.trae-cn/skills` | flat directory (China build) |
+| skills | warp | `~/.warp/skills` | flat directory |
+| skills | continue | `~/.continue/skills` | flat directory |
+| skills | ollama | `~/.ollama/skills` | flat directory |
+| skills | muse | `~/.config/muse/skills` | flat directory |
+| skills | antigravity-cli | `~/.gemini/antigravity-cli/skills` | flat directory |
+| skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork) | flat directories |
+| built-in | minimax | `~/.minimax/.builtin-skills` | flat directory |
+| built-in | augure-cli | `~/.augure/skills/.system` | inside its catalog |
+| built-in | augure-desktop | `~/.augure-desktop/skills/.system` | inside its catalog |
+| built-in | codex | `~/.codex/skills/.system` | flat directory |
+| built-in | antigravity-cli | `~/.gemini/antigravity-cli/builtin/skills`, `…/builtin/contrib/skills` | flat directories |
+| built-in | openinterpreter | `~/.openinterpreter/skills/.system` | flat directory |
+
+### Files that switch a skill off
+
+| Agent | File | Key | Matching |
+|---|---|---|---|
+| Augure Desktop | `~/.augure-desktop/config.yaml` | `skills.disabled` | exact |
+| Codex | `~/.codex/config.toml` | `skills.config` (`path`/`name`, `enabled`) | ordered rules, last wins |
+| Hermes | `~/.hermes/config.yaml` | `skills.disabled` | exact |
+| Antigravity CLI | `~/.gemini/settings.json` | `skills.disabled` | exact |
+| Qwen Code | `~/.qwen/settings.json` | `skills.disabled` | case-insensitive |
+| Copilot CLI | `~/.copilot/settings.json` | `disabledSkills` | case-insensitive |
+| Crush | `~/.config/crush/crush.json` | `options.disabled_skills` | exact |
+| Claude Code | `~/.claude/settings.json` | `skillOverrides` | only `"off"` disables |
+| Mistral Vibe | `~/.vibe/config.toml` | `disabled_skills`, `enabled_skills` | names, globs, `re:` |
+
+A missing toggle file is not a source with unknown contents: it means nothing
+is switched off. A file that cannot be read is a finding; a file in an
+unrecognised shape makes that agent's disabled set unknown, not empty. The
+Antigravity CLI row is the scan's declaration: the vendor currently documents
+its settings at `~/.gemini/antigravity-cli/settings.json` and its skills at
+`~/.gemini/config/skills/`.
+
+## The shared hub and its readers
+
+`~/.agents/skills` is the cross-tool convention, and `~/.claude/skills` is
+read by Claude-compatible tools. `SHARED_READERS` records who loads each
+source; a row read by an agent that does not own the file is marked *shared*,
+never *owned*.
+
+| Hub | Recorded readers |
+|---|---|
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff |
+| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff |
+| `~/.codex/skills` | cursor, kimi, minimax |
+| `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
+| `~/.config/agents/skills` | amp, crush, kimi, goose, cherry |
+
+## Skills, agent by agent
+
+Status: `match` reads what the vendor documents; `missing` reads none of it;
+`partial` reads some of it; `unverified` is a declared source with no vendor
+page behind it; `none documented` means the vendor documents no user-level
+skill configuration, so an empty count is correct; `out of scope` means the
+vendor only documents project-level skills.
+
+| Agent | Documented user-level skills | Scan reads | Status | Source |
+|---|---|---|---|---|
+| aider | none | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
+| aider-desk | `~/.aider-desk/skills/` | same | match | [docs](https://aiderdesk.dev/docs/configuration/settings) |
+| amp | `~/.config/agents/skills/`, `~/.agents/skills/`, `~/.config/amp/skills/`, `~/.claude/skills/` | all four | match; `amp.skills.path` is user-chosen and not read | [docs](https://ampcode.com/docs/customize/skills) |
+| antigravity | `~/.gemini/config/skills/` (App, IDE and CLI) and legacy `~/.gemini/antigravity/skills/`; `.agent/skills` is a workspace compatibility dir | `~/.gemini/config/skills` as a shared reader, plus `~/.agent/skills` | partial: the legacy IDE path is not read, and `~/.agent` is documented as a workspace folder rather than a home-level one | [docs](https://antigravity.google/docs/ide/skills) |
+| antigravity-cli | `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.gemini/antigravity-cli/skills/` | all three | match | [docs](https://antigravity.google/docs/customization-discovery/) |
+| augure-cli | `~/.augure/skills/` (category folders) | same, as a catalog, plus `.system` built-ins | match | [docs](https://augureai.ca/docs/cli) |
+| augure-desktop | `~/.augure-desktop/skills/` (category folders) | same, as a catalog, plus `.system` built-ins | match | [docs](https://augureai.ca/docs) |
+| augment | `~/.augment/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://docs.augmentcode.com/cli/skills) |
+| cherry | app-data `Agents/.claude/skills/`, plus `~/.agents/skills` when export is on | both | match | [docs](https://cherryai.com/docs/en/advanced-basic/extensions/skills/) |
+| claude | `~/.claude/skills/` | same | match | [docs](https://code.claude.com/docs/en/skills) |
+| cline | `~/.cline/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.cline.bot/customization/skills) |
+| codebuddy | `~/.codebuddy/skills/` | same | match | [docs](https://www.codebuddy.ai/docs/cli/skills) |
+| codebuff | `~/.claude/skills/`, `~/.agents/skills/` | both, as shared readers | match | [docs](https://staging-api.freebuff.com/docs/tips/skills) |
+| codex | `~/.agents/skills/`; deprecated `~/.codex/skills/` still loads; admin `/etc/codex/skills` | the first two; the admin path is outside `$HOME` | partial | [docs](https://learn.chatgpt.com/docs/customization/overview) |
+| commandcode | `~/.commandcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://commandcode.ai/docs/skills) |
+| continue | `~/.continue/skills/` | same | match | [repo](https://github.com/continuedev/continue) |
+| copilot | `~/.copilot/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) |
+| crush | `~/.config/crush/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.config/agents/skills/` | all four | match | [docs](https://crush.charm.land/integrations/skills/) |
+| cursor | `~/.cursor/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` | all four | match | [docs](https://cursor.com/docs) |
+| deepseek-harness | none | — | none documented | [docs](https://deepseek-harness.github.io/deepseek-harness/) |
+| devin | `~/.config/devin/skills/`, `~/.agents/skills/`, `~/.codeium/<channel>/skills/`, `~/.kiro/skills/` | first two, and the windsurf channel | partial: next/insiders channels and the Kiro reader are not declared | [docs](https://docs.devin.ai/cli/extensibility/skills/overview) |
+| factory | `~/.factory/skills/`, `~/.agents/skills/`, `~/.agent/skills/` | all three | match | [docs](https://docs.factory.com/harness/skills) |
+| forge | `~/forge/skills/` (vendor README) or `~/.forge/skills/` (recovery tooling) | `~/.forge/skills` | partial: the two documented global roots disagree | [repo](https://github.com/tailcallhq/forgecode/) |
+| muse | Muse Code: `~/.config/muse/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` | `~/.config/muse/skills` and the shared hub | partial: the Claude and Codex readers are not recorded | [docs](https://meta-models.github.io/muse-code-sdk/next/guides/extend/skills/) |
+| ollama | `~/.ollama/skills/` (the agent's user skill root, per its bundled skill-creator) | same | match | [source](https://github.com/ollama/ollama/blob/main/agent/skills.go) |
+| freebuff | Desktop reads project `.agents/skills`; global skills sync through the app/cloud | no global directory | unverified | [docs](https://freebuff.com/docs/skills) |
+| freebuff-cli | `~/.agents/skills/`, `~/.claude/skills/` | both | match | [docs](https://freebuff.com/docs/skills) |
+| gptme | `~/.config/gptme/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://gptme.org/docs/skills.html) |
+| goose | `~/.agents/skills/`, `~/.claude/skills/`, `.goose/skills/`, platform config skills | all four | match | [docs](https://goose-docs.ai/docs/guides/context-engineering/using-skills/) |
+| grok | `~/.grok/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.cursor/skills/` | own dir, with the hub and Claude recorded as shared readers | partial: the Cursor-compat reader is not recorded | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
+| hanzo | `~/.agents/skills/`, `$CODE_HOME/skills/` (`~/.code/skills`), `~/.hanzo/dev/skills`, legacy `~/.codex/skills` | hub, `~/.code/skills`, `~/.hanzo/dev/skills` | partial: the legacy Codex directory is not declared | [docs](https://docs.hanzo.ai/docs/dev/usage/skills/) |
+| hermes | `~/.hermes/skills/` (category folders), `skills.external_dirs` | `~/.hermes/skills` as a catalog | match; external dirs are user-chosen and not read | [docs](https://hermesagent.com/docs/user-guide/features/skills) |
+| iflow | `~/.iflow/skills/` | same | match | [docs](https://platform.iflow.cn/en/cli/examples/skill) |
+| jan | `~/.jan/skills/`; project `~/.jan/projects/<slug>/skills`; Cowork store `<data>/agent-workspace/skills` | `~/.jan/skills` and the Cowork store | match for the user and Cowork scopes; project skills are out of scope | [docs](https://docs.jan.ai/agent/skills) |
+| jcode | `~/.jcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://jcode.sh/docs) |
+| junie | `~/.junie/skills/`, `~/.agents/skills/` | both | match | [docs](https://junie.jetbrains.com/docs/agent-skills.html) |
+| kilo | `~/.kilo/skills/`, `~/.kilocode/skills/`, `~/.agents/skills/`, `~/.claude/skills/` (compat) | all four | match | [docs](https://kilo.ai/docs/customize/skills) |
+| kimi | `~/.kimi/skills/`, `~/.kimi-code/skills/`, `~/.claude/skills/`, `~/.codex/skills/`, `~/.config/agents/skills/`, `~/.agents/skills/` | all six | match | [docs](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/skills.html) |
+| kiro | `~/.kiro/skills/`, `~/.agents/skills/` | both | match | [docs](https://kiro.dev/docs/skills/) |
+| minimax | `~/.minimax/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` | own dir, with the other three as shared readers | match | [docs](https://code.minimax.io/docs/cli/configuration) |
+| mimocode | `~/.config/mimocode/skills/` (recursive), `~/.agents/skills/`, `~/.claude/skills/` (opt-in), `~/.codex/skills/` (opt-in), built-ins under its data dir | own catalog, hub, Claude | partial: the Codex reader and the data-dir built-ins are not declared | [docs](https://mimo.xiaomi.com/mimocode/skills) |
+| nanocoder | platform config dir (`~/.config/nanocoder`, `~/Library/Preferences/nanocoder`, `%APPDATA%\nanocoder`) | same | match | [docs](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/features/skills/) |
+| omp | `~/.omp/agent/skills/`, `~/.agents/skills/`, `~/.agent/skills/` | all three | match | [docs](https://omp.sh/docs/skills) |
+| openclaw | `~/.openclaw/skills/` (managed), `~/.agents/skills/` | both | match | [docs](https://docs.openclaw.ai/skills) |
+| opencode | `~/.config/opencode/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://opencode.ai/docs/skills/) |
+| openhands | `~/.agents/skills/`, legacy `~/.openhands/skills/` | both | match | [docs](https://docs.openhands.dev/overview/skills) |
+| openinterpreter | `~/.agents/skills/`, legacy `~/.openinterpreter/skills/`, bundled `.system` | own legacy and hub | partial: bundled skills under `.system` are not declared as built-in | [docs](https://www.openinterpreter.com/docs/terminal/skills) |
+| openworker | `~/.config/coworker/skills/` | same | match | [docs](https://openworker.com) |
+| pi | `~/.pi/agent/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.pi.dev/latest/skills) |
+| poolside | `~/.config/poolside/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.poolside.ai/skills) |
+| qoder | `~/.qoder/skills/`, `~/.agents/skills/` (on by default since 1.1.11) | both | match | [docs](https://docs.qoder.com/cli/Skills.md) |
+| qwen | `~/.qwen/skills/`, `~/.agents/skills/` | both | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/) |
+| roocode | `~/.roo/skills/`, `~/.agents/skills/` | both | match | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
+| rovodev | `~/.rovodev/skills/`, `~/.agents/skills/` | both | match | [docs](https://support.atlassian.com/rovo/docs/extend-rovo-dev-cli-with-agent-skills/) |
+| smallcode | `~/.smallcode/skills/`, `~/.config/smallcode/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all four | match | [repo](https://github.com/Doorman11991/smallcode) |
+| tabnine | `~/.tabnine/agent/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/agent-skills) |
+| trae | `~/.trae/skills/`; `~/.trae-cn/skills/` (China build); `~/.agents/skills` when enabled | all three | match | [docs](https://docs.trae.cn/ide_skills) |
+| unsloth | skills stored in `studio.db` | none | unknown: a database surface, not a directory | [docs](https://unsloth.ai/docs/basics/mcp) |
+| vibe | `~/.vibe/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.mistral.ai/vibe/code/cli/skills) |
+| vscode | through the Copilot harness: `~/.copilot/skills/`, `~/.agents/skills/` | via the copilot sources | match | [docs](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
+| warp | `~/.warp/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all three | match | [docs](https://docs.warp.dev/agents/capabilities/skills/) |
+| windsurf | `~/.codeium/windsurf/skills/`, `~/.config/devin/skills/`, `~/.agents/skills/` | the first two | partial: the shared-hub reader is not recorded | [docs](https://docs.devin.ai/cli/extensibility/skills/overview) |
+| zcode | `~/.zcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://www.zcode.network/en/docs/skill/) |
+| zed | `~/.agents/skills/` | same, as a shared reader | match | [docs](https://zed.dev/docs/ai/skills.html) |
+| zencoder | `~/.agents/skills/`, `~/.claude/skills/`, legacy `~/.zencoder/skills/` | all three | match | [docs](https://docs.zencoder.ai/features/skills) |
+| zot | `$ZOT_HOME/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://www.zot.sh/docs/skills) |
+
+No user-level skill surface (a missing row is correct): aider, chatgpt, nod,
+and deepseek-harness. Aider has no skills directory: conventions are read-only
+context files loaded with `--read`.
+
+## Where discovery diverges
+
+**Remaining vendor directories with no source.** `~/.gemini/antigravity/skills`
+(the IDE's legacy path) is not read; the current `~/.gemini/config/skills` is.
+Freebuff Desktop's global read is unconfirmed (its docs describe project
+`.agents/skills` and cloud sync), and Unsloth keeps skills in `studio.db`,
+which no filesystem reader covers. Forge is the inverse case: this build reads
+`~/.forge/skills`, while the vendor README names `~/forge/skills`.
+
+**Antigravity ownership of `~/.gemini`.** The CLI owns the directory in the
+registry; the App, IDE and CLI all read `~/.gemini/config`. The IDE is recorded
+as a shared reader of `config/skills`, and its legacy
+`~/.gemini/antigravity/skills` is left unread rather than attributed to the
+CLI. `~/.agent/skills` is documented as a workspace compatibility folder but is
+read at home level, which the vendor does not confirm.
+
+**Bundled libraries.** Open Interpreter's `.system` is declared as built-in.
+MiMoCode's `~/.local/share/mimocode/builtin_skills/<version>/skills` is still
+not: every release keeps its own copy and no file names the active one, so
+declaring a version would be a guess. Those skills are simply not counted.
+
+**Environment-relocated homes are not expanded.** `VIBE_HOME`,
+`KIMI_CODE_HOME`, `MIMOCODE_HOME`, `MINIMAX_DATA_DIR`, `ZOT_HOME`,
+`PI_CODING_AGENT_DIR`, `JCODE_HOME`, `GOOSE_PATH_ROOT`, `NANOCODER_CONFIG_DIR`
+and `AIDER_DESK_HOME_DIR` all move a declared source. The scan reads the
+default location.
+
+**Recursive vendors are read one level deep.** Codex, MiMoCode, Factory,
+Command Code, Pi and OMP document recursive discovery under a skills root; the
+flat reader takes immediate children only, which misses grouped skills.
+
+## Reader shapes
+
+| Shape | Agents | Reader |
+|---|---|---|
+| Flat directory | most rows above | immediate children of the source |
+| Catalog | Augure CLI, Augure Desktop, MiMoCode | descend to `SKILL.md`, stop at a skill |
+| Built-in | MiniMax, Augure, Codex, Antigravity CLI | separate table, never counted as a copy |
+| Toggle names | Augure Desktop, Hermes, Antigravity CLI, Qwen, Copilot, Crush | exact or case-insensitive name list |
+| Toggle rules | Codex | ordered `[[skills.config]]`, last match wins |
+| Toggle overrides | Claude Code | `skillOverrides` map, `"off"` only |
+| Toggle filters | Mistral Vibe | exact, glob and `re:` patterns, allow-list wins |
+
+Still absent:
+
+| Shape | Agents | What it needs |
+|---|---|---|
+| Recursive flat scan | Codex, MiMoCode, Factory, Command Code, Pi, OMP | a depth limit that stops at `SKILL.md` |
+| Code-embedded skills | OpenCode plugins, Kilo plugins, Cline plugins | inventory by path; never parse or execute |
+| Database skills | Unsloth | a `studio.db` table reader |
+| Remote catalogs | OpenCode `skills` URLs, Kilo `skills.urls` | HTTP catalogs are user-chosen, not local files |
+
+## Local corroboration
+
+Observed on the audit machine, names only:
+
+- `~/.agents/skills` and `~/.claude/skills` both hold a `context7-mcp` skill; the
+  hub is the install target most tools share.
+- `~/.config/goose/skills` holds `find-skills`, `impeccable` and
+  `web-design-guidelines`; `~/.goose/skills` does not exist.
+- `~/.hanzo/dev/skills` holds `code-review`, `dev`, `hanzo-mcp`, `hanzo-oss`,
+  `ui`.
+- `~/.jcode/skills` holds `find-skills`; `~/.gemini/antigravity/skills` is empty.
+- `~/.augure/skills/.system` exists, and `~/.augure-desktop/skills` is present.
+- `~/.minimax/.builtin-skills` exists beside the installed `~/.minimax/skills`.
+- `~/.local/share/mimocode/builtin_skills/<version>/skills` exists for many
+  versions, none declared.
+
+No skill file was modified to produce this audit.
+
+## Evidence
+
+Vendor pages, by group:
+
+- Anthropic: [skills](https://code.claude.com/docs/en/skills),
+  [.claude directory](https://code.claude.com/docs/en/claude-directory)
+- OpenAI: [customization, skills and MCP](https://learn.chatgpt.com/docs/customization/overview)
+- OpenCode: [skills](https://opencode.ai/docs/skills/)
+- Cursor: [skills](https://cursor.com/docs)
+- GitHub: [Copilot CLI config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
+  [add skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills),
+  [VS Code agent skills](https://code.visualstudio.com/docs/agent-customization/agent-skills)
+- Google: [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/),
+  [IDE skills](https://antigravity.google/docs/ide/skills),
+  [CLI migration](https://antigravity.google/docs/cli/gcli-migration/)
+- Qwen: [skills](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/)
+- Amp: [skills](https://ampcode.com/docs/customize/skills),
+  [settings](https://ampcode.com/docs/cli/settings)
+- Goose: [skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills/)
+- Augment: [skills](https://docs.augmentcode.com/cli/skills)
+- Mistral: [Vibe skills](https://docs.mistral.ai/vibe/code/cli/skills)
+- Charm: [Crush skills](https://crush.charm.land/integrations/skills/)
+- Poolside: [skills](https://docs.poolside.ai/skills)
+- Kimi: [skills](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/skills.html)
+- ZCode: [skills](https://www.zcode.network/en/docs/skill/)
+- Factory: [skills](https://docs.factory.com/harness/skills)
+- Junie: [agent skills](https://junie.jetbrains.com/docs/agent-skills.html)
+- Cline: [skills](https://docs.cline.bot/customization/skills)
+- Roo Code: [skills](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo)
+- Kilo: [skills](https://kilo.ai/docs/customize/skills)
+- Zot: [skills](https://www.zot.sh/docs/skills)
+- Hermes: [skills](https://hermesagent.com/docs/user-guide/features/skills)
+- Command Code: [skills](https://commandcode.ai/docs/skills)
+- Pi: [skills](https://docs.pi.dev/latest/skills)
+- Oh-My-Pi: [skills](https://omp.sh/docs/skills)
+- Devin: [skills](https://docs.devin.ai/cli/extensibility/skills/overview)
+- Tabnine: [agent skills](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/agent-skills)
+- Rovo Dev: [agent skills](https://support.atlassian.com/rovo/docs/extend-rovo-dev-cli-with-agent-skills/)
+- AiderDesk: [settings](https://aiderdesk.dev/docs/configuration/settings)
+- Open Interpreter: [skills](https://www.openinterpreter.com/docs/terminal/skills)
+- gptme: [skills](https://gptme.org/docs/skills.html)
+- OpenClaw: [skills](https://docs.openclaw.ai/skills)
+- Zed: [skills](https://zed.dev/docs/ai/skills.html)
+- Warp: [skills](https://docs.warp.dev/agents/capabilities/skills/)
+- iFlow: [skills](https://platform.iflow.cn/en/cli/examples/skill)
+- Trae: [skills](https://docs.trae.cn/ide_skills)
+- MiniMax: [configuration](https://code.minimax.io/docs/cli/configuration)
+- MiMoCode: [skills](https://mimo.xiaomi.com/mimocode/skills)
+- Nanocoder: [skills](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/features/skills/)
+- Hanzo: [skills](https://docs.hanzo.ai/docs/dev/usage/skills/)
+- Jcode: [docs](https://jcode.sh/docs)
+- SmallCode: [repository](https://github.com/Doorman11991/smallcode)
+- Muse: [skills](https://meta-models.github.io/muse-code-sdk/next/guides/extend/skills/)
+- Ollama: [agent skills source](https://github.com/ollama/ollama/blob/main/agent/skills.go)
+- Forge: [repository](https://github.com/tailcallhq/forgecode/)

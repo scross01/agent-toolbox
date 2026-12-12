@@ -1164,6 +1164,58 @@ disabled = true
         assert_eq!(servers[0].1.args, vec!["-y", "@upstash/context7-mcp"]);
     }
 
+    /// AiderDesk also accepts the wrapped form, which is what its docs show:
+    /// a file declared with no key must unwrap `mcpServers` instead of reading
+    /// it as one server named `mcpServers`.
+    #[test]
+    fn a_wrapped_server_map_is_unwrapped_at_the_root() {
+        let raw = r#"{"mcpServers":{"context7":{"command":"npx","args":["-y","pkg"]}}}"#;
+        let servers = read_json(raw, "").unwrap().rows;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].0, "context7");
+        assert_eq!(servers[0].1.command.as_deref(), Some("npx"));
+    }
+
+    /// OpenCode V2 nests servers under `mcp.servers`; V1 and Kilo/MiMoCode keep
+    /// them directly under `mcp`. Both read the same.
+    #[test]
+    fn a_nested_v2_server_map_reads_like_the_flat_one() {
+        let v2 = r#"{"mcp":{"servers":{"context7":{"type":"local","command":["npx","-y","pkg"]}},"timeout":5000}}"#;
+        let read = read_json(v2, "mcp").unwrap();
+        let names: Vec<&str> = read.rows.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["context7"], "the `servers` map is the server list");
+        assert_eq!(read.rows[0].1.command.as_deref(), Some("npx"));
+
+        let v1 = r#"{"mcp":{"context7":{"type":"local","command":["npx","-y","pkg"]}}}"#;
+        let read = read_json(v1, "mcp").unwrap();
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(read.rows[0].0, "context7");
+    }
+
+    /// A server legitimately named `servers` is not a wrapper: its own entry
+    /// carries the transport fields.
+    #[test]
+    fn a_server_named_servers_is_not_unwrapped() {
+        let raw = r#"{"mcp":{"servers":{"command":"run","args":["--mode","fast"]}}}"#;
+        let read = read_json(raw, "mcp").unwrap();
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(read.rows[0].0, "servers");
+        assert_eq!(read.rows[0].1.command.as_deref(), Some("run"));
+    }
+
+    /// Jcode names the map `mcpServers` canonically and `servers` historically.
+    #[test]
+    fn either_jcode_key_spelling_is_read() {
+        for raw in [
+            r#"{"mcpServers":{"computer-use":{"command":"run"}}}"#,
+            r#"{"servers":{"computer-use":{"command":"run"}}}"#,
+        ] {
+            let read = read_json(raw, "mcpServers").unwrap();
+            assert_eq!(read.rows.len(), 1, "{raw}");
+            assert_eq!(read.rows[0].0, "computer-use");
+        }
+    }
+
     /// gptme nests its table array under `[mcp]`, so the declared key is a path.
     #[test]
     fn gptme_nested_toml_servers_are_read() {

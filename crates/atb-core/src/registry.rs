@@ -433,6 +433,17 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "devin",
             "openinterpreter",
             "openclaw",
+            // Also documented as hub readers: MiniMax Code, Tabnine, Rovo Dev,
+            // Zed, gptme, Jcode, Trae, Grok and Codebuff.
+            "minimax",
+            "tabnine",
+            "rovodev",
+            "zed",
+            "gptme",
+            "jcode",
+            "trae",
+            "grok",
+            "codebuff",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -451,6 +462,21 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "warp",
             "cherry",
             "kimi",
+            // Claude-compat is a setting in these, but on by default or
+            // documented as a supported directory: Kilo, gptme, MiniMax Code,
+            // Grok and Codebuff.
+            "kilo",
+            "gptme",
+            "minimax",
+            "grok",
+            "codebuff",
+        ],
+    ),
+    (
+        "~/.codex/skills",
+        &[
+            // Cursor, Kimi and MiniMax Code also scan Codex's skill directory.
+            "cursor", "kimi", "minimax",
         ],
     ),
     ("~/.agent/skills", &["factory", "omp"]),
@@ -458,28 +484,35 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
         "~/.config/agents/skills",
         &["amp", "crush", "kimi", "goose", "cherry"],
     ),
+    // The Antigravity App, IDE and CLI share this personal customization
+    // folder; the CLI owns the sources, the IDE reads them too.
+    ("~/.gemini/config/skills", &["antigravity"]),
+    ("~/.gemini/config/mcp_config.json", &["antigravity"]),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
     // reader here: since 19.3.0 it imports only project-level Claude, Codex and
     // OpenCode MCP config, never another tool's home-directory file.
     // Warp reads Codex's file too, once "Auto-spawn servers from third-party
     // agents" is on.
-    ("~/.codex/config.toml", &["chatgpt", "warp"]),
+    ("~/.codex/config.toml", &["chatgpt", "warp", "gptme"]),
     // MiMoCode's Claude Code MCP compatibility is on by default: it survives
     // MIMOCODE_MIMO_ONLY, and only MIMOCODE_DISABLE_CLAUDE_CODE or
     // MIMOCODE_DISABLE_CLAUDE_CODE_MCP turns it off. It merges home
     // `~/.claude.json`'s `mcpServers` into its own `mcp` map, so those servers
-    // load there too.
-    ("~/.claude.json", &["mimocode", "warp"]),
+    // load there too. gptme and Jcode also import this file.
+    ("~/.claude.json", &["mimocode", "warp", "gptme", "jcode"]),
     // Warp also reads the cross-agent `mcp.json` convention from this file.
     ("~/.agents/.mcp.json", &["warp"]),
+    // gptme imports Cursor's server list as well.
+    ("~/.cursor/mcp.json", &["gptme"]),
     (
         "~/.agents/mcp.json",
         &[
-            // Only these two read it; the rest of the `.agents` readers take
-            // the adjacent skills/ convention and nothing else.
+            // These read it; the rest of the `.agents` readers take the
+            // adjacent skills/ convention and nothing else.
             "freebuff-cli",
             "zcode",
+            "codebuff",
         ],
     ),
 ];
@@ -1001,6 +1034,37 @@ mod tests {
         assert!(agent("minimax").is_some_and(|def| def.bins.contains(&"mcode")));
     }
 
+    /// Antigravity's App, IDE and CLI share one personal config directory; the
+    /// CLI owns its sources and the IDE reads them. Its MCP file is the
+    /// dedicated profile, not the legacy inline `settings.json`. Jan's Cowork
+    /// store is the documented data path, not a plain `<data>/skills`.
+    #[test]
+    fn the_shared_antigravity_and_jan_sources_are_the_documented_ones() {
+        let mcp: Vec<&str> = super::BUILTIN_MCP_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["antigravity-cli"])
+            .map(|source| source.path.raw)
+            .collect();
+        assert!(mcp.contains(&"~/.gemini/config/mcp_config.json"), "{mcp:?}");
+        assert!(!mcp.contains(&"~/.gemini/settings.json"), "{mcp:?}");
+        assert!(super::shared_readers("~/.gemini/config/mcp_config.json").contains(&"antigravity"));
+
+        let jan: Vec<&str> = super::SKILL_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["jan"])
+            .map(|source| source.path.raw)
+            .collect();
+        assert!(
+            jan.iter().all(|path| !path.ends_with("/Jan/data/skills")),
+            "{jan:?}"
+        );
+        assert!(
+            jan.iter()
+                .any(|path| path.ends_with("Jan/data/agent-workspace/skills")),
+            "{jan:?}"
+        );
+    }
+
     /// Both installs are called Freebuff, so the labels have to carry the
     /// surface; otherwise two rows in the list read as the same product twice.
     #[test]
@@ -1031,6 +1095,7 @@ mod tests {
             "~/.config/mimocode/skills",
             "~/.augure/skills",
             "~/.augure-desktop/skills",
+            "~/.hermes/skills",
         ];
         expected.sort_unstable();
         assert_eq!(catalogs, expected);
@@ -1055,24 +1120,36 @@ mod tests {
     /// reader dropped from a list silently hides that agent's skills.
     #[test]
     fn shared_hubs_keep_their_documented_readers() {
-        for reader in ["copilot", "warp", "cherry", "junie", "hanzo"] {
+        for reader in [
+            "copilot", "warp", "cherry", "junie", "hanzo", "minimax", "tabnine", "rovodev", "zed",
+            "gptme", "jcode", "trae", "grok", "codebuff",
+        ] {
             assert!(
                 super::shared_readers("~/.agents/skills").contains(&reader),
                 "{reader} reads the .agents skills hub"
             );
         }
-        for reader in ["cursor", "augment", "warp", "cherry", "kimi"] {
+        for reader in [
+            "cursor", "augment", "warp", "cherry", "kimi", "kilo", "gptme", "minimax", "grok",
+            "codebuff",
+        ] {
             assert!(
                 super::shared_readers("~/.claude/skills").contains(&reader),
                 "{reader} reads Claude Code's skills directory"
             );
         }
+        for reader in ["cursor", "kimi", "minimax"] {
+            assert!(
+                super::shared_readers("~/.codex/skills").contains(&reader),
+                "{reader} scans Codex's skills directory"
+            );
+        }
         assert!(super::shared_readers("~/.config/agents/skills").contains(&"goose"));
-        // Only the two products that write the shared MCP file read it back;
-        // the rest of the `.agents` readers take the skills convention alone.
+        // Only the products that read the shared MCP file back are named; the
+        // rest of the `.agents` readers take the skills convention alone.
         assert_eq!(
             super::shared_readers("~/.agents/mcp.json"),
-            ["freebuff-cli", "zcode"]
+            ["freebuff-cli", "zcode", "codebuff"]
         );
     }
 

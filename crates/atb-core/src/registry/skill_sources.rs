@@ -17,6 +17,8 @@ pub(super) const CATALOG_SKILL_SOURCES: &[&str] = &[
     "~/.augure/skills",
     "~/.augure-desktop/skills",
     "~/.config/mimocode/skills",
+    // Hermes groups skills into category folders (`mlops/axolotl/SKILL.md`).
+    "~/.hermes/skills",
 ];
 
 pub const SKILL_SOURCES: &[SkillSource] = &[
@@ -211,10 +213,13 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["jan"],
         label: "Jan",
     },
+    // Jan Desktop's Cowork surface keeps its own skill store under the data
+    // folder; it does not read ~/.jan/skills. The plain `<data>/skills` had no
+    // vendor page and does not exist on the audit machine.
     SkillSource {
-        path: windows("AppData/Roaming/Jan/data/skills"),
+        path: windows("AppData/Roaming/Jan/data/agent-workspace/skills"),
         owners: &["jan"],
-        label: "Jan",
+        label: "Jan Cowork",
     },
     SkillSource {
         path: common("~/.smallcode/skills"),
@@ -317,14 +322,14 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
     // Jan's data folder carries its own /skills/ on every platform; ~/.jan is
     // the agent's user scope.
     SkillSource {
-        path: macos("~/Library/Application Support/Jan/data/skills"),
+        path: macos("~/Library/Application Support/Jan/data/agent-workspace/skills"),
         owners: &["jan"],
-        label: "Jan",
+        label: "Jan Cowork",
     },
     SkillSource {
-        path: linux("~/.local/share/Jan/data/skills"),
+        path: linux("~/.local/share/Jan/data/agent-workspace/skills"),
         owners: &["jan"],
-        label: "Jan",
+        label: "Jan Cowork",
     },
     // Forge keeps its skill library at the top of its own state directory, and
     // installs links into the shared hub there.
@@ -389,6 +394,82 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["openclaw"],
         label: "OpenClaw",
     },
+    SkillSource {
+        path: common("~/.jcode/skills"),
+        owners: &["jcode"],
+        label: "Jcode",
+    },
+    // Goose's platform config directory is a backward-compatible skill root;
+    // ~/.goose above is the older one.
+    SkillSource {
+        path: unix("~/.config/goose/skills"),
+        owners: &["goose"],
+        label: "Goose",
+    },
+    SkillSource {
+        path: common("~/.hanzo/dev/skills"),
+        owners: &["hanzo"],
+        label: "Hanzo",
+    },
+    // The Codex-derived engine's documented CODE_HOME skill root.
+    SkillSource {
+        path: common("~/.code/skills"),
+        owners: &["hanzo"],
+        label: "Hanzo",
+    },
+    SkillSource {
+        path: common("~/.trae-cn/skills"),
+        owners: &["trae"],
+        label: "Trae (China build)",
+    },
+    SkillSource {
+        path: common("~/.warp/skills"),
+        owners: &["warp"],
+        label: "Warp",
+    },
+    SkillSource {
+        path: common("~/.continue/skills"),
+        owners: &["continue"],
+        label: "Continue",
+    },
+    // Ollama's agent keeps user skills beside its models.
+    SkillSource {
+        path: common("~/.ollama/skills"),
+        owners: &["ollama"],
+        label: "Ollama",
+    },
+    SkillSource {
+        path: unix("~/.config/muse/skills"),
+        owners: &["muse"],
+        label: "Muse",
+    },
+    // The CLI-only library; config/skills and ~/.gemini/skills are declared above.
+    SkillSource {
+        path: common("~/.gemini/antigravity-cli/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity CLI",
+    },
+    SkillSource {
+        path: common("~/.iflow/skills"),
+        owners: &["iflow"],
+        label: "iFlow",
+    },
+    // Nanocoder's global skill library sits in its platform config directory.
+    SkillSource {
+        path: linux("~/.config/nanocoder/skills"),
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
+    SkillSource {
+        path: macos("Library/Preferences/nanocoder/skills"),
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
+    SkillSource {
+        path: windows("AppData/nanocoder/skills"),
+        owners: &["nanocoder"],
+        label: "Nanocoder",
+    },
 ];
 
 /// Skills a vendor ships inside its own installation, read so an agent's own
@@ -437,6 +518,13 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
         path: common("~/.gemini/antigravity-cli/builtin/contrib/skills"),
         owners: &["antigravity-cli"],
         label: "Antigravity CLI",
+    },
+    // Open Interpreter refreshes its embedded bundle here; it is a vendor
+    // cache, not a user install.
+    SkillSource {
+        path: common("~/.openinterpreter/skills/.system"),
+        owners: &["openinterpreter"],
+        label: "Open Interpreter",
     },
 ];
 

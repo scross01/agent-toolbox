@@ -357,6 +357,55 @@ fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
     jsonc::dotted_get(value, key).ok().flatten()
 }
 
+/// Whether a value carries the fields of one MCP server declaration. Used to
+/// tell a server map from a wrapper object around one.
+fn server_shaped(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(|entry| {
+        [
+            "command",
+            "url",
+            "serverUrl",
+            "httpUrl",
+            "args",
+            "env",
+            "environment",
+            "type",
+            "transport",
+        ]
+        .iter()
+        .any(|field| entry.contains_key(*field))
+    })
+}
+
+/// Descend into a vendor's extra wrapper when it is the only plausible
+/// reading: the object has a `servers`/`mcpServers` member holding a map, that
+/// member is not itself a server declaration, and no sibling looks like one.
+///
+/// OpenCode V2 nests `mcp.servers`; AiderDesk's file is
+/// `{ "mcpServers": { … } }`; Jcode's historical key is `servers`. A normal
+/// server map is unchanged, including one whose only server is named
+/// `servers`.
+fn unwrap_server_map(value: &serde_json::Value) -> &serde_json::Value {
+    let Some(object) = value.as_object() else {
+        return value;
+    };
+    for wrapper in ["servers", "mcpServers"] {
+        let Some(inner) = object.get(wrapper) else {
+            continue;
+        };
+        if !inner.is_object() || server_shaped(inner) {
+            continue;
+        }
+        let sibling_server = object
+            .iter()
+            .any(|(name, entry)| name != wrapper && server_shaped(entry));
+        if !sibling_server {
+            return inner;
+        }
+    }
+    value
+}
+
 /// One declared file's read: the rows it yields and the parts whose shape this
 /// reader does not accept. An absent key is a legitimate empty file; a key that
 /// is present but shaped differently is not, and must not look like one.
@@ -464,12 +513,22 @@ pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
     // An empty key means the file is the server map itself (AiderDesk), so the
     // root object is read instead of a member of it.
-    let found = if key.is_empty() {
+    let mut resolved = if key.is_empty() {
         Some(&value)
     } else {
         json_key(&value, key)
     };
-    let Some(found) = found else {
+    // Jcode accepts both the canonical `mcpServers` and its historical
+    // `servers`; a file may carry either spelling.
+    if resolved.is_none() {
+        let alternate = match key {
+            "mcpServers" => Some("servers"),
+            "servers" => Some("mcpServers"),
+            _ => None,
+        };
+        resolved = alternate.and_then(|alternate| json_key(&value, alternate));
+    }
+    let Some(found) = resolved else {
         if key_parent_present(&value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
@@ -477,6 +536,9 @@ pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
         }
         return Ok(Read::absent());
     };
+    // A vendor file may wrap the server map one level deeper (`mcp.servers`, or
+    // `mcpServers` at the root of a file declared with no key).
+    let found = unwrap_server_map(found);
     let Some(map) = found.as_object() else {
         if empty_shape(found) {
             return Ok(Read::absent());
