@@ -442,17 +442,26 @@ fn route(
         }
         // The journal and the undo the CLI already exposes: read-only until a
         // plan was applied, and undo consumes the entry.
-        "/api/journal" => (200, Response::json(&atb_core::write::journal())),
-        "/api/undo" => {
-            let Ok(request) = decode::<atb_core::edit::UndoRequest>(body) else {
-                return (400, Response::error("body is not an undo request"));
-            };
-            match atb_core::write::undo(request.id.as_deref()) {
-                Ok(undone) => (200, Response::json(&undone)),
-                Err(error) => (500, Response::error(&error.to_string())),
-            }
-        }
+        "/api/journal" => journal_response(&atb_core::write::data_dir()),
+        "/api/undo" => undo_response(body, &atb_core::write::data_dir()),
         _ => (404, Response::error("not found")),
+    }
+}
+
+/// The journal and undo routes over a given data directory: the listener
+/// passes the real one, and a test passes a scratch directory so it never
+/// touches the developer's journal.
+fn journal_response(data_dir: &Path) -> (u16, Response) {
+    (200, Response::json(&atb_core::write::journal_in(data_dir)))
+}
+
+fn undo_response(body: &[u8], data_dir: &Path) -> (u16, Response) {
+    let Ok(request) = decode::<atb_core::edit::UndoRequest>(body) else {
+        return (400, Response::error("body is not an undo request"));
+    };
+    match atb_core::write::undo_in(request.id.as_deref(), data_dir) {
+        Ok(undone) => (200, Response::json(&undone)),
+        Err(error) => (500, Response::error(&error.to_string())),
     }
 }
 
@@ -618,7 +627,10 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 
 #[cfg(test)]
 mod tests {
-    use super::{authorised, host_allowed, new_token, query_has_token, serve_static};
+    use super::{
+        authorised, host_allowed, journal_response, new_token, query_has_token, serve_static,
+        undo_response,
+    };
 
     /// One capability and the name it has on each shell. Both shells call the
     /// same core function, so a capability that exists on one side only is a
@@ -771,6 +783,35 @@ mod tests {
         assert!(!authorised(Some("atb_token=tt"), None, "t"));
         assert!(!authorised(None, Some("Bearer u"), "t"));
         assert!(!authorised(None, Some("t"), "t"));
+    }
+
+    /// The routes take their data directory so this runs on a scratch journal,
+    /// never the developer's: an unknown id restores nothing and is not an
+    /// error, and a body that is not an undo request is the client's mistake.
+    #[test]
+    fn the_journal_and_undo_routes_work_on_a_scratch_journal() {
+        let dir = std::env::temp_dir().join(format!("atb-serve-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        std::fs::write(
+            dir.join("journal.jsonl"),
+            "{\"id\":\"p1\",\"at\":\"1\",\"target\":\"/tmp/x\",\"backup\":\"/tmp/b\",\"op\":\"mcp.toggle\",\"kind\":\"text\"}\n",
+        )
+        .expect("a journal line");
+
+        let (status, response) = journal_response(&dir);
+        assert_eq!(status, 200);
+        let body = String::from_utf8(response.body).expect("json is utf-8");
+        assert!(body.contains("\"p1\""), "{body}");
+
+        let (status, response) = undo_response(br#"{"id":"no-such-plan"}"#, &dir);
+        assert_eq!(status, 200);
+        assert_eq!(response.body, b"0");
+
+        let (status, _) = undo_response(b"not json", &dir);
+        assert_eq!(status, 400);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
