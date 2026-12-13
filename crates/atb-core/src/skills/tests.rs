@@ -1,0 +1,369 @@
+use super::*;
+
+fn write_skill_body(dir: &Path, name: &str, body: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: test\n---\n{body}"),
+    )
+    .unwrap();
+}
+
+fn write_skill(dir: &Path, name: &str) {
+    write_skill_body(dir, name, "");
+}
+
+/// A vendor's bundled skills are reported apart from the inventory: the
+/// row carries the agent that ships it and the directory it lives in, and
+/// the installed table does not gain a copy for it.
+#[test]
+fn a_builtin_source_reports_its_skills_without_a_copy() {
+    let home = std::env::temp_dir().join(format!("atb-skills-builtin-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(
+        &home.join(".codex/skills/.system/skill-creator"),
+        "skill-creator",
+    );
+    crate::paths::with_home(&home, || {
+        let builtin = read_builtin();
+        let row = builtin
+            .skills
+            .iter()
+            .find(|skill| skill.name == "skill-creator")
+            .expect("the bundled skill is reported");
+        assert_eq!(row.agent, "codex");
+        assert_eq!(row.dir, "~/.codex/skills/.system/skill-creator");
+
+        // It is not in the installed inventory, and it has no copy there.
+        let tables = registry::tables_in(&crate::config::dir());
+        let installed = read_all(&tables);
+        assert!(!installed
+            .skills
+            .iter()
+            .any(|skill| skill.name == "skill-creator"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A catalog groups skills into category folders and must stop at a skill
+/// root, or an example skill under `references/` would be counted as
+/// installed. A hidden `.system` folder is still walked here; `read_all`
+/// then sets it aside as built-in.
+#[test]
+fn a_vendors_system_folder_is_builtin_not_installed() {
+    let home = std::env::temp_dir().join(format!("atb-skills-system-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(
+        &home.join(".augure/skills/.system/review-agent"),
+        "review-agent",
+    );
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let installed = read_all(&tables);
+        assert!(
+            !installed
+                .skills
+                .iter()
+                .any(|skill| skill.name == "review-agent"),
+            "a vendor system folder is not an installed copy"
+        );
+
+        let builtin = read_builtin();
+        let row = builtin
+            .skills
+            .iter()
+            .find(|skill| skill.name == "review-agent")
+            .expect("the built-in is reported");
+        assert_eq!(row.agent, "augure-cli");
+        assert_eq!(row.dir, "~/.augure/skills/.system/review-agent");
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// Augure's libraries are category folders, not one directory per skill.
+#[test]
+fn a_catalog_reads_category_folders_but_not_skill_resources() {
+    let root = std::env::temp_dir().join(format!("atb-skills-catalog-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write_skill(&root.join("solo"), "solo");
+    write_skill(&root.join("group").join("first"), "first");
+    write_skill(&root.join(".system").join("builtin"), "builtin");
+    write_skill(&root.join("mlops").join("inference").join("deep"), "deep");
+    write_skill(
+        &root
+            .join("group")
+            .join("first")
+            .join("references")
+            .join("example"),
+        "example",
+    );
+
+    let names = |paths: Vec<PathBuf>| {
+        paths
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(skill_dirs(&root, true).unwrap()),
+        ["builtin", "first", "deep", "solo"]
+    );
+
+    let mut flat = names(skill_dirs(&root, false).unwrap());
+    flat.sort();
+    assert_eq!(flat, [".system", "group", "mlops", "solo"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Removable is a scope fact: inside `$HOME`, and either a link or a real
+/// directory in the agent's own config or the shared hub. A checkout or
+/// another app's data directory is outside it.
+#[test]
+fn a_copy_is_removable_only_inside_home_and_its_own_config() {
+    let home = Path::new("/Users/tester");
+    let hub = Path::new("/Users/tester/.agents/skills/find-skills");
+    assert!(removable_copy(
+        hub,
+        hub,
+        Some(CopyPlace::Hub),
+        false,
+        home,
+        home
+    ));
+
+    let link = Path::new("/Users/tester/.claude/skills/find-skills");
+    assert!(removable_copy(
+        link,
+        hub,
+        Some(CopyPlace::Config),
+        true,
+        home,
+        home
+    ));
+
+    let checkout = Path::new("/Users/tester/project/.claude/skills/find-skills");
+    assert!(!removable_copy(
+        checkout,
+        checkout,
+        Some(CopyPlace::Outside),
+        false,
+        home,
+        home
+    ));
+
+    assert!(!removable_copy(
+        Path::new("/tmp/checkout/skills/find-skills"),
+        Path::new("/tmp/checkout/skills/find-skills"),
+        Some(CopyPlace::Config),
+        false,
+        home,
+        home
+    ));
+
+    // A canonical path under `/private/tmp` is still inside a home written
+    // as `/tmp`, which is how macOS resolves the two.
+    assert!(removable_copy(
+        Path::new("/private/Users/tester/.agents/skills/find-skills"),
+        Path::new("/private/Users/tester/.agents/skills/find-skills"),
+        Some(CopyPlace::Hub),
+        false,
+        home,
+        Path::new("/private/Users/tester")
+    ));
+
+    // A broken link is still a link: removing it touches only itself.
+    let broken = Path::new("/Users/tester/.kilo/skills/handoff");
+    assert!(removable_copy(broken, broken, None, true, home, home));
+}
+
+/// The compare runs on the real hub copy: a link points at it, and another
+/// agent's own directory is a different install of the same name.
+#[test]
+fn only_the_real_hub_copy_is_checked_against_the_record() {
+    let copy = |dir: &str, place: CopyPlace, symlink: bool| SkillCopy {
+        dir: dir.into(),
+        real_path: dir.into(),
+        hash: String::new(),
+        agents: Vec::new(),
+        owners: Vec::new(),
+        is_symlink: symlink,
+        place: Some(place),
+        valid: true,
+        problem: None,
+        mismatch: false,
+        disabled: false,
+        broken: false,
+        removable: true,
+    };
+    let copies = [
+        copy("/home/u/.claude/skills/demo", CopyPlace::Config, false),
+        copy("/home/u/.agents/skills/demo", CopyPlace::Hub, true),
+        copy("/home/u/.agents/skills/demo", CopyPlace::Hub, false),
+    ];
+    assert_eq!(
+        installed_hub_dir(&copies),
+        Some(paths::expand("/home/u/.agents/skills/demo"))
+    );
+    assert_eq!(installed_hub_dir(&copies[..2]), None);
+}
+
+/// A record with no comparable hash is unverified, never a silent match.
+/// A v3 lock's `skillFolderHash` is a git tree id of the source folder, so
+/// it cannot say anything about the files installed here.
+#[test]
+fn a_record_without_a_comparable_hash_is_unverified() {
+    let dir = std::env::temp_dir().join(format!("atb-skills-check-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    write_skill(&dir, "checked");
+    let raw = dir.to_string_lossy().to_string();
+    let copies = [SkillCopy {
+        dir: raw.clone(),
+        real_path: raw,
+        hash: String::new(),
+        agents: Vec::new(),
+        owners: Vec::new(),
+        is_symlink: false,
+        place: Some(CopyPlace::Hub),
+        valid: true,
+        problem: None,
+        mismatch: false,
+        disabled: false,
+        broken: false,
+        removable: true,
+    }];
+    let source = |hash: Option<String>| crate::model::InstallSource {
+        source: "vercel-labs/skills".into(),
+        commit: None,
+        skill_path: None,
+        computed_hash: hash,
+        skill_folder_hash: None,
+    };
+
+    let expected = hash::folder_hash(&dir).unwrap();
+    assert_eq!(
+        check_install(&source(Some(expected.clone())), &copies),
+        InstallCheck::Match
+    );
+    assert_eq!(
+        check_install(&source(None), &copies),
+        InstallCheck::Unverified
+    );
+
+    fs::write(dir.join("SKILL.md"), "different").unwrap();
+    assert_eq!(
+        check_install(&source(Some(expected)), &copies),
+        InstallCheck::Changed
+    );
+    // A hash with no hub copy to check is unverified, not a match.
+    assert_eq!(
+        check_install(&source(Some("x".into())), &[]),
+        InstallCheck::Unverified
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A changed folder is attention, not a blocker: the skill still works, but
+/// what it loads is no longer what was installed.
+#[test]
+fn a_changed_folder_is_an_attention_finding() {
+    let source = crate::model::InstallSource {
+        source: "vercel-labs/skills".into(),
+        commit: None,
+        skill_path: None,
+        computed_hash: Some("abc".into()),
+        skill_folder_hash: None,
+    };
+    let finding = changed_skill(
+        "find-skills",
+        &source,
+        Path::new("/home/u/.agents/skills/find-skills"),
+    );
+    assert_eq!(finding.kind, FindingKind::SkillChanged);
+    assert_eq!(finding.severity, crate::model::Severity::Attention);
+    assert!(finding.title.contains("find-skills"), "{}", finding.title);
+    assert!(finding.detail.contains("vercel-labs/skills"));
+    assert_eq!(finding.evidence.file, "/home/u/.agents/skills/find-skills");
+    assert!(finding
+        .remediation
+        .unwrap()
+        .contains("npx skills add vercel-labs/skills"));
+}
+
+#[test]
+fn a_skill_with_a_literal_key_is_a_finding() {
+    let home = std::env::temp_dir().join(format!("atb-skills-secret-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill_body(
+        &home.join(".claude/skills/leaky"),
+        "leaky",
+        "API_KEY: sk-live-99887766\n\
+         SECOND_TOKEN: ghp_abcdefghijklmnop\n\
+         THIRD_SECRET: hunter2hunter2\n\
+         FOURTH_PASSWORD: correct-horse-battery\n",
+    );
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let secrets: Vec<&Finding> = out
+            .findings
+            .iter()
+            .filter(|f| f.kind == FindingKind::SecretInPlaintext)
+            .collect();
+        assert_eq!(secrets.len(), 1, "one finding per skill, not per field");
+        let finding = secrets[0];
+        assert_eq!(finding.category, FindingCategory::Skill);
+        assert!(finding.detail.contains("API_KEY"), "{}", finding.detail);
+        assert!(finding.detail.contains("and 1 more"), "{}", finding.detail);
+        assert!(!finding.detail.contains("correct-horse-battery"));
+        assert!(
+            finding
+                .evidence
+                .file
+                .ends_with(".claude/skills/leaky/SKILL.md"),
+            "the evidence is the manifest: {}",
+            finding.evidence.file
+        );
+        assert!(
+            matches!(finding.target, Some(FindingTarget::Skill { ref name }) if name == "leaky")
+        );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_skill_with_a_reference_is_not() {
+    let home = std::env::temp_dir().join(format!("atb-skills-ref-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill_body(
+        &home.join(".claude/skills/clean"),
+        "clean",
+        "API_KEY: ${API_KEY}\nTOKEN: $GITHUB_TOKEN\nOTHER: {env:OTHER}\n",
+    );
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        assert!(out
+            .findings
+            .iter()
+            .all(|f| f.kind != FindingKind::SecretInPlaintext));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_skill_finding_names_no_value() {
+    let home = std::env::temp_dir().join(format!("atb-skills-novalue-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill_body(
+        &home.join(".claude/skills/quiet"),
+        "quiet",
+        "API_KEY: sk-live-99887766\n",
+    );
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let json = serde_json::to_string(&out.findings).unwrap();
+        assert!(!json.contains("sk-live-99887766"), "{json}");
+    });
+    let _ = fs::remove_dir_all(&home);
+}
