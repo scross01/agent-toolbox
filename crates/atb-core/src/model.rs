@@ -72,6 +72,36 @@ impl FindingKind {
     }
 }
 
+/// Which surface a finding belongs to. Assigned where the finding is
+/// created: several kinds (config errors, plaintext secrets) are raised by
+/// every surface, so this is not derivable from the kind alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingCategory {
+    Agent,
+    Skill,
+    Mcp,
+    Provider,
+    Plugin,
+    Hook,
+}
+
+impl FindingCategory {
+    /// Fixed product order for a file claimed by several surfaces: the
+    /// surface whose readers define the file's shape and whose actions can
+    /// change it comes first; the read-only surfaces follow. Lower wins.
+    pub fn ownership_rank(self) -> u8 {
+        match self {
+            FindingCategory::Mcp => 0,
+            FindingCategory::Skill => 1,
+            FindingCategory::Provider => 2,
+            FindingCategory::Plugin => 3,
+            FindingCategory::Hook => 4,
+            FindingCategory::Agent => 5,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentKind {
@@ -574,16 +604,61 @@ pub struct BuiltInSkill {
     pub lines: u64,
 }
 
+/// What a finding is about, in the form an action can use. The UI maps this
+/// to an existing plan builder; it never writes on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FindingTarget {
+    /// One agent's declaration of one server, in one file.
+    McpServer {
+        agent: String,
+        name: String,
+        file: String,
+    },
+    /// A server by name across agents, for a divergence.
+    McpServerOverview {
+        name: String,
+    },
+    /// One installed copy (directory or link).
+    SkillCopy {
+        path: String,
+    },
+    /// A skill by name, across its copies.
+    Skill {
+        name: String,
+    },
+    Agent {
+        id: String,
+    },
+    /// An application database, which the app owns: the panel names the app
+    /// that must make the change instead of re-deriving it from MCP rows.
+    AppDatabase {
+        app: String,
+        path: String,
+    },
+    /// A file with no structured action: open it.
+    File {
+        path: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
+    /// Stable across rescans: a hash of kind, file and line, not of the
+    /// wording. Empty only before `findings::finalize`.
+    pub id: String,
     pub severity: Severity,
     pub kind: FindingKind,
+    pub category: FindingCategory,
+    /// Other surfaces that raised the same problem; set when rows merge.
+    pub also_in: Vec<FindingCategory>,
     /// Registry ids of the agents this finding is about, for the row's marks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
     pub title: String,
     pub detail: String,
     pub evidence: Provenance,
+    pub target: Option<FindingTarget>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remediation: Option<String>,
 }

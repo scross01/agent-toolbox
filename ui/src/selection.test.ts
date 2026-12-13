@@ -75,19 +75,25 @@ const snapshot: Snapshot = {
   built_in_skills: [],
   findings: [
     {
+      id: "F-0000abcd",
       severity: "note",
       kind: "path_absent",
+      category: "agent",
+      also_in: [],
       title: "A path is absent",
       detail: "detail",
       evidence: { file: "~/.missing" },
+      target: null,
     },
   ],
   probes: [],
 };
 
 describe("reconcileSelection", () => {
-  it("drops a finding, whose index a rescan renumbers", () => {
-    expect(reconcileSelection({ kind: "finding", index: 0 }, snapshot)).toBeNull();
+  it("keeps a finding whose id survives a rescan, and drops a gone one", () => {
+    const kept: Selection = { kind: "finding", id: "F-0000abcd" };
+    expect(reconcileSelection(kept, snapshot)).toEqual(kept);
+    expect(reconcileSelection({ kind: "finding", id: "F-gone" }, snapshot)).toBeNull();
   });
 
   it("keeps a server whose name, agent and file still exist", () => {

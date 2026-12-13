@@ -9,8 +9,8 @@ use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
-    Agent, Counters, Finding, FindingKind, InstallState, Provenance, Severity, Snapshot, Surface,
-    UsageState,
+    Agent, Counters, Finding, FindingCategory, FindingKind, FindingTarget, InstallState,
+    Provenance, Severity, Snapshot, Surface, UsageState,
 };
 use crate::providers::ProviderReadout;
 use crate::skills::SkillsReadout;
@@ -154,6 +154,7 @@ fn assemble(
             if agent.state == InstallState::Installed && agent.sessions == Some(0) {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Agent,
                         FindingKind::UnusedAgent,
                         format!("{} is installed but has no recorded sessions", agent.name),
                         "No sessions appear in Agents View for this agent.",
@@ -163,7 +164,10 @@ fn assemble(
                         ),
                         None,
                     )
-                    .about([agent.id.clone()]),
+                    .about([agent.id.clone()])
+                    .targeting(FindingTarget::Agent {
+                        id: agent.id.clone(),
+                    }),
                 );
             }
         }
@@ -179,19 +183,23 @@ fn assemble(
             if let Some(missing) = agent.roots.first() {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Agent,
                         FindingKind::PathAbsent,
                         format!("{} has no config at {}", agent.name, missing.path),
                         "The agent is installed but this registry path does not exist.",
                         Provenance::new(missing.path.clone(), None),
                         None,
                     )
-                    .about([agent.id.clone()]),
+                    .about([agent.id.clone()])
+                    .targeting(FindingTarget::Agent {
+                        id: agent.id.clone(),
+                    }),
                 );
             }
         }
     }
 
-    findings::sort(&mut findings);
+    findings::finalize(&mut findings);
 
     let blockers = findings
         .iter()
@@ -688,6 +696,7 @@ mod tests {
         let mcp = McpReadout {
             servers: vec![server("a", false), server("gone", true)],
             findings: vec![Finding::new(
+                FindingCategory::Agent,
                 FindingKind::SecretInPlaintext,
                 "a: secret",
                 "d",

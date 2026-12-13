@@ -163,7 +163,7 @@ export function FindingRow({
 }
 
 /// The full findings array plus a display limit: callers must never slice, or a
-/// selection index would be relative to the truncation. Indices stay global.
+/// selection would be relative to the truncation. Ids stay global.
 export function FindingList({
   findings,
   agents,
@@ -178,7 +178,7 @@ export function FindingList({
   findings: Finding[];
   agents?: Agent[];
   selection: Selection;
-  onSelect: (index: number) => void;
+  onSelect: (finding: Finding) => void;
   onAction: (finding: Finding) => void;
   onCompare?: (finding: Finding) => void;
   showSeverity?: boolean;
@@ -187,15 +187,12 @@ export function FindingList({
   /** Rows to show; the array itself stays complete. */
   limit?: number;
 }) {
-  // One pass builds both the per-severity groups and the position map: the
-  // groups used to re-filter the whole list per severity, and each row looked
-  // its index up with indexOf.
   const groups: Array<{ severity: Severity; label: string }> = [
     { severity: "blocker", label: "Blockers" },
     { severity: "attention", label: "Attention" },
     { severity: "note", label: "Notes" },
   ];
-  const { grouped, position } = useMemo(() => {
+  const grouped = useMemo(() => {
     const shown = limit === undefined ? findings : findings.slice(0, limit);
     const by = new Map<Severity, Finding[]>([
       ["blocker", []],
@@ -203,11 +200,9 @@ export function FindingList({
       ["note", []],
     ]);
     for (const finding of shown) by.get(finding.severity)?.push(finding);
-    return {
-      grouped: by,
-      position: new Map(findings.map((finding, index) => [finding, index])),
-    };
+    return by;
   }, [findings, limit]);
+  const selectedId = selection?.kind === "finding" ? selection.id : null;
   return (
     <div>
       {groups.map(({ severity, label }) => {
@@ -226,21 +221,18 @@ export function FindingList({
                 </span>
               ) : null}
             </div>
-            {group.map((finding) => {
-              const index = position.get(finding) ?? 0;
-              return (
-                <FindingRow
-                  key={`${finding.kind}-${finding.evidence.file}-${index}`}
-                  finding={finding}
-                  agents={agents}
-                  selected={selection?.kind === "finding" && selection.index === index}
-                  onSelect={() => onSelect(index)}
-                  onAction={() => onAction(finding)}
-                  onCompare={onCompare ? () => onCompare(finding) : undefined}
-                  showSeverityWord={showSeverity}
-                />
-              );
-            })}
+            {group.map((finding) => (
+              <FindingRow
+                key={finding.id}
+                finding={finding}
+                agents={agents}
+                selected={finding.id === selectedId}
+                onSelect={() => onSelect(finding)}
+                onAction={() => onAction(finding)}
+                onCompare={onCompare ? () => onCompare(finding) : undefined}
+                showSeverityWord={showSeverity}
+              />
+            ))}
           </div>
         );
       })}

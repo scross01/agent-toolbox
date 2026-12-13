@@ -4,11 +4,15 @@ import { createElement } from "react";
 import type { Finding, Skill } from "./types";
 
 const SECRET: Finding = {
+  id: "F-0000a001",
   severity: "blocker",
   kind: "secret_in_plaintext",
+  category: "mcp",
+  also_in: [],
   title: "example holds a plaintext credential",
   detail: "headers.Authorization in ~/.codex/config.toml.",
   evidence: { file: "~/.codex/config.toml", path: "/home/test/.codex/config.toml", line: 80 },
+  target: { kind: "mcp_server", agent: "codex", name: "example", file: "~/.codex/config.toml" },
   agents: ["codex"],
 };
 
@@ -36,20 +40,28 @@ afterEach(() => {
 });
 
 const DRIFT: Finding = {
+  id: "F-0000a002",
   severity: "attention",
   kind: "skill_drift",
+  category: "skill",
+  also_in: [],
   title: "skill `example` has diverged across agents",
   detail: "2 distinct copies with different content.",
   evidence: { file: "/home/test/.agents/skills/example" },
+  target: { kind: "skill", name: "example" },
   agents: ["claude", "codex"],
 };
 
 const INVALID: Finding = {
+  id: "F-0000a003",
   severity: "attention",
   kind: "invalid_frontmatter",
+  category: "skill",
+  also_in: [],
   title: "skill `example` has invalid frontmatter",
   detail: "missing name or description",
   evidence: { file: "/home/test/.agents/skills/example/SKILL.md", line: 1 },
+  target: { kind: "skill", name: "example" },
 };
 
 async function renderRow(finding: Finding, withCompare: boolean) {

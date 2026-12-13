@@ -185,7 +185,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             agents={snapshot.agents}
             totals={totals}
             selection={selection}
-            onSelect={(index) => onSelect({ kind: "finding", index })}
+            onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
             onCompare={(finding) =>
               openComparedSkill(snapshot.skills, finding, onSelect, onNavigate, () =>

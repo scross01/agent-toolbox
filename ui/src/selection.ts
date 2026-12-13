@@ -2,13 +2,15 @@ import type { Selection, Snapshot } from "./types";
 import { providerKey } from "./view-shared";
 
 /// The selection after a new snapshot, or null when what it named is gone.
-/// A finding is selected by array index, which a rescan renumbers, so it is
-/// always dropped rather than re-pointed at a different finding.
+/// A finding is selected by the core's stable id, so a rescan keeps it while
+/// the finding is still there.
 export function reconcileSelection(selection: Selection, snapshot: Snapshot): Selection {
   if (!selection) return null;
   switch (selection.kind) {
     case "finding":
-      return null;
+      return snapshot.findings.some((finding) => finding.id === selection.id)
+        ? selection
+        : null;
     case "agent":
       return snapshot.agents.some((a) => a.id === selection.id) ? selection : null;
     case "server":

@@ -81,15 +81,17 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
                     });
                     findings.push(
                         Finding::new(
+                            FindingCategory::Provider,
                             FindingKind::ConfigUnreadable,
                             format!("{} database cannot be read", source.label),
                             format!(
                                 "{display}: {detail}. Its model providers are unknown, not zero."
                             ),
-                            Provenance::new(display, None),
+                            Provenance::new(display.clone(), None),
                             None,
                         )
-                        .about([source.agent]),
+                        .about([source.agent])
+                        .targeting(FindingTarget::File { path: display }),
                     );
                     note_unknown(&mut unknown, source.agent);
                 }
@@ -102,16 +104,18 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
                     });
                     findings.push(
                         Finding::new(
+                            FindingCategory::Provider,
                             FindingKind::ConfigUnrecognised,
                             format!(
                                 "{} model providers are in an unrecognised shape",
                                 source.label
                             ),
                             format!("{display}: {detail}"),
-                            Provenance::new(display, None),
+                            Provenance::new(display.clone(), None),
                             None,
                         )
-                        .about([source.agent]),
+                        .about([source.agent])
+                        .targeting(FindingTarget::File { path: display }),
                     );
                     note_unknown(&mut unknown, source.agent);
                 }
@@ -147,13 +151,15 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
                 });
                 findings.push(
                     Finding::new(
+                        FindingCategory::Provider,
                         FindingKind::ConfigUnreadable,
                         format!("{} config cannot be read", source.label),
                         format!("{display}: {err}. Its model providers are unknown, not zero."),
-                        Provenance::new(display, None),
+                        Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about([source.agent]),
+                    .about([source.agent])
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut unknown, source.agent);
                 continue;
@@ -175,42 +181,48 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
             Err(ReadErr::Schema(detail)) => {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Provider,
                         FindingKind::ConfigUnreadable,
                         format!("{} config cannot be read", source.label),
                         format!("{display}: {detail}. Its model providers are unknown, not zero."),
-                        Provenance::new(display, None),
+                        Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about([source.agent]),
+                    .about([source.agent])
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut unknown, source.agent);
             }
             Err(ReadErr::Parse(detail)) => {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Provider,
                         FindingKind::ConfigUnparseable,
                         format!("{} config does not parse", source.label),
                         format!("{display}: {detail}. Its model providers are unknown, not zero."),
-                        Provenance::new(display, None),
+                        Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about([source.agent]),
+                    .about([source.agent])
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut unknown, source.agent);
             }
             Err(ReadErr::Shape(detail)) => {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Provider,
                         FindingKind::ConfigUnrecognised,
                         format!(
                             "{} model providers are in an unrecognised shape",
                             source.label
                         ),
                         format!("{display}: {detail}. Its model providers are unknown, not empty."),
-                        Provenance::new(display, None),
+                        Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about([source.agent]),
+                    .about([source.agent])
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut unknown, source.agent);
             }
@@ -247,6 +259,7 @@ pub(in crate::providers) fn dedupe(
         if let Some(field) = &item.inline_secret {
             findings.push(
                 Finding::new(
+                    FindingCategory::Provider,
                     FindingKind::SecretInPlaintext,
                     format!("{} holds a plaintext credential", item.decl.name),
                     format!(
@@ -256,7 +269,15 @@ pub(in crate::providers) fn dedupe(
                     item.decl.source.clone(),
                     None,
                 )
-                .about([item.decl.agent.clone()]),
+                .about([item.decl.agent.clone()])
+                .targeting(FindingTarget::File {
+                    path: item
+                        .decl
+                        .source
+                        .path
+                        .clone()
+                        .unwrap_or_else(|| item.decl.source.file.clone()),
+                }),
             );
         }
         let decl = item.decl;

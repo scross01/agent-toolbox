@@ -2,7 +2,10 @@
 //! Read-only. Every row carries provenance and redacted text only.
 
 use crate::jsonc;
-use crate::model::{Finding, FindingKind, Hook, Plugin, Probe, ProbeResult, Provenance};
+use crate::model::{
+    Finding, FindingCategory, FindingKind, FindingTarget, Hook, Plugin, Probe, ProbeResult,
+    Provenance,
+};
 use crate::registry::{self, HookFormat, PluginFormat};
 use crate::secrets;
 use serde_json::Value;
@@ -265,6 +268,14 @@ fn note_unknown(unknown: &mut Vec<String>, owners: &[&str]) {
     }
 }
 
+/// Who a source belongs to, and which finding category its failures carry:
+/// the two facts every reader passes together.
+#[derive(Clone, Copy)]
+struct Claim<'a> {
+    owners: &'a [&'a str],
+    category: FindingCategory,
+}
+
 fn read_source(
     probes: &mut Vec<Probe>,
     findings: &mut Vec<Finding>,
@@ -272,7 +283,7 @@ fn read_source(
     label: &str,
     noun: &str,
     path: &Path,
-    owners: &[&str],
+    claim: Claim,
 ) -> Option<FileRead> {
     let display = crate::paths::display(path);
     match fs::read_to_string(path) {
@@ -308,15 +319,17 @@ fn read_source(
             });
             findings.push(
                 Finding::new(
+                    claim.category,
                     FindingKind::ConfigUnreadable,
                     format!("{label} {noun} config cannot be read"),
                     format!("{display}: {err}. Its {noun} are unknown, not zero."),
-                    Provenance::new(display, None),
+                    Provenance::new(display.clone(), None),
                     None,
                 )
-                .about(owners.iter().copied()),
+                .about(claim.owners.iter().copied())
+                .targeting(FindingTarget::File { path: display }),
             );
-            note_unknown(unknown, owners);
+            note_unknown(unknown, claim.owners);
             None
         }
     }
@@ -328,19 +341,23 @@ fn unparseable(
     label: &str,
     noun: &str,
     display: &str,
-    owners: &[&str],
+    claim: Claim,
 ) {
     findings.push(
         Finding::new(
+            claim.category,
             FindingKind::ConfigUnparseable,
             format!("{label} {noun} config does not parse"),
             format!("{display}: the file has a syntax error. Its {noun} are unknown, not zero."),
             Provenance::new(display.to_string(), None),
             None,
         )
-        .about(owners.iter().copied()),
+        .about(claim.owners.iter().copied())
+        .targeting(FindingTarget::File {
+            path: display.to_string(),
+        }),
     );
-    note_unknown(unknown, owners);
+    note_unknown(unknown, claim.owners);
 }
 
 /// The source a finding is about: enough to name it without a long argument
@@ -349,7 +366,7 @@ struct SourceContext<'a> {
     label: &'a str,
     noun: &'a str,
     display: &'a str,
-    owners: &'a [&'a str],
+    claim: Claim<'a>,
 }
 
 fn unrecognised(
@@ -369,6 +386,7 @@ fn unrecognised(
     probes[probe_at].detail = Some(detail.clone());
     findings.push(
         Finding::new(
+            source.claim.category,
             FindingKind::ConfigUnrecognised,
             format!(
                 "{} {} config has an unrecognised shape",
@@ -378,9 +396,12 @@ fn unrecognised(
             Provenance::new(source.display.to_string(), None),
             None,
         )
-        .about(source.owners.iter().copied()),
+        .about(source.claim.owners.iter().copied())
+        .targeting(FindingTarget::File {
+            path: source.display.to_string(),
+        }),
     );
-    note_unknown(unknown, source.owners);
+    note_unknown(unknown, source.claim.owners);
 }
 
 fn secret_finding(
@@ -388,7 +409,7 @@ fn secret_finding(
     label: &str,
     noun: &str,
     display: &str,
-    owners: &[&str],
+    claim: Claim,
     entries: usize,
     fields: &[String],
 ) {
@@ -396,6 +417,7 @@ fn secret_finding(
     let fields = fields.join(", ");
     findings.push(
         Finding::new(
+            claim.category,
             FindingKind::SecretInPlaintext,
             format!("{label} {noun} hold plaintext credentials"),
             format!(
@@ -408,7 +430,10 @@ fn secret_finding(
                     .into(),
             ),
         )
-        .about(owners.iter().copied()),
+        .about(claim.owners.iter().copied())
+        .targeting(FindingTarget::File {
+            path: display.to_string(),
+        }),
     );
 }
 
@@ -591,7 +616,10 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
             source.label,
             "plugins",
             &path,
-            source.owners,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
         ) else {
             continue;
         };
@@ -613,7 +641,10 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
                     source.label,
                     "plugins",
                     &file.display,
-                    source.owners,
+                    Claim {
+                        owners: source.owners,
+                        category: FindingCategory::Plugin,
+                    },
                 );
                 continue;
             }
@@ -707,7 +738,10 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
                     label: source.label,
                     noun: "plugins",
                     display: &file.display,
-                    owners: source.owners,
+                    claim: Claim {
+                        owners: source.owners,
+                        category: FindingCategory::Plugin,
+                    },
                 },
                 Some(&bad_keys.join(", ")),
             );
@@ -721,7 +755,10 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
                 source.label,
                 "plugin entries",
                 &file.display,
-                source.owners,
+                Claim {
+                    owners: source.owners,
+                    category: FindingCategory::Plugin,
+                },
                 entries,
                 &fields,
             );
@@ -797,13 +834,17 @@ fn read_plugin_directory(
             });
             out.findings.push(
                 Finding::new(
+                    FindingCategory::Plugin,
                     FindingKind::ConfigUnreadable,
                     format!("{} plugins config cannot be read", source.label),
                     format!("{display}: {err}. Its plugins are unknown, not zero."),
                     Provenance::new(display.to_string(), None),
                     None,
                 )
-                .about(source.owners.iter().copied()),
+                .about(source.owners.iter().copied())
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                }),
             );
             note_unknown(&mut out.unknown, source.owners);
             return;
@@ -876,7 +917,10 @@ fn read_plugin_directory(
             source.label,
             "plugin entries",
             display,
-            source.owners,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
             entries,
             &fields,
         );
@@ -1104,7 +1148,10 @@ fn report_bad_hooks(
             label: source.label,
             noun: "hooks",
             display,
-            owners: source.owners,
+            claim: Claim {
+                owners: source.owners,
+                category: FindingCategory::Hook,
+            },
         },
         Some(&bad_events.join(", ")),
     );
@@ -1144,7 +1191,10 @@ fn read_hook_file(
         source.label,
         "hooks",
         path,
-        source.owners,
+        Claim {
+            owners: source.owners,
+            category: FindingCategory::Hook,
+        },
     ) else {
         return false;
     };
@@ -1157,7 +1207,10 @@ fn read_hook_file(
                 source.label,
                 "hooks",
                 &file.display,
-                source.owners,
+                Claim {
+                    owners: source.owners,
+                    category: FindingCategory::Hook,
+                },
             );
             false
         }
@@ -1181,7 +1234,10 @@ fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, pat
         source.label,
         "hooks",
         path,
-        source.owners,
+        Claim {
+            owners: source.owners,
+            category: FindingCategory::Hook,
+        },
     ) else {
         return;
     };
@@ -1194,7 +1250,10 @@ fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, pat
                 source.label,
                 "hooks",
                 &file.display,
-                source.owners,
+                Claim {
+                    owners: source.owners,
+                    category: FindingCategory::Hook,
+                },
             );
             return;
         }
@@ -1212,7 +1271,10 @@ fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, pat
                 label: source.label,
                 noun: "hooks",
                 display: &file.display,
-                owners: source.owners,
+                claim: Claim {
+                    owners: source.owners,
+                    category: FindingCategory::Hook,
+                },
             },
             source.keys.first().copied(),
         );
@@ -1259,13 +1321,17 @@ fn read_hook_directory(
             });
             out.findings.push(
                 Finding::new(
+                    FindingCategory::Hook,
                     FindingKind::ConfigUnreadable,
                     format!("{} hooks config cannot be read", source.label),
                     format!("{display}: {err}. Its hooks are unknown, not zero."),
                     Provenance::new(display.to_string(), None),
                     None,
                 )
-                .about(source.owners.iter().copied()),
+                .about(source.owners.iter().copied())
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                }),
             );
             note_unknown(&mut out.unknown, source.owners);
             return;

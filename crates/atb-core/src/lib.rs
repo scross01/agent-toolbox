@@ -83,6 +83,7 @@ mod tests {
             hooks: Vec::new(),
             findings: vec![
                 Finding::new(
+                    FindingCategory::Agent,
                     FindingKind::UnusedAgent,
                     "n",
                     "d",
@@ -90,6 +91,7 @@ mod tests {
                     None,
                 ),
                 Finding::new(
+                    FindingCategory::Agent,
                     FindingKind::SecretInPlaintext,
                     "b",
                     "d",

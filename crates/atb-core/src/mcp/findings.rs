@@ -1,7 +1,10 @@
 //! Findings about the MCP rows: where agents disagree, and which values the
 //! readers had to redact.
 
-use crate::model::{Finding, FindingKind, McpServer, ProbeResult, Provenance, Transport};
+use crate::model::{
+    Finding, FindingCategory, FindingKind, FindingTarget, McpServer, ProbeResult, Provenance,
+    Transport,
+};
 use crate::secrets;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,12 +29,16 @@ pub(super) fn unrecognised_shape(
         "Its servers are unknown, not zero."
     };
     let finding = Finding::new(
+        FindingCategory::Mcp,
         FindingKind::ConfigUnrecognised,
         format!("{label} config sets its servers in a shape Agent Toolbox cannot read"),
         format!("{display}: {detail}. {consequence}"),
         Provenance::new(display.to_string(), None),
         Some("Rewrite the entry in the shape its vendor documents, or remove the section.".into()),
-    );
+    )
+    .targeting(FindingTarget::File {
+        path: display.to_string(),
+    });
     (probe, detail, finding)
 }
 
@@ -73,6 +80,7 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
             .collect();
         findings.push(
             Finding::new(
+                FindingCategory::Mcp,
                 FindingKind::McpDivergent,
                 format!("{name} is defined differently across agents"),
                 format!(
@@ -83,7 +91,10 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
                 group[0].source.clone(),
                 None,
             )
-            .about(agents.iter().copied()),
+            .about(agents.iter().copied())
+            .targeting(FindingTarget::McpServerOverview {
+                name: name.to_string(),
+            }),
         );
         labels.insert(name.to_string(), fields);
     }
@@ -226,6 +237,7 @@ pub(super) fn secret_finding(server: &McpServer, display: &str, _raw: &str) -> O
     // produced wrong line numbers for TOML, where keys are unquoted.
     Some(
         Finding::new(
+            FindingCategory::Mcp,
             FindingKind::SecretInPlaintext,
             format!("{} holds a plaintext credential", server.name),
             format!(
@@ -236,6 +248,11 @@ pub(super) fn secret_finding(server: &McpServer, display: &str, _raw: &str) -> O
             server.source.clone(),
             None,
         )
-        .about([server.agent.clone()]),
+        .about([server.agent.clone()])
+        .targeting(FindingTarget::McpServer {
+            agent: server.agent.clone(),
+            name: server.name.clone(),
+            file: server.source.file.clone(),
+        }),
     )
 }

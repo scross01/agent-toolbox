@@ -6,8 +6,8 @@
 //! the same real path is *shared*, never duplicated.
 
 use crate::model::{
-    BuiltInSkill, CopyPlace, Finding, FindingKind, InstallCheck, Probe, ProbeResult, Provenance,
-    Skill, SkillCopy, SkillState,
+    BuiltInSkill, CopyPlace, Finding, FindingCategory, FindingKind, FindingTarget, InstallCheck,
+    Probe, ProbeResult, Provenance, Skill, SkillCopy, SkillState,
 };
 use crate::paths;
 use crate::registry;
@@ -90,6 +90,7 @@ pub fn read_builtin() -> BuiltInReadout {
                 });
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::ConfigUnreadable,
                         format!("{} built-in skills cannot be read", source.label),
                         format!("{display}: {err}. Its bundled skills are unknown, not none."),
@@ -202,6 +203,7 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
             Err(err) => {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::ConfigUnreadable,
                         format!("{} skill settings cannot be read", source.label),
                         format!("{display}: {err}"),
@@ -255,6 +257,7 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
             Err(detail) => {
                 findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::ConfigUnrecognised,
                         format!(
                             "{} skill settings are in a shape Agent Toolbox cannot read",
@@ -341,6 +344,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 });
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::ConfigUnreadable,
                         format!("{} skills directory cannot be read", source.label),
                         format!("{display}: {err}"),
@@ -379,6 +383,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                     Err(_) => {
                         out.findings.push(
                             Finding::new(
+                                FindingCategory::Skill,
                                 FindingKind::BrokenSymlink,
                                 format!("{} is a broken symlink", paths::display(&path)),
                                 format!(
@@ -388,7 +393,10 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                                 Provenance::new(paths::display(&path), None),
                                 Some(format!("rm {}", shell_quote(&path.display().to_string()))),
                             )
-                            .about(source.owners.iter().copied()),
+                            .about(source.owners.iter().copied())
+                            .targeting(FindingTarget::SkillCopy {
+                                path: paths::display(&path),
+                            }),
                         );
                         // The link is still evidence. Report it as a copy with no
                         // content so the row can show the broken link itself.
@@ -461,6 +469,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
             if !front.valid {
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::InvalidFrontmatter,
                         format!("skill `{}` has invalid frontmatter", dir_name),
                         front
@@ -470,11 +479,15 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                         Provenance::new(paths::display(&manifest), Some(1)),
                         None,
                     )
-                    .about(source.owners.iter().copied()),
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::Skill {
+                        name: dir_name.to_string(),
+                    }),
                 );
             } else if front.mismatch {
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Skill,
                         FindingKind::InvalidFrontmatter,
                         format!("skill `{}` name does not match its directory", dir_name),
                         format!(
@@ -484,7 +497,10 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                         Provenance::new(paths::display(&manifest), Some(1)),
                         None,
                     )
-                    .about(source.owners.iter().copied()),
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::Skill {
+                        name: dir_name.to_string(),
+                    }),
                 );
             }
 
@@ -599,6 +615,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
         match state {
             SkillState::Drift => out.findings.push(
                 Finding::new(
+                    FindingCategory::Skill,
                     FindingKind::SkillDrift,
                     format!("skill `{name}` has diverged across agents"),
                     format!(
@@ -609,10 +626,14 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                     Provenance::new(real_paths[0].to_string(), None),
                     None,
                 )
-                .about(owners.iter().cloned()),
+                .about(owners.iter().cloned())
+                .targeting(FindingTarget::Skill {
+                    name: name.to_string(),
+                }),
             ),
             SkillState::Duplicate => out.findings.push(
                 Finding::new(
+                    FindingCategory::Skill,
                     FindingKind::SkillDuplicate,
                     format!("skill `{name}` is duplicated"),
                     format!(
@@ -623,7 +644,10 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                     Provenance::new(real_paths[0].to_string(), None),
                     None,
                 )
-                .about(owners.iter().cloned()),
+                .about(owners.iter().cloned())
+                .targeting(FindingTarget::Skill {
+                    name: name.to_string(),
+                }),
             ),
             _ => {}
         }
@@ -707,6 +731,7 @@ fn check_install(source: &crate::model::InstallSource, copies: &[SkillCopy]) -> 
 /// The detail says what changed, not how much: a hash mismatch has one cause.
 fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -> Finding {
     Finding::new(
+        FindingCategory::Skill,
         FindingKind::SkillChanged,
         format!("skill `{name}` no longer matches its install record"),
         format!(
@@ -720,6 +745,9 @@ fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -
             source.source
         )),
     )
+    .targeting(FindingTarget::Skill {
+        name: name.to_string(),
+    })
 }
 
 /// Find the skill copy stored at `path`, as the panel shows it. An exact match

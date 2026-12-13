@@ -140,10 +140,10 @@ export function demoSnapshot(): Snapshot {
     plugins,
     hooks,
     findings: [
-      { severity: "blocker" as const, kind: "secret_in_plaintext" as const, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml. The value is redacted everywhere Agent Toolbox reports it.", evidence: { file: "~/.codex/config.toml", line: 80 } },
-      { severity: "attention" as const, kind: "skill_drift" as const, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
-      { severity: "attention" as const, kind: "mcp_divergent" as const, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
-      { severity: "note" as const, kind: "unused_agent" as const, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
+      { id: "F-1a2b3c01", severity: "blocker" as const, kind: "secret_in_plaintext" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server" as const, agent: "codex", name: "context7", file: "~/.codex/config.toml" }, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml. The value is redacted everywhere Agent Toolbox reports it.", evidence: { file: "~/.codex/config.toml", line: 80 } },
+      { id: "F-1a2b3c02", severity: "attention" as const, kind: "skill_drift" as const, category: "skill" as const, also_in: [], target: { kind: "skill" as const, name: "tabletop" }, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
+      { id: "F-1a2b3c03", severity: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
+      { id: "F-1a2b3c04", severity: "note" as const, kind: "unused_agent" as const, category: "agent" as const, also_in: [], target: { kind: "agent" as const, id: "cursor" }, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
     ],
     probes: [
       { path: "~/.claude.json", label: "Claude Code", result: "found" as const },

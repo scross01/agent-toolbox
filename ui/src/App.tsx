@@ -146,7 +146,8 @@ export default function App() {
           ? { ...next, snapshot: mergeUsage(next.snapshot, next.snapshot.usage) }
           : next,
       );
-      // A rescan renumbers findings, so what the selection named may be gone.
+      // A rescan can remove a finding; its id decides whether the selection
+      // still names one.
       setSelection((current) => reconcileSelection(current, next.snapshot));
     } catch (error) {
       if (mine !== scanGeneration.current) return;

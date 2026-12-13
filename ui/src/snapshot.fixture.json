@@ -213,8 +213,13 @@
   ],
   "findings": [
     {
+      "id": "F-0123abc4",
       "severity": "blocker",
       "kind": "config_unreadable",
+      "category": "mcp",
+      "also_in": [
+        "provider"
+      ],
       "agents": [
         "contract-agent"
       ],
@@ -223,6 +228,11 @@
       "evidence": {
         "file": "~/.contract/mcp.json",
         "line": 1
+      },
+      "target": {
+        "kind": "app_database",
+        "app": "Contract",
+        "path": "~/.contract/data.db"
       },
       "remediation": "Rewrite the file."
     }

@@ -21,7 +21,9 @@ use readers::{
 /// asking.
 pub(crate) use readers::{nod_connect, NodRead};
 
-use crate::model::{Finding, FindingKind, McpServer, Probe, ProbeResult, Provenance};
+use crate::model::{
+    Finding, FindingCategory, FindingKind, FindingTarget, McpServer, Probe, ProbeResult, Provenance,
+};
 use crate::registry::{self, McpDbKind, McpFormat};
 use std::fs;
 
@@ -116,13 +118,15 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
             Err(_detail) => {
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Mcp,
                         FindingKind::ConfigUnparseable,
                         format!("{} config does not parse", source.label),
                         format!("{display}: the file has a syntax error. Its servers are unknown, not zero."),
                         Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about(source.owners.iter().copied()),
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut out, source.owners);
             }
@@ -172,13 +176,15 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
             Err(_detail) => {
                 out.findings.push(
                     Finding::new(
+                        FindingCategory::Mcp,
                         FindingKind::ConfigUnparseable,
                         format!("{} config does not parse", source.label),
                         format!("{display}: the file has a syntax error. Its servers are unknown, not zero."),
-                        Provenance::new(display, None),
+                        Provenance::new(display.clone(), None),
                         None,
                     )
-                    .about(source.owners.iter().copied()),
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::File { path: display }),
                 );
                 note_unknown(&mut out, source.owners);
             }
@@ -292,13 +298,18 @@ fn unreadable(
     if finding {
         out.findings.push(
             Finding::new(
+                FindingCategory::Mcp,
                 FindingKind::ConfigUnreadable,
                 format!("{} database cannot be read", source.label),
                 format!("{display}: {detail}. Its servers are unknown, not zero."),
                 Provenance::new(display.to_string(), None),
                 None,
             )
-            .about(source.owners.iter().copied()),
+            .about(source.owners.iter().copied())
+            .targeting(FindingTarget::AppDatabase {
+                app: source.label.to_string(),
+                path: display.to_string(),
+            }),
         );
     }
 }
@@ -385,13 +396,15 @@ fn read_file(
             });
             out.findings.push(
                 Finding::new(
+                    FindingCategory::Mcp,
                     FindingKind::ConfigUnreadable,
                     format!("{label} config cannot be read"),
                     format!("{display}: {err}"),
-                    Provenance::new(display, None),
+                    Provenance::new(display.clone(), None),
                     None,
                 )
-                .about(owners.iter().copied()),
+                .about(owners.iter().copied())
+                .targeting(FindingTarget::File { path: display }),
             );
             note_unknown(out, owners);
             None

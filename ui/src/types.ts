@@ -302,14 +302,33 @@ export interface SkillManifest {
   built_in?: { agent: string };
 }
 
+/** Which surface a finding belongs to, assigned by the core. */
+export type FindingCategory = "agent" | "skill" | "mcp" | "provider" | "plugin" | "hook";
+
+/** What a finding is about, in the form an action can use. */
+export type FindingTarget =
+  | { kind: "mcp_server"; agent: string; name: string; file: string }
+  | { kind: "mcp_server_overview"; name: string }
+  | { kind: "skill_copy"; path: string }
+  | { kind: "skill"; name: string }
+  | { kind: "agent"; id: string }
+  | { kind: "app_database"; app: string; path: string }
+  | { kind: "file"; path: string };
+
 export interface Finding {
+  /** Stable across rescans: the core hashes kind, file and line. */
+  id: string;
   severity: Severity;
   kind: FindingKind;
+  category: FindingCategory;
+  /** Other surfaces that raised the same problem. */
+  also_in: FindingCategory[];
   /** Registry ids of the agents this finding is about. */
   agents?: string[];
   title: string;
   detail: string;
   evidence: Provenance;
+  target: FindingTarget | null;
   remediation?: string;
 }
 
@@ -446,7 +465,9 @@ export type Selection =
   /// A server as a whole: which agents have it, not one agent's config for it.
   | { kind: "server_overview"; name: string }
   | { kind: "skill"; name: string }
-  | { kind: "finding"; index: number }
+  /// A finding by the stable id the core assigns; an index would renumber on
+  /// every rescan.
+  | { kind: "finding"; id: string }
   /// A model provider as a whole, keyed by its normalised endpoint (or its
   /// declared name when no endpoint is known).
   | { kind: "provider"; key: string }

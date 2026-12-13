@@ -82,7 +82,10 @@ export function Inspector({
     selection.kind === "provider"
       ? (snapshot.providers ?? []).find((p) => providerKey(p) === selection.key)
       : undefined;
-  const finding = selection.kind === "finding" ? snapshot.findings[selection.index] : undefined;
+  const finding =
+    selection.kind === "finding"
+      ? snapshot.findings.find((f) => f.id === selection.id)
+      : undefined;
   const serverOwner = server ? agentName(snapshot.agents, server.agent) : "";
 
   return (
@@ -92,7 +95,7 @@ export function Inspector({
             shows before the mark or name is read. The mark sits between the
             kind and the name as the rows draw it, so it is not labelled
             again. */}
-        {agent || server || skill || builtIns.length || provider ? (
+        {agent || server || skill || builtIns.length || provider || finding ? (
           <span className="dim">
             {agent
               ? "Agent"
@@ -100,7 +103,9 @@ export function Inspector({
                 ? "MCP"
                 : skill || builtIns.length
                   ? "Skill"
-                  : "Provider"}{" "}
+                  : provider
+                    ? "Provider"
+                    : "Finding"}{" "}
             /
           </span>
         ) : null}

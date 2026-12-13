@@ -14,8 +14,8 @@
 
 use crate::jsonc;
 use crate::model::{
-    Finding, FindingKind, ModelProvider, Probe, ProbeResult, Provenance, ProviderAuth,
-    ProviderDeclaration,
+    Finding, FindingCategory, FindingKind, FindingTarget, ModelProvider, Probe, ProbeResult,
+    Provenance, ProviderAuth, ProviderDeclaration,
 };
 use crate::registry::{self, ProviderFormat};
 use crate::secrets;
