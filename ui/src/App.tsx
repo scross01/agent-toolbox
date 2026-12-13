@@ -7,9 +7,12 @@ import {
   planMcpToggle,
   planSkillDelete,
   planSkillUnlink,
+  undoWrite,
   type Loaded,
 } from "./api";
 import type { McpServer, Plan, Selection, View } from "./types";
+import { Toast, type ToastState } from "./toast";
+import { HistorySheet } from "./history-sheet";
 import { NAV } from "./destinations";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
@@ -86,31 +89,6 @@ const SOURCE: Record<Loaded["source"], { word: string | null; note: string | nul
   },
 };
 
-/// The one toast, shared by the first-run shell and the main shell, so a
-/// failure looks the same before and after the first scan: a broken glyph and
-/// edge for an error, plain ink for a confirmation.
-function Toast({
-  toast,
-  onDismiss,
-}: {
-  toast: { text: string; error: boolean };
-  onDismiss: () => void;
-}) {
-  return (
-    <div className={toast.error ? "toast error" : "toast"} role={toast.error ? "alert" : "status"}>
-      {toast.error ? (
-        <span className="toast-glyph" aria-hidden="true">
-          ✕
-        </span>
-      ) : null}
-      <span>{toast.text}</span>
-      <button className="iconbtn" onClick={onDismiss}>
-        Dismiss
-      </button>
-    </div>
-  );
-}
-
 export default function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [view, setView] = useState<View>("overview");
@@ -126,7 +104,11 @@ export default function App() {
   const [applying, setApplying] = useState(false);
   // A failure is an alert, a confirmation a status: a screen reader should not
   // read "Apply failed" as quietly as "Applied".
-  const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  // The plan the current toast can undo, if any. A separate binding so a
+  // callback can use it without re-reading a narrowed property.
+  const undo = toast?.undo;
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Only the newest request of each kind may install its result: an older
   // response arriving late must not replace a newer snapshot or diff.
   const scanGeneration = useRef(0);
@@ -255,8 +237,9 @@ export default function App() {
       const applied = await applyPlan(plan.id);
       setPlan(null);
       setToast({
-        text: `Applied ${op}. Backup kept${applied.backup ? ` at ${applied.backup}` : ""}; undo with atb undo.`,
+        text: `Applied ${op}. Backup kept${applied.backup ? ` at ${applied.backup}` : ""}; you can undo this, or run atb undo.`,
         error: false,
+        undo: { id: applied.id, label: op },
       });
       await refresh();
     } catch (error) {
@@ -265,6 +248,29 @@ export default function App() {
       setApplying(false);
     }
   }, [plan, refresh]);
+
+  /// Restore one applied plan. The core decides: it refuses when the file changed
+  /// after the preview, and its message is shown verbatim rather than retried.
+  const undoApplied = useCallback(
+    async (undo: { id: string; label: string }) => {
+      try {
+        const restored = await undoWrite(undo.id);
+        if (restored === 0) {
+          // The id was already consumed or is unknown: not a success.
+          setToast({ text: "Nothing to undo", error: false });
+          return;
+        }
+        setToast({ text: `Undone (${undo.label}).`, error: false });
+        await refresh();
+      } catch (error) {
+        setToast({
+          text: error instanceof Error ? error.message : String(error),
+          error: true,
+        });
+      }
+    },
+    [refresh],
+  );
 
   const counts = useMemo(() => {
     if (!loaded) return null;
@@ -343,7 +349,13 @@ export default function App() {
         </div>
       </aside>
       <main className="canvas">{main}</main>
-      {toast ? <Toast toast={toast} onDismiss={() => setToast(null)} /> : null}
+      {toast ? (
+        <Toast
+          toast={toast}
+          onDismiss={() => setToast(null)}
+          onUndo={undo ? () => void undoApplied(undo) : undefined}
+        />
+      ) : null}
     </div>
   );
 
@@ -383,6 +395,7 @@ export default function App() {
     onToggleServer: startToggle,
     onRescan: refresh,
     onNavigate: goTo,
+    onOpenHistory: () => setHistoryOpen(true),
   };
 
   return (
@@ -567,7 +580,20 @@ export default function App() {
         <DiffSheet plan={plan} busy={applying} onClose={() => setPlan(null)} onApply={commitPlan} />
       ) : null}
 
-      {toast ? <Toast toast={toast} onDismiss={() => setToast(null)} /> : null}
+      {toast ? (
+        <Toast
+          toast={toast}
+          onDismiss={() => setToast(null)}
+          onUndo={undo ? () => void undoApplied(undo) : undefined}
+        />
+      ) : null}
+
+      {historyOpen ? (
+        <HistorySheet
+          onClose={() => setHistoryOpen(false)}
+          onUndo={(id, op) => undoApplied({ id, label: op })}
+        />
+      ) : null}
     </div>
   );
 }

@@ -114,7 +114,13 @@ export function ActiveFilterLine({
   );
 }
 
-export function FindingsView({ snapshot, selection, onSelect, onNavigate }: ViewProps) {
+export function FindingsView({
+  snapshot,
+  selection,
+  onSelect,
+  onNavigate,
+  onOpenHistory,
+}: ViewProps) {
   const [filter, setFilter] = useState(NO_FILTER);
   const container = useRef<HTMLDivElement>(null);
   const filtered = useMemo(
@@ -189,6 +195,9 @@ export function FindingsView({ snapshot, selection, onSelect, onNavigate }: View
         <span className="micro meta">
           {snapshot.counters.findings} total · unfiltered
         </span>
+        <button type="button" className="btn" onClick={onOpenHistory}>
+          Recent edits
+        </button>
       </div>
       <div className="section" style={{ marginTop: "var(--space-4)" }}>
         <FilterBar filter={filter} onChange={setFilter} />

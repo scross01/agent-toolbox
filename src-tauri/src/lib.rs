@@ -126,6 +126,18 @@ async fn mcp_apply(
         })
 }
 
+/// Every reversible write this machine has applied, newest last.
+#[tauri::command]
+async fn journal() -> Result<Vec<atb_core::write::JournalEntry>, ShellError> {
+    blocking(|| Ok(atb_core::write::journal())).await
+}
+
+/// Undo one applied plan by id, or the newest when `id` is None.
+#[tauri::command]
+async fn undo_write(id: Option<String>) -> Result<usize, ShellError> {
+    blocking(move || atb_core::write::undo(id.as_deref()).map_err(ShellError::from_io)).await
+}
+
 /// Show a path in the desktop's file manager. The path comes from a scan row,
 /// so it is trusted, but a relative or missing one is refused rather than
 /// handed to a shell.
@@ -232,6 +244,8 @@ pub fn run() {
             skill_manifest,
             skill_verify,
             mcp_apply,
+            journal,
+            undo_write,
             config,
             save_config,
             start_agents_view,

@@ -31,6 +31,7 @@ function render(snapshot = demoSnapshot()) {
       onToggleServer: noop,
       onRescan: noop,
       onNavigate: noop,
+      onOpenHistory: noop,
     }),
   );
 }

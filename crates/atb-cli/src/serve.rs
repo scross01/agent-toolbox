@@ -440,6 +440,18 @@ fn route(
                 Err(error @ ShellError::Io { .. }) => (500, Response::shell_error(&error)),
             }
         }
+        // The journal and the undo the CLI already exposes: read-only until a
+        // plan was applied, and undo consumes the entry.
+        "/api/journal" => (200, Response::json(&atb_core::write::journal())),
+        "/api/undo" => {
+            let Ok(request) = decode::<atb_core::edit::UndoRequest>(body) else {
+                return (400, Response::error("body is not an undo request"));
+            };
+            match atb_core::write::undo(request.id.as_deref()) {
+                Ok(undone) => (200, Response::json(&undone)),
+                Err(error) => (500, Response::error(&error.to_string())),
+            }
+        }
         _ => (404, Response::error("not found")),
     }
 }
@@ -648,6 +660,16 @@ mod tests {
             name: "mcp apply",
             commands: &["mcp_apply"],
             routes: &["/api/mcp/apply"],
+        },
+        Capability {
+            name: "journal",
+            commands: &["journal"],
+            routes: &["/api/journal"],
+        },
+        Capability {
+            name: "undo",
+            commands: &["undo_write"],
+            routes: &["/api/undo"],
         },
         Capability {
             name: "skill delete",

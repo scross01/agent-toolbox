@@ -6,7 +6,7 @@ import { isCommand } from "../findings-filter";
 import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
 import { CopyPath, MonoBlock, copyText } from "../mono";
-import type { Finding, Selection, Severity, Snapshot, View } from "../types";
+import type { Finding, McpServer, Selection, Severity, Snapshot, View } from "../types";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
 /// One generic sentence per rank. The finding's detail names the specific
@@ -23,11 +23,19 @@ export function FindingPanel({
   finding,
   onSelect,
   onNavigate,
+  onToggleServer,
+  onDeleteServer,
+  onSkillDelete,
+  onSkillUnlink,
 }: {
   snapshot: Snapshot;
   finding: Finding;
   onSelect: (selection: Selection) => void;
   onNavigate: (view: View) => void;
+  onToggleServer: (server: McpServer, enabled: boolean) => void;
+  onDeleteServer: (server: McpServer) => void;
+  onSkillDelete: (path: string) => void;
+  onSkillUnlink: (path: string) => void;
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const open = (action: "reveal" | "edit", path: string) => {
@@ -50,25 +58,75 @@ export function FindingPanel({
   const openAction = () => {
     if (!target) return null;
     const selection = selectionForTarget(snapshot.skills, target);
+    const openSkill =
+      selection?.kind === "skill" ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            onSelect(selection);
+            onNavigate("skills");
+          }}
+        >
+          Open skill
+        </button>
+      ) : null;
     switch (target.kind) {
-      case "mcp_server":
-        return (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              onSelect({
-                kind: "server",
-                agent: target.agent,
-                name: target.name,
-                file: target.file,
-              });
-              onNavigate("mcp");
-            }}
-          >
-            Open server
-          </button>
+      case "mcp_server": {
+        // Resolve the declaration the target names: a toggle plans against a
+        // real row, and a missing or read-only row never guesses a state.
+        const server = snapshot.mcp.find(
+          (entry) =>
+            entry.agent === target.agent &&
+            entry.name === target.name &&
+            entry.source.file === target.file,
         );
+        return (
+          <>
+            {server ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  onSelect({
+                    kind: "server",
+                    agent: target.agent,
+                    name: target.name,
+                    file: target.file,
+                  });
+                  onNavigate("mcp");
+                }}
+              >
+                Open server
+              </button>
+            ) : null}
+            {server && !server.read_only ? (
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => onToggleServer(server, !server.enabled)}
+                >
+                  {server.enabled ? "Disable" : "Enable"}
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={() => onDeleteServer(server)}
+                >
+                  Remove server
+                </button>
+              </>
+            ) : (
+              <span className="micro">
+                {server
+                  ? `${server.app ?? "This server's app"} owns this configuration; it is read-only here.`
+                  : "This server is no longer in the scan; rescan to refresh."}
+              </span>
+            )}
+          </>
+        );
+      }
       case "mcp_server_overview":
         return (
           <button
@@ -83,19 +141,46 @@ export function FindingPanel({
           </button>
         );
       case "skill":
-      case "skill_copy":
-        return selection?.kind === "skill" ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              onSelect(selection);
-              onNavigate("skills");
-            }}
-          >
-            Open skill
-          </button>
-        ) : null;
+        return selection?.kind === "skill" ? openSkill : null;
+      case "skill_copy": {
+        const copy = snapshot.skills
+          .flatMap((entry) => entry.copies.map((c) => ({ entry, copy: c })))
+          .find(({ copy }) => copy.dir === target.path || copy.real_path === target.path);
+        return (
+          <>
+            {selection?.kind === "skill" ? openSkill : null}
+            {copy ? (
+              copy.copy.removable ? (
+                copy.copy.is_symlink ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onSkillUnlink(copy.copy.dir)}
+                  >
+                    Unlink
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn danger"
+                    onClick={() => onSkillDelete(copy.copy.dir)}
+                  >
+                    Remove copy
+                  </button>
+                )
+              ) : (
+                <span className="micro">
+                  This copy is outside what Agent Toolbox owns; it is read-only here.
+                </span>
+              )
+            ) : (
+              <span className="micro">
+                This copy is no longer in the scan; rescan to refresh.
+              </span>
+            )}
+          </>
+        );
+      }
       case "agent":
         return (
           <button

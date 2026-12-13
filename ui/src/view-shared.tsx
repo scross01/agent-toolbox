@@ -104,6 +104,8 @@ export interface ViewProps {
   onToggleServer: (server: McpServer, enabled: boolean) => void;
   onRescan: () => void;
   onNavigate: (view: View) => void;
+  /// Open the journal sheet: what this app changed and can still undo.
+  onOpenHistory: () => void;
 }
 
 /// The search field both inventory tables carry; one object so the two cannot

@@ -497,6 +497,13 @@ pub struct ApplyRequest {
     pub id: String,
 }
 
+/// One applied plan to restore, or the newest when `id` is absent.
+#[derive(Debug, serde::Deserialize)]
+pub struct UndoRequest {
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
 /// The plans a shell holds between the diff and the apply, once for both shells.
 /// File contents never leave this process; only a redacted diff and an id do.
 /// A plan kept between its preview and its apply. The timestamp expires an

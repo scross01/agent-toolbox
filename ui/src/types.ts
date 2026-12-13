@@ -455,6 +455,19 @@ export interface Plan {
   backup?: string;
 }
 
+/// One reversible write, as the core's journal stores it. `expected` is a
+/// fingerprint of the bytes undo must replace: never render it.
+export interface JournalEntry {
+  id: string;
+  at: string;
+  target: string;
+  backup: string;
+  op: string;
+  kind: "text" | "moved";
+  expected?: string;
+  state: "done" | "pending";
+}
+
 export type View = "overview" | "agents" | "mcp" | "providers" | "skills" | "usage" | "findings";
 
 export type Selection =

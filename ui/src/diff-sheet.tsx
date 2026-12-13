@@ -55,8 +55,8 @@ export function DiffSheet({
             <>Only the symlink is removed; the file it points to stays. Undo restores the symlink.</>
           ) : (
             <>
-              A backup is written before the change and <span className="mono">atb undo</span>{" "}
-              restores it.
+              A backup is written before the change; undo it from the toast or Recent edits,
+              or with <span className="mono">atb undo</span>.
             </>
           )}
         </span>

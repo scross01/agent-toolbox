@@ -1,5 +1,6 @@
 import type {
   InstallVerification,
+  JournalEntry,
   Plan,
   SkillManifest,
   Snapshot,
@@ -219,6 +220,19 @@ export async function applyPlan(planId: string): Promise<Applied> {
     return invokeShell<Applied>("mcp_apply", { request: { id: planId } });
   }
   return postJson<Applied>("/api/mcp/apply", { id: planId });
+}
+
+/// Every reversible write this machine has applied, newest last.
+export async function loadJournal(): Promise<JournalEntry[]> {
+  if (tauri()) return invokeShell<JournalEntry[]>("journal");
+  return postJson<JournalEntry[]>("/api/journal", {});
+}
+
+/// Restore one applied plan, or the newest when no id is given. Returns how
+/// many plans were restored: 0 means the id was spent or unknown.
+export async function undoWrite(id?: string): Promise<number> {
+  if (tauri()) return invokeShell<number>("undo_write", { id });
+  return postJson<number>("/api/undo", { id });
 }
 
 export interface AppConfig {

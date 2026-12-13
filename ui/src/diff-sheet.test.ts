@@ -33,7 +33,7 @@ describe("DiffSheet footer", () => {
   it("keeps the backup wording for other plans", () => {
     const html = renderPlan("mcp.delete");
     expect(html).toContain("A backup is written before the change");
-    expect(html).toContain("restores it");
+    expect(html).toContain("atb undo");
     expect(html).not.toContain("Undo restores the symlink");
   });
 });

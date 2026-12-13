@@ -199,6 +199,10 @@ export function Inspector({
             finding={finding}
             onSelect={onSelect}
             onNavigate={onNavigate}
+            onToggleServer={onToggleServer}
+            onDeleteServer={onDeleteServer}
+            onSkillDelete={onSkillDelete}
+            onSkillUnlink={onSkillUnlink}
           />
         ) : null}
       </div>

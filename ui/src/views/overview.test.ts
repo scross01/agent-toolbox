@@ -38,6 +38,7 @@ function render(snapshot = demoSnapshot(), selection: Selection = null) {
       onToggleServer: noop,
       onRescan: noop,
       onNavigate: noop,
+      onOpenHistory: noop,
     }),
   );
 }

@@ -2197,6 +2197,45 @@ button.listname:hover {
   }
 }
 
+/* The journal sheet: the diff sheet's frame, one row per applied plan. The
+   body reads as rows, not code, and the fingerprint field is never rendered. */
+.history-body {
+  font-family: var(--ui);
+  background: var(--panel);
+}
+
+.history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.history-row .value {
+  font-family: var(--mono);
+  font-size: var(--font-code);
+  color: var(--ink);
+}
+
+.history-row .path {
+  flex: 1 1 220px;
+  font-family: var(--mono);
+  font-size: var(--font-code);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.history-row .micro {
+  flex: 1 1 100%;
+  color: var(--ink-faint);
+}
+
+.history-row .btn {
+  margin-left: auto;
+}
+
 .toast {
   position: fixed;
   left: 50%;
