@@ -282,6 +282,12 @@ fn plausible(value: &str) -> bool {
     if value.len() < 8 || is_reference(value) || is_placeholder(value) {
         return false;
     }
+    // A credential is one compact token. Prose after a colon ("The token:
+    // expires after 24 hours") is a sentence, not a secret; an auth scheme is
+    // handled by the shape pass after this one.
+    if value.chars().any(char::is_whitespace) {
+        return false;
+    }
     if value.chars().all(|ch| ch.is_ascii_digit()) {
         return false;
     }
@@ -314,10 +320,12 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
     {
         if let Some(at) = line.find(prefix) {
             // A prefix only counts at the start of a value, not inside a word.
+            // `/` is deliberately absent: `~/models/sk-…/weights` is a path
+            // segment, not a credential.
             let starts_value = at == 0
                 || matches!(
                     line[..at].chars().next_back(),
-                    Some(' ' | '"' | '\'' | '=' | ':' | '(' | '[' | '/' | ',')
+                    Some(' ' | '"' | '\'' | '=' | ':' | '(' | '[' | ',')
                 );
             if !starts_value {
                 continue;
@@ -348,7 +356,10 @@ pub fn find_plaintext(text: &str) -> Vec<PlaintextSecret> {
             (!key.is_empty() && !value.is_empty()).then_some((key, value))
         });
         if let Some((key, value)) = pair {
-            if is_secret_key(key) && plausible(value) {
+            // A key is one token (a YAML list marker stripped): "The token" in
+            // a sentence is not the field `token`.
+            let key = key.trim_start_matches(['-', '*']).trim();
+            if !key.contains(char::is_whitespace) && is_secret_key(key) && plausible(value) {
                 found.push(PlaintextSecret {
                     field: key.to_string(),
                     kind: classify(value),
@@ -921,6 +932,24 @@ mod tests {
     fn max_tokens_is_not_a_credential() {
         assert!(find_plaintext("MAX_TOKENS: 4096").is_empty());
         assert!(find_plaintext("TOKENIZERS_PARALLELISM: false").is_empty());
+    }
+
+    /// Prose is the false-positive risk in a SKILL.md: a sentence whose first
+    /// colon follows a credential-sounding phrase must not become a blocker.
+    #[test]
+    fn prose_that_mentions_a_token_is_not_a_credential() {
+        for text in [
+            "The token: expires after 24 hours.",
+            "To authenticate, set the token: it must be an environment reference.",
+            "Use the API key: it is stored in your keychain.",
+            "See ~/models/sk-live-99887766/model for the weights",
+        ] {
+            assert!(
+                find_plaintext(text).is_empty(),
+                "{text} -> {:?}",
+                find_plaintext(text)
+            );
+        }
     }
 
     #[test]
