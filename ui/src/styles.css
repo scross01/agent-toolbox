@@ -279,9 +279,13 @@ button {
   gap: 2px;
 }
 
-.history-nav .iconbtn:disabled {
+.history-nav .iconbtn:disabled,
+.history-nav .iconbtn:disabled:hover {
   opacity: 0.45;
   cursor: not-allowed;
+  /* A disabled control must not answer the pointer with the hover frame. */
+  border-color: transparent;
+  color: var(--ink-muted);
 }
 
 .btn {

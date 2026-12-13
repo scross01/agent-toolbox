@@ -206,10 +206,11 @@ never `0`.
 blocks: one block records the whole state (destination, selection, inspector
 open, Escape return point), so a step that changed the canvas and the
 inspector is undone as one, and a step that changed only the inspector
-reverses only it. `⌘[` / `⌘]` and `Alt+←` / `Alt+→` do the same. The ends are
-disabled, not silently ignored. History is in memory: a reload starts over.
-Per-view state (a table's filter, scroll position, an open sheet) is not part
-of a block.
+reverses only it. A block that names a row opens the inspector, so a jump
+never selects something invisible. `⌘[` / `⌘]` and `Alt+←` / `Alt+→` do the
+same. The ends are disabled, not silently ignored. History is in memory: a
+reload starts over. Per-view state (a table's filter, scroll position, an open
+sheet) is not part of a block.
 
 **Inspector.** Not a metadata drawer — the evidence plane. For any selected row:
 source file path in mono, line number, the native snippet as the core read it

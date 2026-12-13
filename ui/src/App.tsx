@@ -401,7 +401,9 @@ export default function App() {
   }, []);
 
   // One block per step, disabled at each end. Text glyphs, not an icon: the
-  // mark set has no arrow.
+  // mark set has no arrow. An overlay owns the keys and the pointer while it
+  // is open, so the buttons are disabled with it, exactly like the shortcuts.
+  const overlayOpen = palette || plan !== null || historyOpen;
   const historyControls = (
     <div className="history-nav">
       <button
@@ -409,7 +411,7 @@ export default function App() {
         className="iconbtn"
         aria-label="Back"
         title="Back (⌘[)"
-        disabled={!canGoBack(history)}
+        disabled={overlayOpen || !canGoBack(history)}
         onClick={() => stepHistory("back")}
       >
         ←
@@ -419,7 +421,7 @@ export default function App() {
         className="iconbtn"
         aria-label="Forward"
         title="Forward (⌘])"
-        disabled={!canGoForward(history)}
+        disabled={overlayOpen || !canGoForward(history)}
         onClick={() => stepHistory("forward")}
       >
         →
