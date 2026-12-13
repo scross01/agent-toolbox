@@ -269,7 +269,10 @@ export default function App() {
     if (!loaded) return null;
     const c = loaded.snapshot.counters;
     return {
-      agents: c.agents,
+      // The Agents badge counts what this machine actually has: installed or
+      // config-only (residual configuration). A not-found row is registry
+      // knowledge, not an agent here.
+      agents: loaded.snapshot.agents.filter((agent) => agent.state !== "not_found").length,
       mcp: c.mcp_servers,
       providers: c.model_providers,
       skills: c.skills,
