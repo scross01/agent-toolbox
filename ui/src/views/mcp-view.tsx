@@ -210,10 +210,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       className="agent-head"
                       title={`Open ${agent.name}`}
                       aria-label={`Open ${agent.name}`}
-                      onClick={() => {
-                        onSelect({ kind: "agent", id: agent.id });
-                        onNavigate("agents");
-                      }}
+                      onClick={() => onNavigate("agents", { kind: "agent", id: agent.id })}
                     >
                       <AgentMark id={agent.id} size={16} title={agent.name} />
                       <span className="short">{shortName(agent.name)}</span>

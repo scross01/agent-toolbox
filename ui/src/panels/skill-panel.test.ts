@@ -29,7 +29,6 @@ function render(copies: SkillCopy[]) {
         skill: withCopies,
         onDelete: () => {},
         onUnlink: () => {},
-        onSelect: () => {},
         onNavigate: () => {},
         onViewManifest: () => {},
       }),

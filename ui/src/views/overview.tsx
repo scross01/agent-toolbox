@@ -132,14 +132,9 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
 
   // A tile opens the destination with its row selected, so the grid leads into
   // the table rather than repeating it.
-  const openAgent = (id: string) => {
-    onSelect({ kind: "agent", id });
-    onNavigate("agents");
-  };
-  const openProvider = (provider: ModelProvider) => {
-    onSelect({ kind: "provider", key: providerKey(provider) });
-    onNavigate("providers");
-  };
+  const openAgent = (id: string) => onNavigate("agents", { kind: "agent", id });
+  const openProvider = (provider: ModelProvider) =>
+    onNavigate("providers", { kind: "provider", key: providerKey(provider) });
 
   return (
     <div className="canvas-inner">
@@ -188,7 +183,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
             onCompare={(finding) =>
-              openComparedSkill(snapshot.skills, finding, onSelect, onNavigate, () =>
+              openComparedSkill(snapshot.skills, finding, onNavigate, () =>
                 copyText(finding.evidence.file),
               )
             }

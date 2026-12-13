@@ -8,20 +8,15 @@ import type { McpServer, Selection, Snapshot, View } from "../types";
 export function OverviewPanel({
   snapshot,
   name,
-  onSelect,
   onNavigate,
 }: {
   snapshot: Snapshot;
   name: string;
-  onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
 }) {
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
-  const open = (next: Selection, view: View) => {
-    onSelect(next);
-    onNavigate(view);
-  };
+  const open = (next: Selection, view: View) => onNavigate(view, next);
   const overview = snapshot.mcp.filter((s) => s.name === name);
   // One line per agent, not per declaration: an agent can list the same server
   // in two files, and the overview is about who has it, not how many times.

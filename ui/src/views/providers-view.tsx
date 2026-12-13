@@ -251,8 +251,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                                     aria-label={`Open ${agentName(id)}`}
                                     onClick={(event) => {
                                       event.stopPropagation();
-                                      onSelect({ kind: "agent", id });
-                                      onNavigate("agents");
+                                      onNavigate("agents", { kind: "agent", id });
                                     }}
                                   >
                                     <AgentMark id={id} size={14} />

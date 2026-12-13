@@ -271,6 +271,19 @@ button {
   color: var(--ink);
 }
 
+/* Back/forward: one pair in the top strip. The ends are disabled, not
+   silently ignored. */
+.history-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.history-nav .iconbtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

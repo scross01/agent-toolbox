@@ -31,7 +31,7 @@ export function FindingPanel({
   snapshot: Snapshot;
   finding: Finding;
   onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
   onToggleServer: (server: McpServer, enabled: boolean) => void;
   onDeleteServer: (server: McpServer) => void;
   onSkillDelete: (path: string) => void;
@@ -63,10 +63,7 @@ export function FindingPanel({
         <button
           type="button"
           className="btn"
-          onClick={() => {
-            onSelect(selection);
-            onNavigate("skills");
-          }}
+          onClick={() => onNavigate("skills", selection)}
         >
           Open skill
         </button>
@@ -87,15 +84,14 @@ export function FindingPanel({
               <button
                 type="button"
                 className="btn"
-                onClick={() => {
-                  onSelect({
+                onClick={() =>
+                  onNavigate("mcp", {
                     kind: "server",
                     agent: target.agent,
                     name: target.name,
                     file: target.file,
-                  });
-                  onNavigate("mcp");
-                }}
+                  })
+                }
               >
                 Open server
               </button>
@@ -132,10 +128,7 @@ export function FindingPanel({
           <button
             type="button"
             className="btn"
-            onClick={() => {
-              onSelect({ kind: "server_overview", name: target.name });
-              onNavigate("mcp");
-            }}
+            onClick={() => onNavigate("mcp", { kind: "server_overview", name: target.name })}
           >
             Open server overview
           </button>
@@ -186,10 +179,7 @@ export function FindingPanel({
           <button
             type="button"
             className="btn"
-            onClick={() => {
-              onSelect({ kind: "agent", id: target.id });
-              onNavigate("agents");
-            }}
+            onClick={() => onNavigate("agents", { kind: "agent", id: target.id })}
           >
             Open agent
           </button>
@@ -294,10 +284,7 @@ export function FindingPanel({
                   className="finding-agent"
                   key={id}
                   title={`Open ${name}`}
-                  onClick={() => {
-                    onSelect({ kind: "agent", id });
-                    onNavigate("agents");
-                  }}
+                  onClick={() => onNavigate("agents", { kind: "agent", id })}
                 >
                   <AgentMark id={id} size={12} title={name} />
                   <span className="value">{name}</span>

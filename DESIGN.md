@@ -174,7 +174,7 @@ rescan is a defect.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ top strip 40px   breadcrumb · search ⌘K · density · theme · rescan   │
+│ top strip 40px   ← → breadcrumb · search ⌘K · density · theme · rescan │
 ├──────────┬────────────────────────────────────────┬──────────────────┤
 │ rail     │ canvas                                 │ inspector 336px  │
 │ 212px    │ fluid, min 640                         │ ⌘I toggles       │
@@ -201,6 +201,15 @@ as the size of the problem. Two counts can be genuinely unknown: Usage, when
 Agents View cannot answer, and an agent's MCP count, when one of its sources
 cannot be read (Nod's database while the app is closed). Each renders as `—`,
 never `0`.
+
+**History.** The top strip's `←` and `→` walk the session's navigation
+blocks: one block records the whole state (destination, selection, inspector
+open, Escape return point), so a step that changed the canvas and the
+inspector is undone as one, and a step that changed only the inspector
+reverses only it. `⌘[` / `⌘]` and `Alt+←` / `Alt+→` do the same. The ends are
+disabled, not silently ignored. History is in memory: a reload starts over.
+Per-view state (a table's filter, scroll position, an open sheet) is not part
+of a block.
 
 **Inspector.** Not a metadata drawer — the evidence plane. For any selected row:
 source file path in mono, line number, the native snippet as the core read it

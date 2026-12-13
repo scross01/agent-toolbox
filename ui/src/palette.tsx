@@ -15,13 +15,11 @@ export function CommandPalette({
   snapshot,
   onClose,
   onNavigate,
-  onSelect,
   onRescan,
 }: {
   snapshot: Snapshot;
   onClose: () => void;
-  onNavigate: (view: View) => void;
-  onSelect: (selection: Selection) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
   onRescan: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -57,10 +55,7 @@ export function CommandPalette({
         id: `agent-${agent.id}`,
         label: agent.name,
         kind: "Agent",
-        run: () => {
-          onNavigate("agents");
-          onSelect({ kind: "agent", id: agent.id });
-        },
+        run: () => onNavigate("agents", { kind: "agent", id: agent.id }),
       });
     }
     const seen = new Set<string>();
@@ -71,15 +66,13 @@ export function CommandPalette({
         id: `server-${server.name}`,
         label: server.name,
         kind: "MCP server",
-        run: () => {
-          onNavigate("mcp");
-          onSelect({
+        run: () =>
+          onNavigate("mcp", {
             kind: "server",
             name: server.name,
             agent: server.agent,
             file: server.source.file,
-          });
-        },
+          }),
       });
     }
     for (const provider of snapshot.providers ?? []) {
@@ -88,10 +81,7 @@ export function CommandPalette({
         id: `provider-${key}`,
         label: provider.endpoint ?? provider.name,
         kind: "Model provider",
-        run: () => {
-          onNavigate("providers");
-          onSelect({ kind: "provider", key });
-        },
+        run: () => onNavigate("providers", { kind: "provider", key }),
       });
     }
     for (const skill of snapshot.skills) {
@@ -99,15 +89,12 @@ export function CommandPalette({
         id: `skill-${skill.name}`,
         label: skill.name,
         kind: "Skill",
-        run: () => {
-          onNavigate("skills");
-          onSelect({ kind: "skill", name: skill.name });
-        },
+        run: () => onNavigate("skills", { kind: "skill", name: skill.name }),
       });
     }
     list.push({ id: "action-rescan", label: "Rescan", kind: "Action", run: onRescan });
     return list;
-  }, [snapshot, onNavigate, onSelect, onRescan]);
+  }, [snapshot, onNavigate, onRescan]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

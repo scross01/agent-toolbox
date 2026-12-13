@@ -12,13 +12,11 @@ import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 export function ProviderPanel({
   snapshot,
   provider,
-  onSelect,
   onNavigate,
 }: {
   snapshot: Snapshot;
   provider: ModelProvider;
-  onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const agentName = (id: string) => agentNameIn(snapshot.agents, id);
@@ -51,10 +49,7 @@ export function ProviderPanel({
               className="agent-head"
               title={`Open ${agentName(decl.agent)}`}
               aria-label={`Open ${agentName(decl.agent)}`}
-              onClick={() => {
-                onSelect({ kind: "agent", id: decl.agent });
-                onNavigate("agents");
-              }}
+              onClick={() => onNavigate("agents", { kind: "agent", id: decl.agent })}
             >
               <AgentMark id={decl.agent} size={16} title={agentName(decl.agent)} />
             </button>

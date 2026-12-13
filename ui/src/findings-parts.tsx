@@ -100,8 +100,7 @@ export function skillForFinding(skills: Skill[], finding: Finding): Skill | unde
 export function openComparedSkill(
   skills: Skill[],
   finding: Finding,
-  onSelect: (selection: Selection) => void,
-  onNavigate: (view: View) => void,
+  onNavigate: (view: View, selection?: Selection) => void,
   fallback: () => void,
 ): void {
   const skill = skillForFinding(skills, finding);
@@ -109,8 +108,7 @@ export function openComparedSkill(
     fallback();
     return;
   }
-  onSelect({ kind: "skill", name: skill.name });
-  onNavigate("skills");
+  onNavigate("skills", { kind: "skill", name: skill.name });
 }
 
 export function FindingRow({

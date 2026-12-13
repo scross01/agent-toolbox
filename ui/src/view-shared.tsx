@@ -103,7 +103,9 @@ export interface ViewProps {
   onSelect: (selection: Selection) => void;
   onToggleServer: (server: McpServer, enabled: boolean) => void;
   onRescan: () => void;
-  onNavigate: (view: View) => void;
+  /// Open a destination, optionally selecting a row there. Both changes are one
+  /// history block.
+  onNavigate: (view: View, selection?: Selection) => void;
   /// Open the journal sheet: what this app changed and can still undo.
   onOpenHistory: () => void;
 }

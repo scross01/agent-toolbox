@@ -63,14 +63,11 @@ export function AgentPanel({
   onSkillDelete: (path: string) => void;
   onSkillUnlink: (path: string) => void;
   onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
 }) {
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
-  const open = (next: Selection, view: View) => {
-    onSelect(next);
-    onNavigate(view);
-  };
+  const open = (next: Selection, view: View) => onNavigate(view, next);
   // Own configuration first, then what the agent merely also reads.
   // Memoised at the producer: the lists below group and sort these arrays, and
   // those memos can never hit while the filters hand them a fresh array.

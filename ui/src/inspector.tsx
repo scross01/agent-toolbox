@@ -33,7 +33,7 @@ export function Inspector({
   onSkillDelete: (path: string) => void;
   onSkillUnlink: (path: string) => void;
   onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
 }) {
   // Which copy's SKILL.md the viewer holds, if any. Declared before the early
   // return below so the hook order never changes.
@@ -159,7 +159,6 @@ export function Inspector({
           <OverviewPanel
             snapshot={snapshot}
             name={overviewName}
-            onSelect={onSelect}
             onNavigate={onNavigate}
           />
         ) : null}
@@ -170,7 +169,6 @@ export function Inspector({
             skill={skill}
             onDelete={onSkillDelete}
             onUnlink={onSkillUnlink}
-            onSelect={onSelect}
             onNavigate={onNavigate}
             onViewManifest={setManifestPath}
           />
@@ -178,7 +176,6 @@ export function Inspector({
           <BuiltInSkillPanel
             snapshot={snapshot}
             builtIns={builtIns}
-            onSelect={onSelect}
             onNavigate={onNavigate}
             onViewManifest={setManifestPath}
           />
@@ -188,7 +185,6 @@ export function Inspector({
           <ProviderPanel
             snapshot={snapshot}
             provider={provider}
-            onSelect={onSelect}
             onNavigate={onNavigate}
           />
         ) : null}

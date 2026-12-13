@@ -10,9 +10,20 @@ import {
   undoWrite,
   type Loaded,
 } from "./api";
-import type { McpServer, Plan, Selection, View } from "./types";
+import type { McpServer, Plan, Selection, Snapshot, View } from "./types";
 import { Toast, type ToastState } from "./toast";
 import { HistorySheet } from "./history-sheet";
+import {
+  INITIAL_NAV,
+  back,
+  canGoBack,
+  canGoForward,
+  forward,
+  initialHistory,
+  record,
+  replacePresent,
+  type NavState,
+} from "./history";
 import { NAV } from "./destinations";
 import { DiffSheet } from "./diff-sheet";
 import { relativeTime } from "./format";
@@ -91,12 +102,13 @@ const SOURCE: Record<Loaded["source"], { word: string | null; note: string | nul
 
 export default function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [view, setView] = useState<View>("overview");
-  const [selection, setSelection] = useState<Selection>(null);
-  // The view a name click left, so Escape can go back to it.
-  const [returnView, setReturnView] = useState<View | null>(null);
+  // One navigation state: destination, selection, Escape return point and
+  // whether the inspector is open. A history entry is a whole one of these,
+  // so Back reverses exactly what one action changed.
+  const [history, setHistory] = useState(() => initialHistory(INITIAL_NAV));
+  const nav = history.present;
+  const { view, selection, returnView, inspectorOpen } = nav;
   const [palette, setPalette] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [density, setDensity] = useState<"compact" | "comfortable">("compact");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [scanning, setScanning] = useState(false);
@@ -114,6 +126,47 @@ export default function App() {
   const scanGeneration = useRef(0);
   const planGeneration = useRef(0);
 
+  /// Every navigation goes through here; one call is one block.
+  const navigate = useCallback((change: Partial<NavState>) => {
+    setHistory((current) => record(current, { ...current.present, ...change }));
+  }, []);
+
+  /// Selection-only changes: a table row, a finding, a link in the inspector.
+  const select = useCallback(
+    (next: Selection) => navigate({ selection: next }),
+    [navigate],
+  );
+
+  const toggleInspector = useCallback(() => {
+    setHistory((current) =>
+      record(current, {
+        ...current.present,
+        inspectorOpen: !current.present.inspectorOpen,
+      }),
+    );
+  }, []);
+
+  // The snapshot a restored selection is checked against. A ref because the
+  // key listener is registered once and the snapshot arrives later.
+  const snapshotRef = useRef<Snapshot | null>(null);
+  if (loaded) snapshotRef.current = loaded.snapshot;
+
+  /// One back/forward step. A restored entry is reconciled against the current
+  /// snapshot: the view stays, a selection that no longer exists is dropped.
+  const stepHistory = useCallback((direction: "back" | "forward") => {
+    setHistory((current) => {
+      const moved = direction === "back" ? back(current) : forward(current);
+      if (moved === current) return current;
+      const snapshot = snapshotRef.current;
+      const selection = snapshot
+        ? reconcileSelection(moved.present.selection, snapshot)
+        : moved.present.selection;
+      return selection === moved.present.selection
+        ? moved
+        : { ...moved, present: { ...moved.present, selection } };
+    });
+  }, []);
+
   const refresh = useCallback(async () => {
     const mine = ++scanGeneration.current;
     setScanning(true);
@@ -129,8 +182,14 @@ export default function App() {
           : next,
       );
       // A rescan can remove a finding; its id decides whether the selection
-      // still names one.
-      setSelection((current) => reconcileSelection(current, next.snapshot));
+      // still names one. This updates the present block in place: a rescan is
+      // not a navigation and must not add a history entry.
+      setHistory((current) =>
+        replacePresent(current, {
+          ...current.present,
+          selection: reconcileSelection(current.present.selection, next.snapshot),
+        }),
+      );
     } catch (error) {
       if (mine !== scanGeneration.current) return;
       setToast({ text: `Scan failed: ${String(error)}`, error: true });
@@ -153,25 +212,39 @@ export default function App() {
 
   // The key listener is subscribed once. What Escape should do is read from a
   // ref, so opening the palette does not tear down and rebuild the listener.
-  const keyState = useRef({ palette, plan: plan !== null, returnView });
+  const keyState = useRef({ palette, plan: plan !== null, returnView, historyOpen });
   useEffect(() => {
-    keyState.current = { palette, plan: plan !== null, returnView };
+    keyState.current = { palette, plan: plan !== null, returnView, historyOpen };
   });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
-      const { palette, plan, returnView } = keyState.current;
+      const { palette, plan, returnView, historyOpen } = keyState.current;
       if (meta && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPalette((open) => !open);
       }
       if (meta && event.key.toLowerCase() === "i") {
         event.preventDefault();
-        setInspectorOpen((open) => !open);
+        toggleInspector();
+      }
+      // Browser conventions: ⌘[ / ⌘] and Alt+←/→. An overlay or a text field
+      // keeps the keys for itself.
+      const typing =
+        event.target instanceof HTMLElement &&
+        event.target.closest("input, textarea, [contenteditable='true']") !== null;
+      if (!palette && !plan && !historyOpen && !typing) {
+        if ((meta && event.key === "[") || (event.altKey && event.key === "ArrowLeft")) {
+          event.preventDefault();
+          stepHistory("back");
+        } else if ((meta && event.key === "]") || (event.altKey && event.key === "ArrowRight")) {
+          event.preventDefault();
+          stepHistory("forward");
+        }
       }
       if (event.key === "Escape") {
-        const action = escapeAction(palette, plan !== null, returnView);
+        const action = escapeAction(palette, plan, returnView);
         if (!action) return;
         if (action.kind === "palette") {
           setPalette(false);
@@ -183,13 +256,12 @@ export default function App() {
         }
         // One level back, to the view a name click left. A rail or palette
         // jump clears the return point, so this never rewinds past one.
-        setView(action.view);
-        setReturnView(null);
+        navigate({ view: action.view, returnView: null });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [navigate, stepHistory, toggleInspector]);
 
   /// Every plan request goes through here: only the latest may open the sheet,
   /// so clicking two rows quickly cannot preview the older one.
@@ -296,26 +368,63 @@ export default function App() {
   // These two hooks sit above the early returns: the first render has no
   // snapshot, so a hook after them would run in a later render only and React
   // would refuse to render the app at all.
-  const goTo = useCallback((next: View) => {
-    const step = jumpTo(next);
-    setView(step.view);
-    setReturnView(step.returnView);
+  const goTo = useCallback((next: View, opened?: Selection) => {
+    setHistory((current) => {
+      const step = jumpTo(next);
+      return record(current, {
+        ...current.present,
+        ...step,
+        // A navigation that names a row must not select it invisibly.
+        ...(opened !== undefined ? { selection: opened, inspectorOpen: true } : {}),
+      });
+    });
   }, []);
   // The Overview tiles promise details, not just a selection: the inspector
   // may have been closed with ⌘I, and a selection it does not show is not what
   // the tile meant. Only the landing canvas reopens it; a table row keeps the
   // reader's choice.
-  const selectInInspector = useCallback((next: Selection) => {
-    setSelection(next);
-    setInspectorOpen(true);
-  }, []);
-  const followFromPanel = useCallback(
-    (next: View) => {
-      const step = followView(view, next, returnView);
-      setView(step.view);
-      setReturnView(step.returnView);
+  const selectInInspector = useCallback(
+    (next: Selection) => {
+      navigate({ selection: next, inspectorOpen: true });
     },
-    [view, returnView],
+    [navigate],
+  );
+  const followFromPanel = useCallback((next: View, opened?: Selection) => {
+    setHistory((current) => {
+      const step = followView(current.present.view, next, current.present.returnView);
+      return record(current, {
+        ...current.present,
+        ...step,
+        ...(opened !== undefined ? { selection: opened } : {}),
+      });
+    });
+  }, []);
+
+  // One block per step, disabled at each end. Text glyphs, not an icon: the
+  // mark set has no arrow.
+  const historyControls = (
+    <div className="history-nav">
+      <button
+        type="button"
+        className="iconbtn"
+        aria-label="Back"
+        title="Back (⌘[)"
+        disabled={!canGoBack(history)}
+        onClick={() => stepHistory("back")}
+      >
+        ←
+      </button>
+      <button
+        type="button"
+        className="iconbtn"
+        aria-label="Forward"
+        title="Forward (⌘])"
+        disabled={!canGoForward(history)}
+        onClick={() => stepHistory("forward")}
+      >
+        →
+      </button>
+    </div>
   );
 
   // Before the first snapshot (and when no source answers), the rail and its
@@ -323,7 +432,7 @@ export default function App() {
   // can go, and a failed retry has no toast to appear in.
   const firstRunChrome = (main: React.ReactNode) => (
     <div className="app inspector-closed">
-      <div className="topstrip" />
+      <div className="topstrip">{historyControls}</div>
       <aside className="rail" aria-label="Navigation rail">
         <div className="rail-brand">
           <span className="name">Agent Toolbox</span>
@@ -335,7 +444,7 @@ export default function App() {
               key={item.view}
               className={`rail-item ${view === item.view ? "active" : ""}`}
               aria-current={view === item.view ? "page" : undefined}
-              onClick={() => setView(item.view)}
+              onClick={() => goTo(item.view)}
             >
               {item.label}
             </button>
@@ -391,7 +500,7 @@ export default function App() {
   const shared = {
     snapshot,
     selection,
-    onSelect: setSelection,
+    onSelect: select,
     onToggleServer: startToggle,
     onRescan: refresh,
     onNavigate: goTo,
@@ -403,6 +512,7 @@ export default function App() {
     // style beats the media query and kept a 336px empty column.
     <div className={`app ${inspectorOpen ? "" : "inspector-closed"}`}>
       <header className="topstrip">
+        {historyControls}
         <div className="breadcrumb">
           {/* The brand is the way back to the landing canvas: the rail's six
               destinations leave it, and Escape only undoes a name click. */}
@@ -553,14 +663,14 @@ export default function App() {
             snapshot={snapshot}
             selection={selection}
             onClose={() => {
-              if (selection) setSelection(null);
-              else setInspectorOpen(false);
+              if (selection) select(null);
+              else navigate({ inspectorOpen: false });
             }}
             onToggleServer={startToggle}
             onDeleteServer={startDelete}
             onSkillDelete={startSkillDelete}
             onSkillUnlink={startSkillUnlink}
-            onSelect={setSelection}
+            onSelect={select}
             onNavigate={followFromPanel}
           />
         </Boundary>
@@ -571,7 +681,6 @@ export default function App() {
           snapshot={snapshot}
           onClose={() => setPalette(false)}
           onNavigate={goTo}
-          onSelect={setSelection}
           onRescan={refresh}
         />
       ) : null}

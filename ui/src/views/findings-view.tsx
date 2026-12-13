@@ -231,7 +231,7 @@ export function FindingsView({
             onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
             onCompare={(finding) =>
-              openComparedSkill(snapshot.skills, finding, onSelect, onNavigate, () =>
+              openComparedSkill(snapshot.skills, finding, onNavigate, () =>
                 copyText(finding.evidence.file),
               )
             }

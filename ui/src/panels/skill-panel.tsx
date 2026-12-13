@@ -23,7 +23,6 @@ export function SkillPanel({
   skill,
   onDelete,
   onUnlink,
-  onSelect,
   onNavigate,
   onViewManifest,
 }: {
@@ -31,17 +30,13 @@ export function SkillPanel({
   skill: Skill;
   onDelete: (path: string) => void;
   onUnlink: (path: string) => void;
-  onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
   onViewManifest: (dir: string) => void;
 }) {
   const agentName = (id: string) => agentNameIn(snapshot.agents, id);
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
-  const open = (next: Selection, view: View) => {
-    onSelect(next);
-    onNavigate(view);
-  };
+  const open = (next: Selection, view: View) => onNavigate(view, next);
   // Hovering a redundant-symlink marker lights the agent it relates to in
   // that file's "Read by" list, so where the master copy is read from
   // is visible without chasing the names by eye. Keys carry the file, so
@@ -312,14 +307,12 @@ export function SkillPanel({
 export function BuiltInSkillPanel({
   snapshot,
   builtIns,
-  onSelect,
   onNavigate,
   onViewManifest,
 }: {
   snapshot: Snapshot;
   builtIns: BuiltInSkill[];
-  onSelect: (selection: Selection) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, selection?: Selection) => void;
   onViewManifest: (dir: string) => void;
 }) {
   const agentName = (id: string) => agentNameIn(snapshot.agents, id);
@@ -358,10 +351,7 @@ export function BuiltInSkillPanel({
                 type="button"
                 className="agentchip"
                 title={`Open ${agentName(built.agent)}`}
-                onClick={() => {
-                  onSelect({ kind: "agent", id: built.agent });
-                  onNavigate("agents");
-                }}
+                onClick={() => onNavigate("agents", { kind: "agent", id: built.agent })}
               >
                 <AgentMark id={built.agent} size={11} />
                 {agentName(built.agent)}

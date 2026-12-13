@@ -121,26 +121,22 @@ describe("openComparedSkill", () => {
     lines: 1,
   };
 
-  it("selects and navigates to the skill the evidence names", async () => {
+  it("opens the skill the evidence names as one navigation block", async () => {
     (globalThis as { window?: unknown }).window = {};
     const { openComparedSkill } = await import("./findings-parts");
-    const onSelect = vi.fn();
     const onNavigate = vi.fn();
     const fallback = vi.fn();
-    openComparedSkill([skill], DRIFT, onSelect, onNavigate, fallback);
-    expect(onSelect).toHaveBeenCalledWith({ kind: "skill", name: "example" });
-    expect(onNavigate).toHaveBeenCalledWith("skills");
+    openComparedSkill([skill], DRIFT, onNavigate, fallback);
+    expect(onNavigate).toHaveBeenCalledWith("skills", { kind: "skill", name: "example" });
     expect(fallback).not.toHaveBeenCalled();
   });
 
   it("falls back when no scanned skill carries the evidence path", async () => {
     (globalThis as { window?: unknown }).window = {};
     const { openComparedSkill } = await import("./findings-parts");
-    const onSelect = vi.fn();
     const onNavigate = vi.fn();
     const fallback = vi.fn();
-    openComparedSkill([], DRIFT, onSelect, onNavigate, fallback);
-    expect(onSelect).not.toHaveBeenCalled();
+    openComparedSkill([], DRIFT, onNavigate, fallback);
     expect(onNavigate).not.toHaveBeenCalled();
     expect(fallback).toHaveBeenCalledOnce();
   });
