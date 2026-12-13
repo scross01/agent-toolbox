@@ -531,7 +531,7 @@ pub fn shared_readers(path: &str) -> &'static [&'static str] {
 /// Products their vendor has retired. The row stays in the registry so a machine
 /// that still carries the configuration is told what it belongs to, but a scan
 /// reports one only while that configuration exists — see `detect_all`.
-const DISCONTINUED: &[&str] = &["continue", "roocode"];
+const DISCONTINUED: &[&str] = &["codebuff", "continue", "roocode"];
 
 pub fn discontinued(id: &str) -> bool {
     DISCONTINUED.contains(&id)
