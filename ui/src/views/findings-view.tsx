@@ -157,6 +157,8 @@ export function FindingsView({
     }
     if (event.key === "Escape" && inSearch) {
       event.preventDefault();
+      // The app's window listener must not also step a view back.
+      event.stopPropagation();
       // One Escape clears the query, the next clears the filters.
       setFilter((current) =>
         current.query ? { ...current, query: "" } : NO_FILTER,
