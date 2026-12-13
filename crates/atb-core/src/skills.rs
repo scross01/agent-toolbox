@@ -11,6 +11,7 @@ use crate::model::{
 };
 use crate::paths;
 use crate::registry;
+use crate::secrets;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -312,6 +313,9 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
     }
 
     let toggles = read_toggles(&mut out.findings);
+    // One finding per real SKILL.md: a shared skill is reached through several
+    // copies, and the same file must not be reported once per link.
+    let mut secret_scanned: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     for source in tables
         .skills()
@@ -502,6 +506,14 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                         name: dir_name.to_string(),
                     }),
                 );
+            }
+
+            let manifest_display = paths::display(&manifest);
+            if secret_scanned.insert(manifest_display.clone()) {
+                if let Some(finding) = secret_finding(&dir_name, &manifest_display, &text) {
+                    out.findings
+                        .push(finding.about(source.owners.iter().copied()));
+                }
             }
 
             let mut agents: Vec<String> = source.owners.iter().map(|s| s.to_string()).collect();
@@ -727,6 +739,49 @@ fn check_install(source: &crate::model::InstallSource, copies: &[SkillCopy]) -> 
     }
 }
 
+/// One finding per skill that holds a plaintext credential: up to three
+/// distinct fields named with their coarse type, the rest counted. Only
+/// SKILL.md is scanned; bundled scripts would need a size cap and a binary
+/// check first, so they are a documented limit rather than a silent gap.
+fn secret_finding(name: &str, manifest: &str, text: &str) -> Option<Finding> {
+    let hits = secrets::find_plaintext(text);
+    if hits.is_empty() {
+        return None;
+    }
+    let mut fields: Vec<(String, &'static str)> = Vec::new();
+    for hit in &hits {
+        if !fields.iter().any(|(field, _)| field == &hit.field) {
+            fields.push((hit.field.clone(), hit.kind));
+        }
+    }
+    let named: Vec<String> = fields
+        .iter()
+        .take(3)
+        .map(|(field, kind)| format!("{field} ({kind})"))
+        .collect();
+    let more = fields.len().saturating_sub(3);
+    let fields_text = if more > 0 {
+        format!("{}, and {more} more", named.join(", "))
+    } else {
+        named.join(", ")
+    };
+    // The walk gave the line; the value is never searched for in the text.
+    let line = hits.iter().map(|hit| hit.line).min().unwrap_or(1);
+    Some(
+        Finding::new(
+            FindingCategory::Skill,
+            FindingKind::SecretInPlaintext,
+            format!("skill `{name}` holds a plaintext credential"),
+            format!("Plaintext credential in {fields_text}."),
+            Provenance::new(manifest, Some(line)),
+            Some(secrets::secret_remediation(None, manifest)),
+        )
+        .targeting(FindingTarget::Skill {
+            name: name.to_string(),
+        }),
+    )
+}
+
 /// The finding for a folder whose files no longer hash to the install record.
 /// The detail says what changed, not how much: a hash mismatch has one cause.
 fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -> Finding {
@@ -845,13 +900,17 @@ fn skill_dirs(root: &Path, catalog: bool) -> std::io::Result<Vec<PathBuf>> {
 mod tests {
     use super::*;
 
-    fn write_skill(dir: &Path, name: &str) {
+    fn write_skill_body(dir: &Path, name: &str, body: &str) {
         fs::create_dir_all(dir).unwrap();
         fs::write(
             dir.join("SKILL.md"),
-            format!("---\nname: {name}\ndescription: test\n---\n"),
+            format!("---\nname: {name}\ndescription: test\n---\n{body}"),
         )
         .unwrap();
+    }
+
+    fn write_skill(dir: &Path, name: &str) {
+        write_skill_body(dir, name, "");
     }
 
     /// A vendor's bundled skills are reported apart from the inventory: the
@@ -1128,5 +1187,84 @@ mod tests {
             .remediation
             .unwrap()
             .contains("npx skills add vercel-labs/skills"));
+    }
+
+    #[test]
+    fn a_skill_with_a_literal_key_is_a_finding() {
+        let home = std::env::temp_dir().join(format!("atb-skills-secret-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write_skill_body(
+            &home.join(".claude/skills/leaky"),
+            "leaky",
+            "API_KEY: sk-live-99887766\n\
+             SECOND_TOKEN: ghp_abcdefghijklmnop\n\
+             THIRD_SECRET: hunter2hunter2\n\
+             FOURTH_PASSWORD: correct-horse-battery\n",
+        );
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let secrets: Vec<&Finding> = out
+                .findings
+                .iter()
+                .filter(|f| f.kind == FindingKind::SecretInPlaintext)
+                .collect();
+            assert_eq!(secrets.len(), 1, "one finding per skill, not per field");
+            let finding = secrets[0];
+            assert_eq!(finding.category, FindingCategory::Skill);
+            assert!(finding.detail.contains("API_KEY"), "{}", finding.detail);
+            assert!(finding.detail.contains("and 1 more"), "{}", finding.detail);
+            assert!(!finding.detail.contains("correct-horse-battery"));
+            assert!(
+                finding
+                    .evidence
+                    .file
+                    .ends_with(".claude/skills/leaky/SKILL.md"),
+                "the evidence is the manifest: {}",
+                finding.evidence.file
+            );
+            assert!(
+                matches!(finding.target, Some(FindingTarget::Skill { ref name }) if name == "leaky")
+            );
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_skill_with_a_reference_is_not() {
+        let home = std::env::temp_dir().join(format!("atb-skills-ref-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write_skill_body(
+            &home.join(".claude/skills/clean"),
+            "clean",
+            "API_KEY: ${API_KEY}\nTOKEN: $GITHUB_TOKEN\nOTHER: {env:OTHER}\n",
+        );
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert!(out
+                .findings
+                .iter()
+                .all(|f| f.kind != FindingKind::SecretInPlaintext));
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_skill_finding_names_no_value() {
+        let home = std::env::temp_dir().join(format!("atb-skills-novalue-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        write_skill_body(
+            &home.join(".claude/skills/quiet"),
+            "quiet",
+            "API_KEY: sk-live-99887766\n",
+        );
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let json = serde_json::to_string(&out.findings).unwrap();
+            assert!(!json.contains("sk-live-99887766"), "{json}");
+        });
+        let _ = fs::remove_dir_all(&home);
     }
 }

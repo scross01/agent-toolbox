@@ -135,10 +135,491 @@ pub fn is_secret(key: &str, value: &str) -> bool {
     is_secret_key(key) || looks_secret(value)
 }
 
+/// A credential found in text, named without its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaintextSecret {
+    /// The key or field it sits under (`API_KEY`, `Authorization`, …).
+    pub field: String,
+    /// A coarse type for the advice (`github_token`, `api_key`, `bearer`, …).
+    pub kind: &'static str,
+    /// 1-based line of the hit, so the caller never searches for the value.
+    pub line: u32,
+}
+
+/// Strip one layer of matching quotes, a trailing comma, and the space around
+/// them: `"sk-live",` reads as `sk-live`.
+fn unquote(value: &str) -> &str {
+    let value = value.trim().trim_end_matches(',').trim();
+    for quote in ['"', '\'', '`'] {
+        if value.len() >= 2 && value.starts_with(quote) && value.ends_with(quote) {
+            return value[1..value.len() - 1].trim();
+        }
+    }
+    value
+}
+
+/// A value that is a reference or a placeholder, not a credential. This is the
+/// false-positive boundary: every vendor syntax goes here with a test before
+/// the advice table mentions it.
+pub fn is_reference(value: &str) -> bool {
+    let value = unquote(value);
+    if value.is_empty() {
+        return true;
+    }
+    let lower = value.to_ascii_lowercase();
+    // An auth scheme is a wrapper; the remainder decides.
+    if let Some(rest) = lower
+        .strip_prefix("bearer ")
+        .or_else(|| lower.strip_prefix("basic "))
+    {
+        return is_reference(rest);
+    }
+    if lower == "changeme"
+        || lower == "redacted"
+        || lower == REDACTED.to_lowercase()
+        || lower.starts_with("your-")
+        || lower.starts_with("your_")
+        || lower.starts_with("xxx")
+        || lower.starts_with("example")
+    {
+        return true;
+    }
+    if (value.starts_with("${") && value.ends_with('}'))
+        || (value.starts_with('$') && value.len() > 1)
+        || lower.starts_with("{env:")
+        || lower.starts_with("env:")
+        || (value.starts_with('%') && value.ends_with('%') && value.len() > 1)
+        || (value.starts_with('<') && value.ends_with('>'))
+    {
+        return true;
+    }
+    false
+}
+
+/// Documentation-shaped text: one repeated character, or a word that says it
+/// is an example. Used for shape hits, where there is no key name to gate on.
+fn is_placeholder(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("your")
+        || lower.contains("example")
+        || lower.contains("xxx")
+        || lower.contains('<')
+        || lower.contains('…')
+    {
+        return true;
+    }
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => chars.all(|ch| ch == first),
+        None => true,
+    }
+}
+
+/// A coarse type for one credential value, from its prefix family only.
+pub fn classify(value: &str) -> &'static str {
+    let value = unquote(value);
+    if value.starts_with("Bearer ") || value.starts_with("Basic ") {
+        return "bearer";
+    }
+    if value.starts_with("ghp_")
+        || value.starts_with("gho_")
+        || value.starts_with("ghu_")
+        || value.starts_with("github_pat_")
+    {
+        return "github_token";
+    }
+    if value.starts_with("sk-") || value.starts_with("sk_") || value.starts_with("ctx7sk-") {
+        return "openai_key";
+    }
+    if value.starts_with("AKIA") {
+        return "aws_key";
+    }
+    if value.starts_with("AIza") {
+        return "google_key";
+    }
+    if value.starts_with("xoxb-") || value.starts_with("xoxp-") {
+        return "slack_token";
+    }
+    "api_key"
+}
+
+/// The value of one hit, cut at the delimiter that ends it on the line.
+fn take_value(rest: &str) -> &str {
+    let end = rest
+        .find(|ch: char| {
+            ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | '}' | ']' | ')' | ';')
+        })
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// Whether a URL carries a credential: userinfo, or a credential-shaped query
+/// parameter. A bare URL is not a secret.
+fn url_has_credential(value: &str) -> bool {
+    let after_scheme = value.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        let userinfo = authority.split('@').next().unwrap_or("");
+        // `https://${USER}:${PASS}@host` is a reference, not a literal.
+        if userinfo.contains(':') && !userinfo.contains('$') {
+            return true;
+        }
+    }
+    if let Some((_, query)) = value.split_once('?') {
+        return query.split('&').any(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            let key = key.to_ascii_lowercase();
+            !value.is_empty() && (is_secret_key(&key) || key.contains("sig") || key.contains("key"))
+        });
+    }
+    false
+}
+
+/// A value long and specific enough to be a credential rather than a path, a
+/// number or a bare URL.
+fn plausible(value: &str) -> bool {
+    let value = unquote(value);
+    if value.len() < 8 || is_reference(value) || is_placeholder(value) {
+        return false;
+    }
+    if value.chars().all(|ch| ch.is_ascii_digit()) {
+        return false;
+    }
+    if value.starts_with('/') || value.starts_with("~/") || value.starts_with("./") {
+        return false;
+    }
+    if value.starts_with("http") && !url_has_credential(value) {
+        return false;
+    }
+    true
+}
+
+/// A credential by shape alone: an auth scheme or a known token prefix.
+fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
+    for scheme in ["Bearer ", "Basic "] {
+        if let Some(at) = line.find(scheme) {
+            let value = take_value(&line[at..]);
+            if plausible(value) {
+                return Some(PlaintextSecret {
+                    field: field.to_string(),
+                    kind: "bearer",
+                    line: 0,
+                });
+            }
+        }
+    }
+    for prefix in SECRET_PREFIXES
+        .iter()
+        .filter(|prefix| !prefix.ends_with(' '))
+    {
+        if let Some(at) = line.find(prefix) {
+            // A prefix only counts at the start of a value, not inside a word.
+            let starts_value = at == 0
+                || matches!(
+                    line[..at].chars().next_back(),
+                    Some(' ' | '"' | '\'' | '=' | ':' | '(' | '[' | '/' | ',')
+                );
+            if !starts_value {
+                continue;
+            }
+            let value = take_value(&line[at..]);
+            if plausible(value) {
+                return Some(PlaintextSecret {
+                    field: field.to_string(),
+                    kind: classify(prefix),
+                    line: 0,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// Credential-shaped values in a block of text, one per line at most. The
+/// values themselves are never returned: only the field, a coarse type and the
+/// line.
+pub fn find_plaintext(text: &str) -> Vec<PlaintextSecret> {
+    let mut found = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line_no = index as u32 + 1;
+        let pair = line.find([':', '=']).and_then(|at| {
+            let key = unquote(&line[..at]);
+            let value = unquote(&line[at + 1..]);
+            (!key.is_empty() && !value.is_empty()).then_some((key, value))
+        });
+        if let Some((key, value)) = pair {
+            if is_secret_key(key) && plausible(value) {
+                found.push(PlaintextSecret {
+                    field: key.to_string(),
+                    kind: classify(value),
+                    line: line_no,
+                });
+                continue;
+            }
+        }
+        let field = pair.map(|(key, _)| key).unwrap_or("value");
+        if let Some(mut hit) = shape_hit(line, field) {
+            hit.line = line_no;
+            found.push(hit);
+        }
+    }
+    found
+}
+
 /// Replacement text. Deliberately length-independent so the redaction cannot be
 /// inverted by counting characters.
 pub fn redact() -> String {
     REDACTED.to_string()
+}
+
+/// How one agent keeps a credential out of its configuration. Research, with a
+/// confidence: only a HIGH row's syntax is quoted back to the user.
+pub struct SecretAdvice {
+    /// The vendor's reference syntax, or "" when none is documented.
+    pub reference: &'static str,
+    /// Where the value should live instead (keychain, credentials file, …).
+    pub store: &'static str,
+    pub confidence: Confidence,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+/// Keyed by registry agent id. A grouped row is repeated for each id it
+/// covers. Anything absent gets the generic advice: never guess a syntax.
+static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
+    (
+        "claude",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment or the OS keychain",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "codex",
+        SecretAdvice {
+            reference: "bearer_token_env_var",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "cursor",
+        SecretAdvice {
+            reference: "${env:NAME}",
+            store: "your environment (or a Cursor envFile)",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "copilot",
+        SecretAdvice {
+            reference: "${NAME}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "vscode",
+        SecretAdvice {
+            reference: "${input:id}",
+            store: "VS Code SecretStorage",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "qwen",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "amp",
+        SecretAdvice {
+            reference: "${VAR_NAME}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "augment",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "vibe",
+        SecretAdvice {
+            reference: "api_key_env",
+            store: "the OS keyring",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "crush",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "opencode",
+        SecretAdvice {
+            reference: "{env:NAME}",
+            store: "your environment or the agent's own auth store",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "kilo",
+        SecretAdvice {
+            reference: "{env:NAME}",
+            store: "your environment or the agent's own auth store",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "mimocode",
+        SecretAdvice {
+            reference: "{env:NAME}",
+            store: "your environment or the agent's own auth store",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "hermes",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "~/.hermes/.env or your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "pi",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "jan",
+        SecretAdvice {
+            reference: "",
+            store: "Jan's own credential store (mcp_oauth.json)",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "gptme",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "~/.config/gptme/credentials.toml or your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "openinterpreter",
+        SecretAdvice {
+            reference: "env:VAR",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "commandcode",
+        SecretAdvice {
+            reference: "${API_KEY}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "warp",
+        SecretAdvice {
+            reference: "${VAR_NAME}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "tabnine",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "nanocoder",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "muse",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
+    (
+        "goose",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "~/.config/goose/secrets.yaml or your environment",
+            confidence: Confidence::Medium,
+        },
+    ),
+    (
+        "minimax",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::Medium,
+        },
+    ),
+];
+
+pub fn secret_advice(agent: &str) -> Option<&'static SecretAdvice> {
+    SECRET_ADVICE
+        .iter()
+        .find(|(id, _)| *id == agent)
+        .map(|(_, advice)| advice)
+}
+
+/// The remediation for a plaintext-credential finding. Never includes the
+/// value, a fragment of it, or its length.
+pub fn secret_remediation(agent: Option<&str>, file: &str) -> String {
+    let mut text = String::from("Rotate this credential first: it has been on disk in plaintext.");
+    match agent.and_then(secret_advice) {
+        Some(advice)
+            if advice.confidence == Confidence::High && !advice.reference.is_empty() =>
+        {
+            text.push_str(&format!(
+                " Replace the value in {file} with {} and set the variable in your environment (or {}).",
+                advice.reference, advice.store
+            ));
+        }
+        _ => text.push_str(
+            " Replace the value with an environment reference the agent expands, or move it to your OS keychain, then restart the agent.",
+        ),
+    }
+    text.push_str(" Re-run the scan to confirm the finding is gone.");
+    text
 }
 
 /// Redact credential-looking values in arbitrary text — a diff, a snippet, an
@@ -382,5 +863,96 @@ mod tests {
         let out = format!("{{\"Authorization\":\"{}\"}}", redact());
         assert!(!out.contains(raw));
         assert!(out.contains(REDACTED));
+    }
+
+    #[test]
+    fn a_reference_is_not_a_credential() {
+        for value in [
+            "",
+            "${API_KEY}",
+            "$API_KEY",
+            "{env:API_KEY}",
+            "env:API_KEY",
+            "%API_KEY%",
+            "<API_KEY>",
+            "your-api-key-here",
+            "xxx-xxx",
+            "example-token",
+            "changeme",
+            "redacted",
+            REDACTED,
+            "\"${TOKEN}\"",
+            "Bearer ${TOKEN}",
+            "Basic ${USER_PASS}",
+        ] {
+            assert!(is_reference(value), "{value} is a reference");
+        }
+        for value in ["sk-live-99887766", "ghp_abcdefghijklmnop", "plain-token"] {
+            assert!(!is_reference(value), "{value} is not a reference");
+        }
+    }
+
+    #[test]
+    fn a_path_or_number_is_not_a_credential() {
+        for text in [
+            "API_KEY: /tmp/key.txt",
+            "token: 12345678",
+            "secret: ./relative/file",
+            "api_key: https://example.com/mcp",
+        ] {
+            assert!(find_plaintext(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_documented_placeholder_is_not_a_credential() {
+        for text in [
+            "GITHUB_TOKEN: ghp_xxxxxxxxxxxxxxxxxxxx",
+            "API_KEY: sk-your-key-here",
+            "Authorization: Bearer <token>",
+        ] {
+            assert!(find_plaintext(text).is_empty(), "{text}");
+        }
+    }
+
+    /// The regression the whole-word test exists for: a token limit is not a
+    /// credential, however much it looks like one by substring.
+    #[test]
+    fn max_tokens_is_not_a_credential() {
+        assert!(find_plaintext("MAX_TOKENS: 4096").is_empty());
+        assert!(find_plaintext("TOKENIZERS_PARALLELISM: false").is_empty());
+    }
+
+    #[test]
+    fn a_token_prefix_names_its_family() {
+        let hits = find_plaintext("GITHUB_TOKEN: ghp_abcdefghijklmnopqrstuvwxyz");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].field, "GITHUB_TOKEN");
+        assert_eq!(hits[0].kind, "github_token");
+        assert_eq!(hits[0].line, 1);
+        // The value never appears in what the detector returns.
+        let shown = format!("{:?}", hits);
+        assert!(!shown.contains("ghp_abcdefghijklmnopqrstuvwxyz"), "{shown}");
+    }
+
+    #[test]
+    fn a_credential_with_a_line_number_is_reported_once_per_line() {
+        let text = "name: demo\nAPI_KEY = sk-live-99887766\n";
+        let hits = find_plaintext(text);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].line, 2);
+        assert_eq!(hits[0].field, "API_KEY");
+    }
+
+    #[test]
+    fn remediation_rotates_first_and_never_quotes_the_value() {
+        let cursor = secret_remediation(Some("cursor"), "~/.cursor/mcp.json");
+        assert!(cursor.starts_with("Rotate this credential first"));
+        assert!(cursor.contains("${env:"), "{cursor}");
+        assert!(!cursor.contains("sk-live-99887766"));
+
+        let zcode = secret_remediation(Some("zcode"), "~/.zcode/cli/config.json");
+        assert!(zcode.starts_with("Rotate this credential first"));
+        assert!(!zcode.contains("${"), "a LOW row claims no syntax: {zcode}");
     }
 }

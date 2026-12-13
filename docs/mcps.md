@@ -54,6 +54,71 @@ Same-named servers across agents are compared once, in the core. Auth fields
 so two agents holding one server's key under different names are not reported
 as diverged. A managed bundle is never part of the comparison.
 
+## Keeping credentials out
+
+A plaintext credential is the one blocker a user must act on. The general rule,
+from the MCP specification's local-server security guide, the OWASP MCP
+security cheat sheet and the OWASP MCP Top 10:
+
+1. Never hardcode a credential in a client config, a tool definition or a
+   skill.
+2. Pass secrets per server, not globally; each server gets its own
+   least-privileged token.
+3. Prefer OAuth (the client stores and refreshes the token in secure storage)
+   when the server supports it.
+4. Otherwise reference an environment variable or a secret manager using the
+   client's syntax.
+5. Put OAuth access/refresh tokens in the OS keychain/credential store, never
+   in a config file.
+6. Rotate and revoke a credential that has been written in plaintext; moving
+   it is not enough once it has been on disk.
+7. Never print a secret in a log, a finding, an export or a tool output.
+
+The per-agent table below is research, not a promise: confidence is HIGH when
+the vendor documents the behaviour on the page linked from this document, MED
+when a secondary page or source file shows it, LOW when the shape is documented
+but the exact expansion is not. The code table is `SECRET_ADVICE` in
+`crates/atb-core/src/secrets.rs`, keyed by registry id; a finding quotes a
+syntax only for a HIGH row.
+
+| Agent | Where a plaintext credential lands | Documented way to keep it out | Confidence |
+|---|---|---|---|
+| Claude Code | `~/.claude.json` user/local server `env`/`headers` | `${VAR}` / `${VAR:-default}` in command, args, env, url, headers; OAuth for remote; OS keychain for OAuth | HIGH |
+| Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
+| Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
+| Copilot CLI | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
+| VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads (profile files are not read) | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
+| Qwen Code | `~/.qwen/settings.json` | `$VAR` / `${VAR}` in env values | HIGH |
+| Amp | `~/.config/amp/settings.json` `amp.mcpServers` | `${VAR_NAME}` in settings values | HIGH |
+| Goose | `~/.config/goose/config.yaml` `envs` | `secrets.yaml` file-based secret storage; env references | MED |
+| Augment | `~/.augment/settings.json` | `${VAR}`, `${VAR:-default}`, `${workspaceFolder}` | HIGH |
+| Mistral Vibe | `~/.vibe/config.toml` | `api_key_env` under `[mcp_servers.auth]`; OAuth tokens in the OS keyring | HIGH |
+| Crush | `~/.config/crush/crush.json` | shell-style `$VAR` / `${VAR}` expansion in MCP fields | HIGH |
+| Kimi Code | `~/.kimi-code/mcp.json`, `~/.kimi/mcp.json` | `env`/`headers` values; OAuth via `/mcp-config login` | LOW (no reference syntax documented) |
+| OpenCode / Kilo / MiMoCode | main JSON config `mcp` (V1) / `mcp.servers` (V2) | `{env:NAME}` substitution; `auth.json` is the separate credential store | HIGH |
+| Hermes Agent | `~/.hermes/config.yaml` | `${VAR}` from env/`.env`; `hermes mcp add` writes the bearer value to `~/.hermes/.env` and a reference in config | HIGH |
+| Pi | `~/.pi/agent/mcp.json` | `${VAR}` in env/header values; OAuth | HIGH |
+| Oh-My-Pi | `~/.omp/agent/mcp.json` | env/header references inferred from the schema; OAuth | LOW |
+| Jan | `<Jan data>/mcp_config.json` | OAuth tokens in `mcp_oauth.json`, 0600, beside it | HIGH |
+| gptme | `~/.config/gptme/config.toml` | `credentials.toml` for stored MCP secrets; env references | HIGH |
+| Open Interpreter | `~/.openinterpreter/config.toml` | `env:VAR` references in env values | HIGH |
+| Command Code | `~/.commandcode/mcp.json` | `${API_KEY}` / `${API_KEY:-default}` resolved at runtime | HIGH |
+| Warp | `~/.warp/.mcp.json` | `${VAR_NAME}` substitution | HIGH |
+| MiniMax Code | `~/.minimax/mcp.json` | `${VAR}` in header/env values | MED |
+| Tabnine CLI | `~/.tabnine/agent/settings.json` | `$VAR` / `${VAR}` interpolation in env and headers | HIGH |
+| Rovo Dev | `~/.rovodev/mcp.json` | headers/env; OAuth | LOW (env expansion not documented) |
+| Nanocoder | platform config `.mcp.json` | `$VAR` / `${VAR:-default}` in env | HIGH |
+| Muse | `~/.config/muse/settings.json` `env` | `${VAR}` in env values (headers are literal) | HIGH |
+| OpenClaw | `~/.openclaw/openclaw.json` | "supported secret mechanisms" (exact syntax unverified) | LOW |
+| ZCode | `~/.zcode/cli/config.json` | headers/env (expansion unverified) | LOW |
+| Cline / Roo Code / AiderDesk / Qoder / Kiro / Trae / Zencoder / iFlow / Jcode / Smallcode / Augure / Forge | their JSON/TOML env maps | env maps; per-vendor expansion unverified | LOW |
+| Cherry Studio / Nod / Unsloth | application database | the app's own store; not a file to edit | n/a |
+
+A credential value that is a reference (`${VAR}`, `$VAR`, `{env:VAR}`,
+`env:VAR`, `%VAR%`, `<VAR>`, empty) or a documented placeholder is never
+reported. `crates/atb-core/src/secrets.rs` holds that rule; every new vendor
+syntax goes there, with a test, before this table mentions it.
+
 ## MCP, agent by agent
 
 Status: `match` reads what the vendor documents; `missing` reads none of it;

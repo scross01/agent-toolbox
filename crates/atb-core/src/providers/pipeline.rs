@@ -267,7 +267,10 @@ pub(in crate::providers) fn dedupe(
                         item.decl.source.file
                     ),
                     item.decl.source.clone(),
-                    None,
+                    Some(secrets::secret_remediation(
+                        Some(&item.decl.agent),
+                        &item.decl.source.file,
+                    )),
                 )
                 .about([item.decl.agent.clone()])
                 .targeting(FindingTarget::File {

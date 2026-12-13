@@ -425,10 +425,13 @@ fn secret_finding(
                  The values are redacted everywhere Agent Toolbox reports them."
             ),
             Provenance::new(display.to_string(), None),
-            Some(
-                "Move each value into an environment variable the command reads, or rotate it."
-                    .into(),
-            ),
+            Some(secrets::secret_remediation(
+                match claim.owners {
+                    [one] => Some(*one),
+                    _ => None,
+                },
+                display,
+            )),
         )
         .about(claim.owners.iter().copied())
         .targeting(FindingTarget::File {

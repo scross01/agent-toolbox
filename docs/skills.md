@@ -26,6 +26,10 @@ Three rules frame every row:
   install record, no copy count and no drift, and never adds to the installed
   total.
 
+A `SKILL.md` that holds a plaintext credential raises one secret finding per
+skill (up to three fields named, the value never shown); the per-agent table of
+where each agent keeps credentials instead is in `docs/mcps.md`.
+
 ## How a skill copy is identified
 
 Identity is the pair **(name, resolved real path)**. A skill reached through

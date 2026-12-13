@@ -1087,7 +1087,15 @@ pub(super) fn normalise(
     let mut env = BTreeMap::new();
     for (k, v) in entry.env {
         if secrets::is_secret(&k, &v) {
-            redacted.push(format!("env.{k}"));
+            // The raw value is in hand here and only here: name its family in
+            // the label, then drop it. A reference gets no type, since there is
+            // no credential to classify.
+            let label = if secrets::is_reference(&v) {
+                format!("env.{k}")
+            } else {
+                format!("env.{k} ({})", secrets::classify(&v))
+            };
+            redacted.push(label);
             env.insert(k, secrets::redact());
         } else {
             env.insert(k, v);
@@ -1096,7 +1104,12 @@ pub(super) fn normalise(
     let mut headers = BTreeMap::new();
     for (k, v) in entry.headers {
         if secrets::is_secret(&k, &v) {
-            redacted.push(format!("headers.{k}"));
+            let label = if secrets::is_reference(&v) {
+                format!("headers.{k}")
+            } else {
+                format!("headers.{k} ({})", secrets::classify(&v))
+            };
+            redacted.push(label);
             headers.insert(k, secrets::redact());
         } else {
             headers.insert(k, v);
@@ -1269,6 +1282,28 @@ mod tests {
     fn other_nod_path_kinds_are_not_mcp() {
         assert!(nod_entry(&nod_paths("http"), true).is_none());
         assert!(nod_entry(&serde_json::json!([]), true).is_none());
+    }
+
+    /// The raw value is in hand when the label is made, and only the label
+    /// leaves: a literal token names its family, a reference names none.
+    #[test]
+    fn a_literal_credential_names_its_family_and_a_reference_does_not() {
+        let mut entry = Entry::new();
+        entry
+            .env
+            .insert("GITHUB_TOKEN".into(), "ghp_abcdefghijklmnop".into());
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN (github_token)"]);
+        assert!(!serde_json::to_string(&server)
+            .unwrap()
+            .contains("ghp_abcdefghijklmnop"));
+
+        let mut entry = Entry::new();
+        entry
+            .env
+            .insert("GITHUB_TOKEN".into(), "${GITHUB_TOKEN}".into());
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN"]);
     }
 
     #[test]

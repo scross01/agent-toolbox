@@ -246,7 +246,7 @@ pub(super) fn secret_finding(server: &McpServer, display: &str, _raw: &str) -> O
                 display
             ),
             server.source.clone(),
-            None,
+            Some(secrets::secret_remediation(Some(&server.agent), display)),
         )
         .about([server.agent.clone()])
         .targeting(FindingTarget::McpServer {
