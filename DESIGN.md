@@ -174,7 +174,7 @@ rescan is a defect.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ top strip 40px   ← → breadcrumb · search ⌘K · density · theme · rescan │
+│ top strip 40px  ←→ breadcrumb · search ⌘K · density · theme · rescan │
 ├──────────┬────────────────────────────────────────┬──────────────────┤
 │ rail     │ canvas                                 │ inspector 336px  │
 │ 212px    │ fluid, min 640                         │ ⌘I toggles       │
