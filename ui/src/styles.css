@@ -700,6 +700,81 @@ h3.title {
   word-break: break-all;
 }
 
+/* The category word leads the path line; a merged row counts its other
+   surfaces after it. No badge, no colour: faint ink, same mono voice. */
+.finding .path .finding-category {
+  color: var(--ink-faint);
+}
+
+/* findings filter bar. The controls narrow what is listed; the active-filter
+   line below is the only place a narrowed number may appear, and the rail
+   badge and page-head total stay unfiltered. */
+.finding-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.finding-filter .finding-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--panel-inset);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: var(--font-small);
+}
+
+.finding-filter .chip {
+  background: transparent;
+}
+
+.finding-filter .chip[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--rule-strong);
+  background: var(--panel-raised);
+}
+
+.finding-active-filter {
+  margin: 0 0 12px;
+  justify-content: space-between;
+}
+
+.finding-related-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.finding-related {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--ink);
+}
+
+.finding-related:hover {
+  background: var(--panel-raised);
+  border-color: var(--rule-strong);
+}
+
+.finding-related .path {
+  font-family: var(--mono);
+  font-size: var(--font-code);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
 /* A sort header inside its <th>: the th keeps aria-sort, the button is the
    keyboard stop. No chrome of its own, so the header looks as it always did.
    The block padding gives the control a real 28px target inside the header

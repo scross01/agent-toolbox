@@ -3,7 +3,84 @@ import { AgentMark } from "./agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./format";
 import { agentName } from "./view-shared";
 import { desktopInvoke, openOnDisk } from "./panels/desktop";
-import type { Agent, Finding, Selection, Severity, Skill, View } from "./types";
+import type {
+  Agent,
+  Finding,
+  FindingCategory,
+  FindingTarget,
+  Selection,
+  Severity,
+  Skill,
+  View,
+} from "./types";
+
+/// The one word each surface is called by, in rows, filters and the inspector.
+export const CATEGORY_WORD: Record<FindingCategory, string> = {
+  agent: "Agent",
+  skill: "Skill",
+  mcp: "MCP",
+  provider: "Provider",
+  plugin: "Plugin",
+  hook: "Hook",
+};
+
+/// A key for "the same subject", used to relate findings without comparing
+/// JSON: an explicit switch is the contract, `JSON.stringify`'s key order is not.
+export function targetKey(target: FindingTarget | null): string {
+  if (!target) return "";
+  switch (target.kind) {
+    case "mcp_server":
+      return `mcp_server:${target.agent}:${target.name}:${target.file}`;
+    case "mcp_server_overview":
+      return `mcp_server_overview:${target.name}`;
+    case "skill_copy":
+      return `skill_copy:${target.path}`;
+    case "skill":
+      return `skill:${target.name}`;
+    case "agent":
+      return `agent:${target.id}`;
+    case "app_database":
+      return `app_database:${target.app}:${target.path}`;
+    case "file":
+      return `file:${target.path}`;
+  }
+}
+
+/// The selection a target opens, or null when it names nothing selectable. A
+/// skill copy resolves to the skill it belongs to, so the panel can list every
+/// copy; an unknown copy has no selection rather than a wrong one.
+export function selectionForTarget(
+  skills: Skill[],
+  target: FindingTarget | null,
+): Selection {
+  if (!target) return null;
+  switch (target.kind) {
+    case "mcp_server":
+      return {
+        kind: "server",
+        agent: target.agent,
+        name: target.name,
+        file: target.file,
+      };
+    case "mcp_server_overview":
+      return { kind: "server_overview", name: target.name };
+    case "skill":
+      return { kind: "skill", name: target.name };
+    case "skill_copy": {
+      const skill = skills.find((entry) =>
+        entry.copies.some(
+          (copy) => copy.real_path === target.path || copy.dir === target.path,
+        ),
+      );
+      return skill ? { kind: "skill", name: skill.name } : null;
+    }
+    case "agent":
+      return { kind: "agent", id: target.id };
+    case "app_database":
+    case "file":
+      return null;
+  }
+}
 
 /// The skill a drift or duplicate finding is about, named by the file its
 /// evidence cites: the first of the copies the finding lists. Undefined when
@@ -58,6 +135,8 @@ export function FindingRow({
   const agentNames = (finding.agents ?? [])
     .map((id) => (agents ? agentName(agents, id) : id))
     .join(", ");
+  const categoryWord = CATEGORY_WORD[finding.category];
+  const alsoWords = finding.also_in.map((category) => CATEGORY_WORD[category]).join(", ");
   // Only the desktop shell can open a file, so the secret row's button is
   // "Open file" there and an honest copy action in the browser build. The
   // opener takes the absolute provenance path, never the display label.
@@ -96,7 +175,7 @@ export function FindingRow({
           onSelect();
         }
       }}
-      aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.title}. ${
+      aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.title}. ${categoryWord}. ${
         agentNames ? `${agentNames}. ` : ""
       }${finding.evidence.file}`}
     >
@@ -122,6 +201,13 @@ export function FindingRow({
         ) : null}
       </span>
       <span className="path">
+        <span className="finding-category">{categoryWord}</span>
+        {finding.also_in.length ? (
+          <span className="finding-category" title={`also in ${alsoWords}`}>
+            {` +${finding.also_in.length}`}
+          </span>
+        ) : null}
+        {" · "}
         {finding.evidence.file}
         {finding.evidence.line ? `:${finding.evidence.line}` : ""}
       </span>
@@ -174,6 +260,7 @@ export function FindingList({
   showSeverity,
   totals,
   limit,
+  flat,
 }: {
   findings: Finding[];
   agents?: Agent[];
@@ -186,6 +273,9 @@ export function FindingList({
   totals?: Partial<Record<Severity, number>>;
   /** Rows to show; the array itself stays complete. */
   limit?: number;
+  /// One list in the array's own order, no severity headers: a filtered list
+  /// already says each row's severity in its aria-label.
+  flat?: boolean;
 }) {
   const groups: Array<{ severity: Severity; label: string }> = [
     { severity: "blocker", label: "Blockers" },
@@ -203,6 +293,23 @@ export function FindingList({
     return by;
   }, [findings, limit]);
   const selectedId = selection?.kind === "finding" ? selection.id : null;
+  const row = (finding: Finding) => (
+    <FindingRow
+      key={finding.id}
+      finding={finding}
+      agents={agents}
+      selected={finding.id === selectedId}
+      onSelect={() => onSelect(finding)}
+      onAction={() => onAction(finding)}
+      onCompare={onCompare ? () => onCompare(finding) : undefined}
+      showSeverityWord={showSeverity}
+    />
+  );
+  if (flat) {
+    return (
+      <div>{(limit === undefined ? findings : findings.slice(0, limit)).map(row)}</div>
+    );
+  }
   return (
     <div>
       {groups.map(({ severity, label }) => {
@@ -221,18 +328,7 @@ export function FindingList({
                 </span>
               ) : null}
             </div>
-            {group.map((finding) => (
-              <FindingRow
-                key={finding.id}
-                finding={finding}
-                agents={agents}
-                selected={finding.id === selectedId}
-                onSelect={() => onSelect(finding)}
-                onAction={() => onAction(finding)}
-                onCompare={onCompare ? () => onCompare(finding) : undefined}
-                showSeverityWord={showSeverity}
-              />
-            ))}
+            {group.map(row)}
           </div>
         );
       })}

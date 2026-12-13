@@ -146,6 +146,100 @@ describe("openComparedSkill", () => {
   });
 });
 
+describe("FindingRow category label", () => {
+  it("leads the path with the category word", async () => {
+    const html = await renderRow(SECRET, false);
+    expect(html).toContain("MCP");
+    expect(html).toContain("~/.codex/config.toml");
+  });
+
+  it("counts a merged row's other surfaces, named in the title", async () => {
+    const html = await renderRow({ ...SECRET, also_in: ["provider"] }, false);
+    expect(html).toContain("+1");
+    expect(html).toContain("also in Provider");
+  });
+
+  it("adds the category to the aria-label without dropping the agent names", async () => {
+    const html = await renderRow(SECRET, false);
+    expect(html).toContain("MCP. codex.");
+    expect(html).toContain("~/.codex/config.toml");
+  });
+});
+
+describe("targetKey and selectionForTarget", () => {
+  const skill: Skill = {
+    name: "example",
+    state: "drift",
+    copies: [
+      {
+        dir: "/home/test/.agents/skills/example",
+        real_path: "/home/test/.agents/skills/example",
+        hash: "a",
+        agents: ["claude"],
+        owners: [],
+        is_symlink: false,
+        valid: true,
+        removable: true,
+        place: "hub",
+      },
+    ],
+    agents: ["claude"],
+    owners: [],
+    bytes: 1,
+    lines: 1,
+  };
+
+  it("keys every target shape explicitly", async () => {
+    (globalThis as { window?: unknown }).window = {};
+    const { targetKey } = await import("./findings-parts");
+    expect(
+      targetKey({
+        kind: "mcp_server",
+        agent: "codex",
+        name: "example",
+        file: "~/.codex/config.toml",
+      }),
+    ).toBe("mcp_server:codex:example:~/.codex/config.toml");
+    expect(targetKey({ kind: "skill", name: "example" })).toBe("skill:example");
+    expect(targetKey(null)).toBe("");
+  });
+
+  it("maps a server target to its server selection", async () => {
+    (globalThis as { window?: unknown }).window = {};
+    const { selectionForTarget } = await import("./findings-parts");
+    expect(
+      selectionForTarget([], {
+        kind: "mcp_server",
+        agent: "codex",
+        name: "example",
+        file: "~/.codex/config.toml",
+      }),
+    ).toEqual({
+      kind: "server",
+      agent: "codex",
+      name: "example",
+      file: "~/.codex/config.toml",
+    });
+    expect(
+      selectionForTarget([], { kind: "app_database", app: "Cherry Studio", path: "/x" }),
+    ).toBeNull();
+  });
+
+  it("maps a skill copy to the skill that owns it, or to nothing", async () => {
+    (globalThis as { window?: unknown }).window = {};
+    const { selectionForTarget } = await import("./findings-parts");
+    expect(
+      selectionForTarget([skill], {
+        kind: "skill_copy",
+        path: "/home/test/.agents/skills/example",
+      }),
+    ).toEqual({ kind: "skill", name: "example" });
+    expect(
+      selectionForTarget([skill], { kind: "skill_copy", path: "/home/test/.agents/skills/gone" }),
+    ).toBeNull();
+  });
+});
+
 describe("FindingRow secret action", () => {
   it("offers Open file inside the desktop shell", async () => {
     const html = await renderWithShell(true);

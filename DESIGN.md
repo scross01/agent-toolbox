@@ -550,7 +550,10 @@ A deliberately small vocabulary; nothing is styled ad hoc.
 - **FindingRow** — severity glyph, one-line title in `--ink` followed by the
   marks of the agents the finding is about (six at most, the rest counted
   `+N`; each mark names its agent), evidence path in mono `--ink-muted`, and a
-  single inline action. Ordered blocker → attention →
+  single inline action. The path line leads with the surface's category word in
+  `--ink-faint` (`MCP · ~/.cursor/mcp.json:12`); a row that merged several
+  surfaces appends `+N`, whose title names them, and the inspector spells them
+  as `also in …`. Ordered blocker → attention →
   note, and grouped under a micro-label header that carries the word and count
   (`Blockers · 2`, `Attention · 3`, `Notes · 5`), so the rank is never
   colour-only and never repeated on every row. In a flat, filtered list the
@@ -626,7 +629,14 @@ colour-only status.
   read before.
 - A filter is always visible as such — an active-filter bar naming the filter
   and its result count sits above the content it narrowed, and is the only place
-  a narrowed number may appear.
+  a narrowed number may appear. On Findings the controls are a search field
+  over title, detail, category, path, agent and remediation, single-select
+  category chips (`All`, `Skill`, `MCP`, `Provider`, `Plugin`, `Hook`, `Agent`)
+  and severity chips; a category matches `also_in` too, so a merged row stays
+  on every surface that raised it. Any active filter drops the severity groups
+  into one flat list and repeats the severity word in each row's `aria-label`;
+  clearing them restores the groups. The page-head total, the rail badge and
+  the StateStrip counters keep the unfiltered numbers.
 - Usage and Agents View counts are exempt from filtering entirely; they belong to
   another product's truth. The one exception is the usage page's own period
   selector (All time / Last year / Last 30 days / Last 7 days): it re-windows

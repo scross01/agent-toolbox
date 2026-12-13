@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { NO_FILTER, filterFindings, isCommand } from "./findings-filter";
+import type { Finding } from "./types";
+
+const finding = (overrides: Partial<Finding>): Finding => ({
+  id: "F-0000a001",
+  severity: "attention",
+  kind: "config_unreadable",
+  category: "mcp",
+  also_in: [],
+  title: "context7 config cannot be read",
+  detail: "~/.cursor/mcp.json: the file has a syntax error",
+  evidence: { file: "~/.cursor/mcp.json", line: 12 },
+  target: null,
+  agents: ["cursor"],
+  remediation: "Rewrite the file.",
+  ...overrides,
+});
+
+const rows = [
+  finding({ id: "F-1" }),
+  finding({
+    id: "F-2",
+    severity: "blocker",
+    category: "skill",
+    also_in: ["provider"],
+    title: "skill tabletop has diverged",
+    detail: "2 distinct copies with different content.",
+    evidence: { file: "~/.agents/skills/tabletop" },
+    agents: ["claude"],
+  }),
+  finding({
+    id: "F-3",
+    severity: "note",
+    category: "agent",
+    title: "Cursor is installed but has no recorded sessions",
+    detail: "No sessions appear in Agents View for this agent.",
+    evidence: { file: "Cursor" },
+    agents: ["cursor"],
+  }),
+];
+
+describe("filterFindings", () => {
+  it("returns everything for the empty filter", () => {
+    expect(filterFindings(rows, NO_FILTER)).toEqual(rows);
+  });
+
+  it("matches a query against the title and the file", () => {
+    expect(filterFindings(rows, { ...NO_FILTER, query: "context7" }).map((f) => f.id)).toEqual([
+      "F-1",
+    ]);
+    expect(
+      filterFindings(rows, { ...NO_FILTER, query: "mcp.json" }).map((f) => f.id),
+    ).toEqual(["F-1"]);
+  });
+
+  it("matches a category through also_in, so a merged row stays on its surface", () => {
+    expect(
+      filterFindings(rows, { ...NO_FILTER, category: "provider" }).map((f) => f.id),
+    ).toEqual(["F-2"]);
+  });
+
+  it("combines severity and category as AND", () => {
+    expect(
+      filterFindings(rows, { ...NO_FILTER, category: "skill", severity: "blocker" }).map(
+        (f) => f.id,
+      ),
+    ).toEqual(["F-2"]);
+    expect(
+      filterFindings(rows, { ...NO_FILTER, category: "skill", severity: "note" }),
+    ).toEqual([]);
+  });
+
+  it("combines query terms as AND", () => {
+    expect(filterFindings(rows, { ...NO_FILTER, query: "cursor sessions" }).map((f) => f.id)).toEqual(
+      ["F-3"],
+    );
+    expect(filterFindings(rows, { ...NO_FILTER, query: "cursor tabletop" })).toEqual([]);
+  });
+
+  it("keeps the core's order and never re-sorts", () => {
+    expect(filterFindings(rows, { ...NO_FILTER, query: "e" }).map((f) => f.id)).toEqual([
+      "F-1",
+      "F-2",
+      "F-3",
+    ]);
+  });
+});
+
+describe("isCommand", () => {
+  it("recognises the command families the core emits", () => {
+    expect(isCommand("npx skills add foo")).toBe(true);
+    expect(isCommand("rm ~/.claude/skills/foo")).toBe(true);
+    expect(isCommand("Rewrite the entry in the shape its vendor documents.")).toBe(false);
+    expect(isCommand("")).toBe(false);
+  });
+});
