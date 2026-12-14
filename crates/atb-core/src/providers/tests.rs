@@ -780,6 +780,256 @@ fn omp_agent_database_lists_credentialled_providers() {
     );
 }
 
+/// A VS Code-style `ItemTable` database with the given key/value rows, plus
+/// its scratch directory (removed by the caller after the read).
+fn vscdb(name: &str, rows: &[(&str, &str)]) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = scratch_dir(name);
+    let db = dir.join("state.vscdb");
+    let conn = rusqlite::Connection::open(&db).expect("fixture db");
+    conn.execute("create table ItemTable (key text, value text)", [])
+        .expect("ItemTable");
+    for (key, value) in rows {
+        conn.execute(
+            "insert into ItemTable values (?1, ?2)",
+            rusqlite::params![key, value],
+        )
+        .expect("row");
+    }
+    (dir, db)
+}
+
+#[test]
+fn cline_reader_reads_its_schema_and_redacts_keys() {
+    let (dir, db) = vscdb(
+        "cline",
+        &[
+            (
+                "workbench.claude-dev.provider",
+                r#"{"apiProvider":"openrouter","openRouterBaseUrl":"https://openrouter.ai/api/v1"}"#,
+            ),
+            (
+                "secret://{\"extensionId\":\"saoudrizwan.claude-dev\",\"key\":\"openRouterApiKey\"}",
+                "sk-fixture-cline-123456",
+            ),
+        ],
+    );
+    let decls = read_cline_db("cline", &db, "~/.vscode/state.vscdb").expect("cline reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let openrouter = decls
+        .iter()
+        .find(|d| d.decl.name == "OpenRouter")
+        .expect("openrouter");
+    assert!(openrouter.decl.active);
+    assert!(matches!(openrouter.decl.auth, ProviderAuth::ApiKey));
+    assert!(
+        openrouter
+            .decl
+            .endpoint
+            .as_deref()
+            .is_some_and(|endpoint| endpoint.contains("openrouter.ai")),
+        "{:?}",
+        openrouter.decl.endpoint
+    );
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-cline-123456"), "{text}");
+}
+
+#[test]
+fn unsloth_reader_reads_its_schema_and_redacts_keys() {
+    let dir = scratch_dir("unsloth");
+    let db = dir.join("unsloth.db");
+    let conn = rusqlite::Connection::open(&db).expect("fixture db");
+    conn.execute(
+        "create table llm_providers (id text, provider_type text, \
+         display_name text, base_url text)",
+        [],
+    )
+    .expect("providers table");
+    conn.execute(
+        "create table credential_secrets (scope_id text, secret text)",
+        [],
+    )
+    .expect("secrets table");
+    conn.execute(
+        "insert into llm_providers values ('p1', 'openai', 'Mine', 'https://llm.example.com/v1')",
+        [],
+    )
+    .expect("provider row");
+    conn.execute(
+        "insert into credential_secrets values ('p1', 'sk-fixture-unsloth-123456')",
+        [],
+    )
+    .expect("key row");
+    drop(conn);
+
+    let decls = read_unsloth_db("unsloth", &db, "~/unsloth.db").expect("unsloth reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "Mine");
+    assert!(matches!(decls[0].decl.auth, ProviderAuth::ApiKey));
+    assert!(
+        decls[0]
+            .decl
+            .endpoint
+            .as_deref()
+            .is_some_and(|endpoint| endpoint.contains("llm.example.com")),
+        "{:?}",
+        decls[0].decl.endpoint
+    );
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-unsloth-123456"), "{text}");
+}
+
+#[test]
+fn cursor_reader_reads_its_schema_and_redacts_keys() {
+    let (dir, db) = vscdb(
+        "cursor",
+        &[(
+            "workbench.applicationUser.settings",
+            r#"{"ai":{"baseUrl":"https://api.openai.com/v1","openAIBaseUrl":"https://api.openai.com/v1","apiKey":"sk-fixture-cursor-123456"}}"#,
+        )],
+    );
+    let decls = read_cursor_db("cursor", &db, "~/.cursor/state.vscdb").expect("cursor reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "OpenAI");
+    assert!(
+        decls[0]
+            .decl
+            .endpoint
+            .as_deref()
+            .is_some_and(|endpoint| endpoint.contains("openai.com")),
+        "{:?}",
+        decls[0].decl.endpoint
+    );
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-cursor-123456"), "{text}");
+}
+
+#[test]
+fn roo_reader_reads_its_schema_and_redacts_keys() {
+    let (dir, db) = vscdb(
+        "roo",
+        &[
+            (
+                "workbench.roo-cline.settings",
+                r#"{"apiProvider":"openrouter","openAiBaseUrl":"https://openrouter.ai/api","currentApiConfigName":"default","listApiConfigMeta":[{"apiProvider":"anthropic","name":"default"}]}"#,
+            ),
+            (
+                "secret://{\"extensionId\":\"RooVeterinaryInc.roo-cline\",\"key\":\"rooApiKey\"}",
+                "sk-fixture-roo-123456",
+            ),
+        ],
+    );
+    let decls = read_roo_db("roo", &db, "~/.vscode/state.vscdb").expect("roo reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let names: Vec<&str> = decls.iter().map(|d| d.decl.name.as_str()).collect();
+    assert!(names.contains(&"OpenRouter"), "{names:?}");
+    assert!(names.contains(&"Anthropic"), "{names:?}");
+    assert!(
+        decls
+            .iter()
+            .all(|d| matches!(d.decl.auth, ProviderAuth::ApiKey)),
+        "the secret store names a key"
+    );
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-roo-123456"), "{text}");
+}
+
+#[test]
+fn trae_reader_reads_its_schema_and_redacts_keys() {
+    let (dir, db) = vscdb(
+        "trae",
+        &[(
+            "workbench.model_list_map",
+            r#"{"models":[{"provider":"openai","display_name":"Trae Custom","base_url":"https://trae.example/v1","ak":"sk-fixture-trae-123456","is_default":true}]}"#,
+        )],
+    );
+    let decls = read_trae_db("trae", &db, "~/.trae/state.vscdb").expect("trae reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "Trae Custom");
+    assert!(decls[0].decl.active, "is_default is the active row");
+    assert!(matches!(decls[0].decl.auth, ProviderAuth::ApiKey));
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-trae-123456"), "{text}");
+}
+
+#[test]
+fn qoder_reader_reads_its_schema_and_redacts_keys() {
+    let (dir, db) = vscdb(
+        "qoder",
+        &[(
+            "workbench.customModels",
+            r#"[{"provider":"openai","providerDisplayName":"Qoder OpenAI","hasApiKey":true,"apiKey":"sk-fixture-qoder-123456"}]"#,
+        )],
+    );
+    let decls = read_qoder_db("qoder", &db, "~/.qoder/state.vscdb").expect("qoder reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "Qoder OpenAI");
+    assert!(matches!(decls[0].decl.auth, ProviderAuth::ApiKey));
+    assert!(
+        decls[0]
+            .decl
+            .endpoint
+            .as_deref()
+            .is_some_and(|endpoint| endpoint.contains("openai")),
+        "{:?}",
+        decls[0].decl.endpoint
+    );
+    let text = serde_json::to_string(&decls.iter().map(|d| &d.decl).collect::<Vec<_>>())
+        .expect("serialise");
+    assert!(!text.contains("sk-fixture-qoder-123456"), "{text}");
+}
+
+/// A vendor database with none of the expected tables is unknown, not a panic
+/// and not an empty answer. Each reader's actual outcome is pinned.
+#[test]
+fn a_vendor_database_with_no_known_schema_is_unknown_not_a_panic() {
+    let dir = scratch_dir("empty-db");
+    let db = dir.join("empty.sqlite");
+    rusqlite::Connection::open(&db).expect("empty db");
+
+    assert!(matches!(
+        read_cline_db("cline", &db, "~/.vscode/state.vscdb").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+    assert!(matches!(
+        read_unsloth_db("unsloth", &db, "~/unsloth.db").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+    assert!(matches!(
+        read_cursor_db("cursor", &db, "~/.cursor/state.vscdb").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+    assert!(matches!(
+        read_roo_db("roo", &db, "~/.vscode/state.vscdb").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+    assert!(matches!(
+        read_trae_db("trae", &db, "~/.trae/state.vscdb").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+    assert!(matches!(
+        read_qoder_db("qoder", &db, "~/.qoder/state.vscdb").map(|_| ()),
+        Err(ReadErr::Schema(_))
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn claude_model_choice_names_anthropic_active() {
     // No endpoint or credential in settings: the model choice alone still
