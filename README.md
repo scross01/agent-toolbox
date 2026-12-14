@@ -48,9 +48,12 @@ The shell does not ship a frontend of its own; it gets one in one of two ways. P
 
 The Tauri CLI runs the Vite dev server itself. A debug build embeds no frontend and loads `http://127.0.0.1:5273`, so that server has to be up, or the window opens blank white.
 
+Prerequisites for the desktop app: Node `^20.19 || >=22.12` and a Rust toolchain (the exact version is pinned in `rust-toolchain.toml`).
+
 ```sh
-npm install          # once — installs the Tauri CLI
-npm run desktop:dev  # starts Vite (127.0.0.1:5273), then the app
+npm install                # once: the Tauri CLI
+npm --prefix ui install    # once: the interface's dependencies
+npm run desktop:dev        # starts Vite (127.0.0.1:5273), then the app
 ```
 
 Port 5273 is pinned by `strictPort` in `ui/vite.config.ts`, so Vite fails instead of moving to another port if 5273 is taken.
@@ -59,6 +62,7 @@ Port 5273 is pinned by `strictPort` in `ui/vite.config.ts`, so Vite fails instea
 
 ```sh
 npm install
+npm --prefix ui install
 npm run desktop:build -- --bundles app
 open "target/release/bundle/macos/Agent Toolbox.app"
 ```
@@ -133,7 +137,26 @@ cargo build --release -p atb-cli          # -> target/release/atb
 cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 ```
 
-`atb scan`, `atb agents`, `atb skills`, `atb mcp`, `atb providers`, `atb doctor`, `atb usage` read state; `atb doctor` exits 2 on a blocker and 1 on an attention finding, so it works as a CI gate. `--json` before the subcommand emits JSON instead of a table. `atb providers` lists the model providers agents are configured with, grouped by normalised endpoint (`docs/model-providers.md` surveys which agents expose that configuration locally). `atb plugins` and `atb hooks` do the same for extension points; `docs/plugins-hooks.md` records the documented user-level paths against what the scan reads. `docs/skills.md` and `docs/mcps.md` do the same for skill directories, built-ins, per-app skill switches, and MCP server files, databases and bundles.
+`--json` before the subcommand emits JSON instead of a table, and `--no-color` disables colour. Exit codes: `0` clean, `1` attention, `2` blocker, `3` the operation could not complete. `atb usage`, `atb undo` and `atb journal` also use `1` for their own "could not read / nothing to undo" outcome, which is not a finding severity.
+
+| Command | What it does | Flags that matter |
+|---|---|---|
+| `atb scan` | scans every registered location and prints a summary | |
+| `atb agents` | lists detected agents | `--state all\|installed\|config-only\|not-found` |
+| `atb mcp` | lists MCP servers and the agents that define them; plans a toggle or a delete | `--agent`, `--disable <NAME>`, `--enable <NAME>`, `--delete <NAME>`, `--file <PATH>`, `--apply`, `--delegate` |
+| `atb skills` | lists installed skills, their copies and drift state | `--agent`, `--delete <PATH>`, `--unlink <PATH>`, `--show <PATH>`, `--verify <PATH>`, `--verify-all`, `--apply` |
+| `atb plugins` | lists plugins each agent declares or installs | `--agent` |
+| `atb hooks` | lists the hooks each agent has configured | `--agent` |
+| `atb providers` | lists model providers by normalised endpoint | `--agent` |
+| `atb doctor` | reports findings grouped by severity | `--ignored`, `--ignore <ID>`, `--unignore <ID>` |
+| `atb usage` | shows Agents View usage, read from its HTTP API | `--start-daemon` |
+| `atb config` | shows or changes the user's own settings | `--agentsview-url <URL>`, `--clear`, `--agentsview-token <TOKEN>`, `--clear-token` |
+| `atb snapshot` | writes the snapshot JSON (with usage) | `-o, --out <PATH>` |
+| `atb serve` | serves the built UI and a live snapshot over loopback | `--port`, `--dir` |
+| `atb undo` | restores a previous write from its backup | `--id <ID>` |
+| `atb journal` | lists the write journal | |
+
+A harness or a configuration source the built-in tables miss can be added without a release through `~/.config/agent-toolbox/registry.toml`; `docs/registry.md` documents the accepted tables. `atb providers` groups the model providers agents are configured with by normalised endpoint (`docs/model-providers.md` surveys which agents expose that configuration locally). `atb plugins` and `atb hooks` cover extension points; `docs/plugins-hooks.md` records the documented user-level paths against what the scan reads. `docs/skills.md` and `docs/mcps.md` do the same for skill directories, built-ins, per-app skill switches, and MCP server files, databases and bundles.
 
 `atb skills --verify <path>` checks one installed skill against the upstream GitHub folder tree its lock entry names, file by file: content bytes and the executable bit. `--verify-all` runs the same check for every skill with an install record and ends with a one-line count. Both are read-only, use the network, and exit 1 when the files differ, 3 when nothing could be checked (no tree, GitHub unreachable).
 
@@ -149,7 +172,11 @@ reads the fragment into memory, sends it as a bearer header on its own
 requests, and clears it from the address bar after the first load. The token is
 never stored, and a fragment is never sent to the server.
 
-Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`.
+Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`. `--delegate` hands an explicit delete to the vendor's own MCP CLI when it has one; a disable stays a native edit, because the vendor command needs the server definition.
+
+### Findings and CI
+
+`atb doctor` exits `2` when any active finding is a blocker, `1` when one is attention, and `0` otherwise (a scan that could not complete exits `3`). The rail badge, the Findings page and `--json` all show the same set. A finding can be marked ignored: `atb doctor --ignore <ID>` (or Ignore in the app) keeps it in `--json` with its ignored flag but takes it out of the active counters, the badge and the exit code. `atb doctor --ignored` lists the ignored set, and `--unignore <ID>` restores one. Ids come from `atb doctor --json`.
 
 One agent can declare the same server twice: Kilo lists `brave-search` in `~/.config/kilo/kilo.json` and again in its editor's settings. The server name alone then names two rows, so add `--file <PATH>` — the path its `file` column shows — and the plan edits that file. Without `--file`, a name with two rows is refused and both paths are printed; the tool never picks one for you.
 

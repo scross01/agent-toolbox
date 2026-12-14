@@ -193,8 +193,8 @@ path that does not sit under `$HOME` is refused rather than guessed.
 **CLI.** `atb scan`, `atb agents`, `atb mcp`, `atb providers`, `atb skills`,
 `atb plugins`, `atb hooks`, `atb doctor`, `atb usage`, `atb config` — with
 `--json` and meaningful exit
-codes for automation. `atb config --agentsview-url` sets or clears the endpoint the
-Usage panel edits, `--agentsview-token` (or `-` for stdin) sets the stored token and
+codes for automation. `atb config --agentsview-url <URL>` sets the endpoint the Usage panel edits and
+`--clear` removes it, `--agentsview-token` (or `-` for stdin) sets the stored token and
 `--clear-token` removes it, and with no flag it prints the current view. A token is
 never printed back. The
 CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for

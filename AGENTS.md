@@ -36,6 +36,7 @@ cargo build                                   # workspace, debug
 cargo test --workspace                        # core and CLI tests
 cargo clippy --workspace --all-targets
 cargo run -p atb-cli -- skills                # CLI args go after --
+npm --prefix ui install                      # once, before the UI build
 npm --prefix ui run build                     # tsc --noEmit + vite build
 npm run desktop:build -- --bundles app        # Tauri CLI: bundled .app
 ```
