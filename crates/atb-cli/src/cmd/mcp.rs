@@ -104,12 +104,7 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
     let rows: Vec<Vec<String>> = servers
         .iter()
         .map(|s| {
-            let transport = match s.transport {
-                atb_core::model::Transport::Stdio => "stdio",
-                atb_core::model::Transport::Http => "http",
-                atb_core::model::Transport::Sse => "sse",
-                atb_core::model::Transport::InProcess => "in-process",
-            };
+            let transport = s.transport.label();
             vec![
                 if s.enabled {
                     p.ok("●")
@@ -426,7 +421,7 @@ fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
         println!("$ {}", shown.join(" "));
     }
     match std::process::Command::new(program).args(args).status() {
-        Ok(status) if status.success() => 0,
+        Ok(status) if status.success() => vendor_exit(status.code()),
         Ok(status) => {
             let code = status
                 .code()
@@ -435,18 +430,27 @@ fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
             eprintln!(
                 "atb: {program} exited {code} (the vendor's code is not an atb finding severity)"
             );
-            3
+            vendor_exit(status.code())
         }
         Err(e) => {
             eprintln!("atb: cannot run {program}: {e}");
-            3
+            vendor_exit(None)
         }
+    }
+}
+
+/// A vendor CLI's exit status as atb's: success stays 0, a failure or a signal
+/// is 3 (it is not an atb finding severity).
+fn vendor_exit(code: Option<i32>) -> i32 {
+    match code {
+        Some(0) => 0,
+        _ => 3,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{delegable, view_json, Change};
+    use super::{delegable, vendor_exit, view_json, Change};
     use atb_core::edit::PlanView;
     use atb_core::write::Applied;
 
@@ -479,5 +483,14 @@ mod tests {
         assert!(!delegable(Change::SetEnabled(true)));
         assert!(!delegable(Change::SetEnabled(false)));
         assert!(delegable(Change::Delete));
+    }
+
+    /// A vendor code is not an atb severity: only success is 0.
+    #[test]
+    fn a_vendor_code_is_mapped_to_the_run_outcome() {
+        assert_eq!(vendor_exit(Some(0)), 0);
+        assert_eq!(vendor_exit(Some(1)), 3);
+        assert_eq!(vendor_exit(Some(130)), 3);
+        assert_eq!(vendor_exit(None), 3);
     }
 }

@@ -124,6 +124,19 @@ pub enum DifferenceKind {
     Kind,
 }
 
+impl DifferenceKind {
+    /// The one phrase per kind, printed by the CLI and the interface alike.
+    pub fn label(self) -> &'static str {
+        match self {
+            DifferenceKind::Content => "content differs",
+            DifferenceKind::LineEndings => "line endings only",
+            DifferenceKind::Whitespace => "whitespace only",
+            DifferenceKind::Mode => "executable bit differs",
+            DifferenceKind::Kind => "file where the source has a link",
+        }
+    }
+}
+
 /// Check one installed skill against the tree its record names. `path` is any
 /// copy's directory, as `atb skills` shows it.
 pub fn verify(path: &str) -> Result<InstallVerification, crate::error::CoreError> {

@@ -13,6 +13,15 @@ pub enum Severity {
 }
 
 impl Severity {
+    /// The one glyph per rank: the CLI and the interface print the same marks.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Severity::Blocker => "✕",
+            Severity::Attention => "⚠",
+            Severity::Note => "○",
+        }
+    }
+
     /// Explicit weight, independent of declaration order. `Ord` sorts blocker
     /// first for display, which is the opposite of "worst", so exit-code
     /// selection must not rely on it.
@@ -118,6 +127,16 @@ pub enum InstallState {
     NotFound,
 }
 
+impl InstallState {
+    pub fn label(self) -> &'static str {
+        match self {
+            InstallState::Installed => "installed",
+            InstallState::ConfigOnly => "config only",
+            InstallState::NotFound => "not found",
+        }
+    }
+}
+
 /// Where an agent can be installed. One vendor may ship more than one, and each
 /// surface has its own binary or bundle and its own configuration location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +180,17 @@ pub enum Transport {
     /// Runs inside the host application's own process, with no command line;
     /// Cherry Studio's built-in servers are the first case.
     InProcess,
+}
+
+impl Transport {
+    pub fn label(self) -> &'static str {
+        match self {
+            Transport::Stdio => "stdio",
+            Transport::Http => "http",
+            Transport::Sse => "sse",
+            Transport::InProcess => "in-process",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -875,5 +905,17 @@ impl Snapshot {
     }
     pub fn exit_code(&self) -> i32 {
         self.worst().map(|s| s.exit_code()).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod exit_code_tests {
+    use super::Severity;
+
+    #[test]
+    fn severity_exit_codes_are_the_contract() {
+        assert_eq!(Severity::Blocker.exit_code(), 2);
+        assert_eq!(Severity::Attention.exit_code(), 1);
+        assert_eq!(Severity::Note.exit_code(), 0);
     }
 }

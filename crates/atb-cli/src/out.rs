@@ -114,19 +114,11 @@ pub(crate) fn surface_label(agent: &atb_core::model::Agent) -> String {
     installed.join("+")
 }
 
-pub(crate) fn state_word(state: InstallState) -> &'static str {
-    match state {
-        InstallState::Installed => "installed",
-        InstallState::ConfigOnly => "config only",
-        InstallState::NotFound => "not found",
-    }
-}
-
 pub(crate) fn severity_mark(s: Severity, p: &Paint) -> String {
     match s {
-        Severity::Blocker => p.red("✕"),
-        Severity::Attention => p.amber("⚠"),
-        Severity::Note => p.dim("○"),
+        Severity::Blocker => p.red(s.glyph()),
+        Severity::Attention => p.amber(s.glyph()),
+        Severity::Note => p.dim(s.glyph()),
     }
 }
 

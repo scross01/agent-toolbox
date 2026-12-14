@@ -211,58 +211,17 @@ export default function App() {
     document.documentElement.style.setProperty("--row", density === "compact" ? "28px" : "36px");
   }, [density]);
 
-  // The key listener is subscribed once. What Escape should do is read from a
-  // ref, so opening the palette does not tear down and rebuild the listener.
-  const keyState = useRef({ palette, plan: plan !== null, returnView, historyOpen });
-  useEffect(() => {
-    keyState.current = { palette, plan: plan !== null, returnView, historyOpen };
+  useKeyboardShortcuts({
+    palette,
+    planOpen: plan !== null,
+    returnView,
+    historyOpen,
+    setPalette,
+    setPlan,
+    toggleInspector,
+    stepHistory,
+    navigate,
   });
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const meta = event.metaKey || event.ctrlKey;
-      const { palette, plan, returnView, historyOpen } = keyState.current;
-      if (meta && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPalette((open) => !open);
-      }
-      if (meta && event.key.toLowerCase() === "i") {
-        event.preventDefault();
-        toggleInspector();
-      }
-      // Browser conventions: ⌘[ / ⌘] and Alt+←/→. An overlay or a text field
-      // keeps the keys for itself.
-      const typing =
-        event.target instanceof HTMLElement &&
-        event.target.closest("input, textarea, [contenteditable='true']") !== null;
-      if (!palette && !plan && !historyOpen && !typing) {
-        if ((meta && event.key === "[") || (event.altKey && event.key === "ArrowLeft")) {
-          event.preventDefault();
-          stepHistory("back");
-        } else if ((meta && event.key === "]") || (event.altKey && event.key === "ArrowRight")) {
-          event.preventDefault();
-          stepHistory("forward");
-        }
-      }
-      if (event.key === "Escape") {
-        const action = escapeAction(palette, plan, returnView);
-        if (!action) return;
-        if (action.kind === "palette") {
-          setPalette(false);
-          return;
-        }
-        if (action.kind === "plan") {
-          setPlan(null);
-          return;
-        }
-        // One level back, to the view a name click left. A rail or palette
-        // jump clears the return point, so this never rewinds past one.
-        navigate({ view: action.view, returnView: null });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, stepHistory, toggleInspector]);
 
   /// Every plan request goes through here: only the latest may open the sheet,
   /// so clicking two rows quickly cannot preview the older one.
@@ -362,7 +321,7 @@ export default function App() {
     [refresh],
   );
 
-  const counts = useMemo(() => {
+  const counts = useMemo<RailCounts | null>(() => {
     if (!loaded) return null;
     const c = loaded.snapshot.counters;
     return {
@@ -454,30 +413,16 @@ export default function App() {
   const firstRunChrome = (main: React.ReactNode) => (
     <div className="app inspector-closed">
       <div className="topstrip">{historyControls}</div>
-      <aside className="rail" aria-label="Navigation rail">
-        <div className="rail-brand">
-          <span className="name">Agent Toolbox</span>
-          <span className="ver">atb 0.1.0</span>
-        </div>
-        <nav className="rail-nav" aria-label="Destinations">
-          {NAV.map((item) => (
-            <button
-              key={item.view}
-              className={`rail-item ${view === item.view ? "active" : ""}`}
-              aria-current={view === item.view ? "page" : undefined}
-              onClick={() => goTo(item.view)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <div className="rail-foot">
-          <span>{scanning ? "Scanning…" : "No scan yet"}</span>
-          <button className="iconbtn" onClick={() => void refresh(true)} disabled={scanning}>
-            {scanning ? "Scanning…" : "Retry"}
-          </button>
-        </div>
-      </aside>
+      <Rail
+        view={view}
+        counts={null}
+        host={null}
+        firstRun
+        scanning={scanning}
+        foot={scanning ? "Scanning…" : "No scan yet"}
+        onNavigate={goTo}
+        onRescan={() => void refresh(true)}
+      />
       <main className="canvas">{main}</main>
       {toast ? (
         <Toast
@@ -534,132 +479,41 @@ export default function App() {
     // The grid lives in CSS so the 1100px breakpoint can win: an inline column
     // style beats the media query and kept a 336px empty column.
     <div className={`app ${inspectorOpen ? "" : "inspector-closed"}`}>
-      <header className="topstrip">
-        {historyControls}
-        <div className="breadcrumb">
-          {/* The brand is the way back to the landing canvas: the rail's six
-              destinations leave it, and Escape only undoes a name click. */}
-          {view === "overview" ? (
-            <span>Agent Toolbox</span>
-          ) : (
-            <button
-              type="button"
-              className="crumb-home"
-              title="Back to Overview"
-              onClick={() => goTo("overview")}
-            >
-              Agent Toolbox
-            </button>
-          )}
-          <span aria-hidden="true">/</span>
-          <b>{NAV.find((item) => item.view === view)?.label ?? "Overview"}</b>
-          {word ? <span className="micro">· {word.toLowerCase()}</span> : null}
-        </div>
+      <TopStrip
+        history={historyControls}
+        view={view}
+        word={word}
+        density={density}
+        theme={theme}
+        scanning={scanning}
+        onNavigate={goTo}
+        onSearch={() => setPalette(true)}
+        onDensity={() =>
+          setDensity((d) => (d === "compact" ? "comfortable" : "compact"))
+        }
+        onTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onRescan={() => {
+          // A new scan may clear a stale error; the toast an apply just wrote
+          // survives, because refresh no longer touches it.
+          setToast(null);
+          void refresh(true);
+        }}
+      />
 
-        <button className="searchbox" onClick={() => setPalette(true)} aria-label="Open search">
-          <span>Search agents, servers, skills…</span>
-          <kbd>{SEARCH_SHORTCUT}</kbd>
-        </button>
-
-        <button
-          className="iconbtn"
-          onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}
-          title="Row density"
-          aria-label="Row density"
-          aria-pressed={density === "compact"}
-        >
-          {density === "compact" ? "Compact" : "Comfortable"}
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-          title="Theme"
-          aria-label="Theme"
-          aria-pressed={theme === "light"}
-        >
-          {theme === "dark" ? "Daylight" : "Night"}
-        </button>
-        <button
-          className="btn primary"
-          onClick={() => {
-            // A new scan may clear a stale error; the toast an apply just wrote
-            // survives, because refresh no longer touches it.
-            setToast(null);
-            void refresh();
-          }}
-          disabled={scanning}
-        >
-          {scanning ? "Scanning…" : "Rescan"}
-        </button>
-      </header>
-
-      <aside className="rail" aria-label="Navigation rail">
-        <button
-          type="button"
-          className="rail-brand"
-          title="Back to Overview"
-          aria-label="Overview"
-          onClick={() => goTo("overview")}
-        >
-          <span className="name">Agent Toolbox</span>
-          <span className="ver">atb 0.1.0 · {snapshot.host}</span>
-        </button>
-        <nav className="rail-nav" aria-label="Destinations">
-          {NAV.map((item) => {
-            const count =
-              counts === null
-                ? null
-                : item.view === "agents"
-                  ? counts.agents
-                  : item.view === "mcp"
-                    ? counts.mcp
-                    : item.view === "providers"
-                      ? counts.providers
-                      : item.view === "skills"
-                      ? counts.skills
-                      : item.view === "usage"
-                        ? counts.usage
-                        : item.view === "findings"
-                          ? counts.findings
-                          : null;
-            return (
-              <button
-                key={item.view}
-                className={`rail-item ${view === item.view ? "active" : ""}`}
-                aria-current={view === item.view ? "page" : undefined}
-                title={
-                  item.view === "findings" && counts?.ignored
-                    ? `${counts.findings} active, ${counts.ignored} ignored`
-                    : undefined
-                }
-                onClick={() => goTo(item.view)}
-              >
-                {item.label}
-                {count !== null || item.view === "usage" ? (
-                  <span className="count">
-                    {count === null ? <Dash /> : count.toLocaleString()}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="rail-foot">
-          <span>
-            {scanning
-              ? "Scanning…"
-              : `Scanned ${snapshot.probes.length} locations · ${relativeTime(snapshot.generated_at)}`}
-          </span>
-          <button
-            className="iconbtn"
-            style={{ alignSelf: "flex-start", paddingLeft: 0 }}
-            onClick={() => void refresh(true)}
-            disabled={scanning}
-          >
-            {scanning ? "Scanning…" : "Rescan"}
-          </button>
-        </div>
-      </aside>
+      <Rail
+        view={view}
+        counts={counts}
+        host={snapshot.host}
+        firstRun={false}
+        scanning={scanning}
+        foot={
+          scanning
+            ? "Scanning…"
+            : `Scanned ${snapshot.probes.length} locations · ${relativeTime(snapshot.generated_at)}`
+        }
+        onNavigate={goTo}
+        onRescan={() => void refresh(true)}
+      />
 
       <main className="canvas">
         {scanning ? <div className="scanbar" role="status" aria-label="Scanning" /> : null}
@@ -734,4 +588,287 @@ export default function App() {
       ) : null}
     </div>
   );
+}
+
+export interface RailCounts {
+  agents: number;
+  mcp: number;
+  providers: number;
+  skills: number;
+  findings: number;
+  ignored: number;
+  blockers: number;
+  usage: number | null;
+}
+
+export interface RailEntry {
+  view: View;
+  label: string;
+  count: number | null;
+  title?: string;
+}
+
+/// The rail's data: one entry per destination with its count (null = unknown)
+/// and the findings tooltip. First run has no counts and no host.
+export function railItems(
+  counts: RailCounts | null,
+  host: string | null,
+): { entries: RailEntry[]; host: string | null } {
+  const entries = NAV.map((item) => {
+    const count =
+      counts === null
+        ? null
+        : item.view === "agents"
+          ? counts.agents
+          : item.view === "mcp"
+            ? counts.mcp
+            : item.view === "providers"
+              ? counts.providers
+              : item.view === "skills"
+                ? counts.skills
+                : item.view === "usage"
+                  ? counts.usage
+                  : item.view === "findings"
+                    ? counts.findings
+                    : null;
+    return {
+      view: item.view,
+      label: item.label,
+      count,
+      title:
+        item.view === "findings" && counts?.ignored
+          ? `${counts.findings} active, ${counts.ignored} ignored`
+          : undefined,
+    };
+  });
+  return { entries, host };
+}
+
+/// The one rail: the first-run shell and the normal shell differ only in what
+/// the entries say, never in the markup.
+function Rail({
+  view,
+  counts,
+  host,
+  firstRun,
+  scanning,
+  foot,
+  onNavigate,
+  onRescan,
+}: {
+  view: View;
+  counts: RailCounts | null;
+  host: string | null;
+  firstRun: boolean;
+  scanning: boolean;
+  foot: string;
+  onNavigate: (next: View) => void;
+  onRescan: () => void;
+}) {
+  const { entries, host: shownHost } = railItems(counts, host);
+  return (
+    <aside className="rail" aria-label="Navigation rail">
+      {firstRun ? (
+        <div className="rail-brand">
+          <span className="name">Agent Toolbox</span>
+          <span className="ver">atb 0.1.0</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="rail-brand"
+          title="Back to Overview"
+          aria-label="Overview"
+          onClick={() => onNavigate("overview")}
+        >
+          <span className="name">Agent Toolbox</span>
+          <span className="ver">atb 0.1.0 · {shownHost}</span>
+        </button>
+      )}
+      <nav className="rail-nav" aria-label="Destinations">
+        {entries.map((item) => (
+          <button
+            key={item.view}
+            className={`rail-item ${view === item.view ? "active" : ""}`}
+            aria-current={view === item.view ? "page" : undefined}
+            title={item.title}
+            onClick={() => onNavigate(item.view)}
+          >
+            {item.label}
+            {!firstRun && (item.count !== null || item.view === "usage") ? (
+              <span className="count">
+                {item.count === null ? <Dash /> : item.count.toLocaleString()}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </nav>
+      <div className="rail-foot">
+        <span>{foot}</span>
+        <button
+          className="iconbtn"
+          style={firstRun ? undefined : { alignSelf: "flex-start", paddingLeft: 0 }}
+          onClick={onRescan}
+          disabled={scanning}
+        >
+          {scanning ? "Scanning…" : firstRun ? "Retry" : "Rescan"}
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/// The top strip: history, breadcrumb, search and the view switches. One
+/// component, so the first-run shell and the normal one cannot drift.
+function TopStrip({
+  history,
+  view,
+  word,
+  density,
+  theme,
+  scanning,
+  onNavigate,
+  onSearch,
+  onDensity,
+  onTheme,
+  onRescan,
+}: {
+  history: React.ReactNode;
+  view: View;
+  word: string | null;
+  density: "compact" | "comfortable";
+  theme: "dark" | "light";
+  scanning: boolean;
+  onNavigate: (next: View) => void;
+  onSearch: () => void;
+  onDensity: () => void;
+  onTheme: () => void;
+  onRescan: () => void;
+}) {
+  return (
+    <header className="topstrip">
+      {history}
+      <div className="breadcrumb">
+        {/* The brand is the way back to the landing canvas: the rail's six
+            destinations leave it, and Escape only undoes a name click. */}
+        {view === "overview" ? (
+          <span>Agent Toolbox</span>
+        ) : (
+          <button
+            type="button"
+            className="crumb-home"
+            title="Back to Overview"
+            onClick={() => onNavigate("overview")}
+          >
+            Agent Toolbox
+          </button>
+        )}
+        <span aria-hidden="true">/</span>
+        <b>{NAV.find((item) => item.view === view)?.label ?? "Overview"}</b>
+        {word ? <span className="micro">· {word.toLowerCase()}</span> : null}
+      </div>
+
+      <button className="searchbox" onClick={onSearch} aria-label="Open search">
+        <span>Search agents, servers, skills…</span>
+        <kbd>{SEARCH_SHORTCUT}</kbd>
+      </button>
+
+      <button
+        className="iconbtn"
+        onClick={onDensity}
+        title="Row density"
+        aria-label="Row density"
+        aria-pressed={density === "compact"}
+      >
+        {density === "compact" ? "Compact" : "Comfortable"}
+      </button>
+      <button
+        className="iconbtn"
+        onClick={onTheme}
+        title="Theme"
+        aria-label="Theme"
+        aria-pressed={theme === "light"}
+      >
+        {theme === "dark" ? "Daylight" : "Night"}
+      </button>
+      <button className="btn primary" onClick={onRescan} disabled={scanning}>
+        {scanning ? "Scanning…" : "Rescan"}
+      </button>
+    </header>
+  );
+}
+
+/// The one key listener. It is subscribed once: what Escape should do is read
+/// from a ref, so opening the palette does not tear down and rebuild it.
+function useKeyboardShortcuts({
+  palette,
+  planOpen,
+  returnView,
+  historyOpen,
+  setPalette,
+  setPlan,
+  toggleInspector,
+  stepHistory,
+  navigate,
+}: {
+  palette: boolean;
+  planOpen: boolean;
+  returnView: View | null;
+  historyOpen: boolean;
+  setPalette: React.Dispatch<React.SetStateAction<boolean>>;
+  setPlan: React.Dispatch<React.SetStateAction<Plan | null>>;
+  toggleInspector: () => void;
+  stepHistory: (step: "back" | "forward") => void;
+  navigate: (change: Partial<NavState>) => void;
+}) {
+  const keyState = useRef({ palette, plan: planOpen, returnView, historyOpen });
+  useEffect(() => {
+    keyState.current = { palette, plan: planOpen, returnView, historyOpen };
+  });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const meta = event.metaKey || event.ctrlKey;
+      const { palette, plan, returnView, historyOpen } = keyState.current;
+      if (meta && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+      }
+      if (meta && event.key.toLowerCase() === "i") {
+        event.preventDefault();
+        toggleInspector();
+      }
+      // Browser conventions: ⌘[ / ⌘] and Alt+←/→. An overlay or a text field
+      // keeps the keys for itself.
+      const typing =
+        event.target instanceof HTMLElement &&
+        event.target.closest("input, textarea, [contenteditable='true']") !== null;
+      if (!palette && !plan && !historyOpen && !typing) {
+        if ((meta && event.key === "[") || (event.altKey && event.key === "ArrowLeft")) {
+          event.preventDefault();
+          stepHistory("back");
+        } else if ((meta && event.key === "]") || (event.altKey && event.key === "ArrowRight")) {
+          event.preventDefault();
+          stepHistory("forward");
+        }
+      }
+      if (event.key === "Escape") {
+        const action = escapeAction(palette, plan, returnView);
+        if (!action) return;
+        if (action.kind === "palette") {
+          setPalette(false);
+          return;
+        }
+        if (action.kind === "plan") {
+          setPlan(null);
+          return;
+        }
+        // One level back, to the view a name click left. A rail or palette
+        // jump clears the return point, so this never rewinds past one.
+        navigate({ view: action.view, returnView: null });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate, stepHistory, toggleInspector, setPalette, setPlan]);
 }

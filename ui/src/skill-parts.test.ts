@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { groupCopies, redundantAgents } from "./skill-parts";
+import { groupCopies, redundantAgents } from "./skill-data";
+import { capsuleSwitchedOff } from "./skill-parts";
 import type { SkillCopy } from "./types";
 
 const HUB_FILE = "/home/test/.agents/skills/example";
@@ -71,5 +72,14 @@ describe("redundantAgents", () => {
     const [group] = groupCopies([one, two], nameOf);
     expect(redundantAgents(group.copies, one, nameOf)).toEqual(["claude"]);
     expect(redundantAgents(group.copies, two, nameOf)).toEqual(["claude"]);
+  });
+});
+
+describe("capsuleSwitchedOff", () => {
+  it("counts only agents actually switched off", () => {
+    // c is off too, but it ships the skill built-in and is drawn as its own
+    // dual mark, so the capsule must not claim it.
+    const shipped = new Map([["c", {}]]);
+    expect(capsuleSwitchedOff(["a", "b", "c"], ["b", "c"], shipped)).toBe(1);
   });
 });

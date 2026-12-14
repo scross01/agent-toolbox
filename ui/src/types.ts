@@ -369,7 +369,7 @@ export interface Counters {
   skills: number;
   findings: number;
   /** Ignored findings, outside `findings` and the severity counts. */
-  ignored?: number;
+  ignored: number;
   blockers: number;
   attention: number;
   notes: number;

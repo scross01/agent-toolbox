@@ -46,6 +46,14 @@ type Assert<T extends true> = T;
 // `boolean` instead of failing.
 export type SnapshotKeys = Assert<Equals<keyof Snapshot, keyof Root>>;
 export type CounterKeys = Assert<Equals<keyof Counters, keyof Root["counters"]>>;
+/// Optionality is part of the contract: `keyof` alone cannot see `?`.
+type OptionalKeys<T> = {
+  [K in keyof T]-?: Record<never, never> extends Pick<T, K> ? K : never;
+}[keyof T];
+// `Snapshot` and `Agent` have deliberate optional fields (older snapshots and
+// absent facts), so only `Counters` is compared.
+export type CounterOptionality =
+  Assert<Equals<OptionalKeys<Counters>, OptionalKeys<Root["counters"]>>>;
 // `monitored` is the one field the interface adds after the scan: Agents View's
 // provider list decides it (see `mergeUsage`), so it is not on the wire.
 export type AgentKeys = Assert<Equals<keyof Agent, keyof AgentRow | "monitored">>;

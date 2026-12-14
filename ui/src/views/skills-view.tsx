@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { EmptyState } from "../empty-state";
 import { SkillStateLamp } from "../lamps";
 import { Dash } from "../mono";
@@ -10,7 +10,6 @@ import {
   FilterChips,
   SortHeader,
   ViewProps,
-  agentName,
   compareRows,
   useRowKeys,
 } from "../view-shared";
@@ -70,14 +69,18 @@ function agentsIn(row: Row): string[] {
 /// The one value each column sorts on. A cell with nothing to say — copies on a
 /// shipped-only row, an install with no record — is unknown, not zero:
 /// `compareRows` puts it last in either direction.
-function sortValue(row: Row, key: SortKey): string | number | null {
+function sortValue(
+  row: Row,
+  key: SortKey,
+  rowAgents: Map<string, string[]>,
+): string | number | null {
   switch (key) {
     case "name":
       return row.name;
     case "state":
       return STATE_RANK[row.skill?.state ?? ""] ?? 4;
     case "reach":
-      return agentsIn(row).length;
+      return (rowAgents.get(row.name) ?? []).length;
     case "copies":
       return row.skill ? row.skill.copies.length : null;
     case "source":
@@ -114,51 +117,70 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [query, setQuery] = useState("");
 
-  const builtIns = snapshot.built_in_skills ?? [];
-  const rows = rowsFor(snapshot.skills, builtIns);
+  const builtIns = useMemo(() => snapshot.built_in_skills ?? [], [snapshot.built_in_skills]);
+  const agentById = useMemo(
+    () => new Map(snapshot.agents.map((agent) => [agent.id, agent])),
+    [snapshot.agents],
+  );
+  const rows = useMemo(() => rowsFor(snapshot.skills, builtIns), [snapshot.skills, builtIns]);
+  // Each row's agents once: the sort and the search both read them, and
+  // rebuilding the set per comparison was the table's hot spot.
+  const rowAgents = useMemo(
+    () => new Map(rows.map((row) => [row.name, agentsIn(row)])),
+    [rows],
+  );
 
   // The search covers what the row shows: the name, the install source, the
   // copies' paths, the shipped directories and the agents in Reach.
   // Description stays out — it is not on the table.
   const q = query.trim().toLowerCase();
-  const visible = rows
-    // Hiding the built-in class drops the rows that exist only because a vendor
-    // ships the skill, and the built-in marks from the rows that stay: the
-    // table then reads as the installed inventory alone.
-    .map((row) => (showBuiltIn ? row : { ...row, builtIns: [] }))
-    .filter((row) => {
-      if (!row.skill && !showBuiltIn) return false;
-      if (!showDisabled && switchedOffEverywhere(row)) return false;
-      // A built-in has no state of its own, so the chips narrow installed
-      // skills; a row that also has an install is shown by that install's state.
-      if (filter !== "all" && row.skill?.state !== filter) return false;
-      if (!q) return true;
-      if (row.name.toLowerCase().includes(q)) return true;
-      if (row.skill?.installed_from?.source.toLowerCase().includes(q)) return true;
-      if (
-        row.skill?.copies.some(
-          (copy) =>
-            copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
-        )
-      ) {
-        return true;
-      }
-      if (row.builtIns.some((built) => built.dir.toLowerCase().includes(q))) return true;
-      return agentsIn(row).some((id) =>
-        agentName(snapshot.agents, id).toLowerCase().includes(q),
-      );
-    });
+  const visible = useMemo(
+    () =>
+      rows
+        // Hiding the built-in class drops the rows that exist only because a
+        // vendor ships the skill, and the built-in marks from the rows that
+        // stay: the table then reads as the installed inventory alone.
+        .map((row) => (showBuiltIn ? row : { ...row, builtIns: [] }))
+        .filter((row) => {
+          if (!row.skill && !showBuiltIn) return false;
+          if (!showDisabled && switchedOffEverywhere(row)) return false;
+          // A built-in has no state of its own, so the chips narrow installed
+          // skills; a row that also has an install is shown by that install's
+          // state.
+          if (filter !== "all" && row.skill?.state !== filter) return false;
+          if (!q) return true;
+          if (row.name.toLowerCase().includes(q)) return true;
+          if (row.skill?.installed_from?.source.toLowerCase().includes(q)) return true;
+          if (
+            row.skill?.copies.some(
+              (copy) =>
+                copy.dir.toLowerCase().includes(q) || copy.real_path.toLowerCase().includes(q),
+            )
+          ) {
+            return true;
+          }
+          if (row.builtIns.some((built) => built.dir.toLowerCase().includes(q))) return true;
+          return (rowAgents.get(row.name) ?? []).some((id) =>
+            (agentById.get(id)?.name ?? id).toLowerCase().includes(q),
+          );
+        }),
+    [rows, rowAgents, agentById, showBuiltIn, showDisabled, filter, q],
+  );
 
   // Sorting follows the filter, so `j` and `k` walk the table as it is drawn.
   // Ties fall back to the name, so the order never shifts between scans.
-  const sorted = [...visible].sort((a, b) =>
-    compareRows(
-      a,
-      b,
-      (row) => sortValue(row, sort.key),
-      sort.dir,
-      (x, y) => x.name.localeCompare(y.name),
-    ),
+  const sorted = useMemo(
+    () =>
+      [...visible].sort((a, b) =>
+        compareRows(
+          a,
+          b,
+          (row) => sortValue(row, sort.key, rowAgents),
+          sort.dir,
+          (x, y) => x.name.localeCompare(y.name),
+        ),
+      ),
+    [visible, sort, rowAgents],
   );
   const selectedIndex = sorted.findIndex(
     (row) => selection?.kind === "skill" && selection.name === row.name,

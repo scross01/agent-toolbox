@@ -1,0 +1,66 @@
+{
+  "severity": {
+    "blocker": {
+      "glyph": "✕"
+    },
+    "attention": {
+      "glyph": "⚠"
+    },
+    "note": {
+      "glyph": "○"
+    }
+  },
+  "surface": {
+    "cli": {
+      "label": "cli"
+    },
+    "desktop": {
+      "label": "desktop"
+    },
+    "ide": {
+      "label": "ide"
+    }
+  },
+  "transport": {
+    "stdio": {
+      "label": "stdio"
+    },
+    "http": {
+      "label": "http"
+    },
+    "sse": {
+      "label": "sse"
+    },
+    "in_process": {
+      "label": "in-process"
+    }
+  },
+  "difference": {
+    "content": {
+      "label": "content differs"
+    },
+    "line_endings": {
+      "label": "line endings only"
+    },
+    "whitespace": {
+      "label": "whitespace only"
+    },
+    "mode": {
+      "label": "executable bit differs"
+    },
+    "kind": {
+      "label": "file where the source has a link"
+    }
+  },
+  "install_state": {
+    "installed": {
+      "label": "installed"
+    },
+    "config_only": {
+      "label": "config only"
+    },
+    "not_found": {
+      "label": "not found"
+    }
+  }
+}

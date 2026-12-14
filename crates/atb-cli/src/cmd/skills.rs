@@ -288,21 +288,9 @@ fn difference_words(kinds: &[skills::verify::DifferenceKind]) -> String {
     kinds
         .iter()
         .copied()
-        .map(difference_word)
+        .map(|kind| kind.label())
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The word for one kind of difference, so the single and the all-records
-/// views cannot describe the same thing two ways.
-fn difference_word(kind: skills::verify::DifferenceKind) -> &'static str {
-    match kind {
-        skills::verify::DifferenceKind::Content => "content differs",
-        skills::verify::DifferenceKind::LineEndings => "line endings only",
-        skills::verify::DifferenceKind::Whitespace => "whitespace only",
-        skills::verify::DifferenceKind::Mode => "executable bit differs",
-        skills::verify::DifferenceKind::Kind => "file where the source has a link",
-    }
 }
 
 /// `--verify-all`: one pass over every install record.

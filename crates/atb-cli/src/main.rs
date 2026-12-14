@@ -34,10 +34,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Scan every known location and print a summary
-    Scan {
-        #[arg(long, help = "Write the full snapshot to this path")]
-        out: Option<PathBuf>,
-    },
+    Scan,
     /// List detected agents
     Agents {
         #[arg(long, value_enum, default_value = "all")]
@@ -142,7 +139,7 @@ enum Command {
         #[arg(long)]
         clear_token: bool,
     },
-    /// Write the snapshot JSON (used by the desktop app and for scripting)
+    /// Write the snapshot JSON (with usage) for the static UI or a script
     Snapshot {
         #[arg(long, short)]
         out: Option<PathBuf>,
@@ -186,7 +183,7 @@ fn main() {
 
     let paint = out::Paint { on: color };
     let code = match cli.command {
-        Command::Scan { out } => cmd::scan::run(out, cli.json, &paint),
+        Command::Scan => cmd::scan::run(cli.json, &paint),
         Command::Agents { state } => cmd::agents::run(state, cli.json, &paint),
         Command::Mcp {
             agent,

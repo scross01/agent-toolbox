@@ -4,14 +4,14 @@ import { CopyPath, Dash } from "../mono";
 import { FileIcon, LinkIcon, TrashIcon, UnlinkIcon } from "../icons";
 import { Lamp, SkillStateLamp } from "../lamps";
 import { UpstreamCheck } from "../upstream-check";
+import { InstallMark } from "../skill-parts";
 import {
-  InstallMark,
   copyKind,
   copyRemoval,
   groupCopies,
   redundantAgents,
   sortedAgents,
-} from "../skill-parts";
+} from "../skill-data";
 import type { BuiltInSkill, Selection, Skill, Snapshot, View } from "../types";
 import { agentName as agentNameIn } from "../view-shared";
 import { FileActions } from "../file-actions";

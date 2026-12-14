@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, memo } from "react";
 import { BRAND_PATHS, BRAND_SHAPES, MARK_TRANSFORM } from "./agent-marks";
 
 /// Only marks that belong to the product itself. "amp", "pi" and "hermes" exist
@@ -161,7 +161,7 @@ export function MarkSvg({ mark, id, size }: { mark: string; id: string; size: nu
   );
 }
 
-export function AgentMark({
+function AgentMarkInner({
   id,
   size = 14,
   title,
@@ -184,7 +184,7 @@ export function AgentMark({
 ///
 /// The tint is a class, not a colour prop, so the palette stays in the
 /// stylesheet with every other lamp.
-export function BuiltInAgentMark({
+function BuiltInAgentMarkInner({
   id,
   size = 11,
   off = false,
@@ -207,7 +207,7 @@ export function BuiltInAgentMark({
 ///
 /// One mark and not two: the row is one skill, seen once per agent, and a wider
 /// glyph keeps the strip a provenance line instead of a list of agents.
-export function DualAgentMark({
+function DualAgentMarkInner({
   id,
   size = 11,
   off = false,
@@ -231,3 +231,7 @@ export function DualAgentMark({
     </span>
   );
 }
+
+export const AgentMark = memo(AgentMarkInner);
+export const BuiltInAgentMark = memo(BuiltInAgentMarkInner);
+export const DualAgentMark = memo(DualAgentMarkInner);

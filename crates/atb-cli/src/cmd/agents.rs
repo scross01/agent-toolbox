@@ -38,7 +38,7 @@ pub(crate) fn run(state: StateFilter, json: bool, p: &Paint) -> i32 {
                 } else {
                     a.name.clone()
                 },
-                state_word(a.state).to_string(),
+                a.state.label().to_string(),
                 surface_label(a),
                 a.mcp_servers
                     .map(|own| count_cell(own, a.mcp_shared))

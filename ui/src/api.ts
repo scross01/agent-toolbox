@@ -121,7 +121,7 @@ export async function loadSnapshot(fresh = false): Promise<Loaded> {
 
 /// The honest shape when no source answered: zeroed counters, no rows, and a
 /// host name the rail shows as such.
-function emptySnapshot(): Snapshot {
+export function emptySnapshot(): Snapshot {
   return {
     schema: 1,
     generated_at: new Date().toISOString(),
@@ -138,6 +138,7 @@ function emptySnapshot(): Snapshot {
       provider_declarations: 0,
       skills: 0,
       findings: 0,
+      ignored: 0,
       blockers: 0,
       attention: 0,
       notes: 0,
@@ -147,8 +148,12 @@ function emptySnapshot(): Snapshot {
     providers: [],
     skills: [],
     built_in_skills: [],
+    plugins: [],
+    hooks: [],
     findings: [],
+    ignored_findings: [],
     probes: [],
+    usage: { available: false, by_agent: {} },
   };
 }
 

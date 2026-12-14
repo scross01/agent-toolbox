@@ -20,6 +20,7 @@ const snapshot: Snapshot = {
     provider_declarations: 1,
     skills: 1,
     findings: 1,
+    ignored: 0,
     blockers: 0,
     attention: 0,
     notes: 0,
