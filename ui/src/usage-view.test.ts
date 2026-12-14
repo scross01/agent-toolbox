@@ -83,14 +83,23 @@ describe("sortUsageAgents", () => {
 describe("usageVisible", () => {
   it("drops agents absent from the window when daily data exists", () => {
     const usage = byAgent({ codex: { windows: { d7: { tokens: 10 } } } });
-    expect(usageVisible(agent("codex"), usage, "d7")).toBe(true);
-    expect(usageVisible(agent("codex"), usage, "d30")).toBe(false);
-    expect(usageVisible(agent("codex"), usage, "all")).toBe(true);
+    expect(usageVisible(agent("codex"), usage, "d7", true)).toBe(true);
+    expect(usageVisible(agent("codex"), usage, "d30", true)).toBe(false);
+    expect(usageVisible(agent("codex"), usage, "all", true)).toBe(true);
   });
 
-  it("keeps agents with no window data at all (unknown is not inactive)", () => {
+  it("keeps everyone when no daily data exists (unknown is not inactive)", () => {
     const usage = byAgent({ codex: { tokens: 10 } });
-    expect(usageVisible(agent("codex"), usage, "d7")).toBe(true);
-    expect(usageVisible(agent("kilo"), usage, "d7")).toBe(true);
+    expect(usageVisible(agent("codex"), usage, "d7", false)).toBe(true);
+    expect(usageVisible(agent("kilo"), usage, "d7", false)).toBe(true);
+  });
+
+  it("applies one rule across a mixed fleet: the daily data decides", () => {
+    const usage = byAgent({
+      codex: { windows: { d7: { tokens: 10 } } },
+      commandcode: {},
+    });
+    expect(usageVisible(agent("codex"), usage, "d7", true)).toBe(true);
+    expect(usageVisible(agent("commandcode"), usage, "d7", true)).toBe(false);
   });
 });

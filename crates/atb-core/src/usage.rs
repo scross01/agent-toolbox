@@ -248,7 +248,7 @@ fn collect() -> UsageState {
         Ok((200, body)) => {
             total_tokens = absorb_usage_summary(&body, &mut by_agent, &mut unmapped, agents_read);
             let today = crate::scan::iso_now();
-            absorb_daily(&body, &mut by_agent, &today[..10]);
+            absorb_daily(&body, &mut by_agent, &today);
         }
         // Daemons older than the usage endpoint still expose the analytics
         // summary, whose shape has shipped both as a list and as a named map.
@@ -562,39 +562,6 @@ fn absorb_usage_summary(
         .and_then(Value::as_u64)
 }
 
-/// Howard Hinnant's days_from_civil, the inverse of `scan::civil_from_days`.
-fn days_from_civil(y0: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y0 - 1 } else { y0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// The ISO date `days` before `date` (`YYYY-MM-DD`), the cutoff a trailing
-/// window sums from, inclusive.
-fn date_minus_days(date: &str, days: i64) -> String {
-    let mut parts = date.split('-');
-    let (y, m, d) = (
-        parts
-            .next()
-            .and_then(|p| p.parse::<i64>().ok())
-            .unwrap_or(1970),
-        parts
-            .next()
-            .and_then(|p| p.parse::<u32>().ok())
-            .unwrap_or(1),
-        parts
-            .next()
-            .and_then(|p| p.parse::<u32>().ok())
-            .unwrap_or(1),
-    );
-    let (y, m, d) = crate::scan::civil_from_days(days_from_civil(y, m, d) - days);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
 /// `daily[].agentBreakdowns` is the only per-agent activity the API exposes, so
 /// the newest day an agent appears in becomes its last-used date. The same
 /// rows carry per-day output tokens and cost, summed here into trailing
@@ -605,16 +572,25 @@ fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUsage>, today
     let Some(days) = body.get("daily").and_then(Value::as_array) else {
         return;
     };
-    let cutoffs = [
-        date_minus_days(today, 6),
-        date_minus_days(today, 29),
-        date_minus_days(today, 364),
-    ];
+    // The caller passes the full ISO stamp; the date part is all a window
+    // needs, and a short or malformed value is refused rather than sliced.
+    let today = today.get(..10).unwrap_or(today);
+    let (Some(d7), Some(d30), Some(d365)) = (
+        crate::scan::date_minus_days(today, 6),
+        crate::scan::date_minus_days(today, 29),
+        crate::scan::date_minus_days(today, 364),
+    ) else {
+        // A malformed date must not widen a window; no windows is the honest
+        // answer.
+        return;
+    };
+    let cutoffs = [d7, d30, d365];
     // Accumulate first, fold after: an entry borrows the map while the sums
     // for other agents are still being built. Presence is tracked apart
     // from the figures because a breakdown carrying neither still records
-    // activity in its window.
-    let mut sums: BTreeMap<String, ([UsageWindow; 3], [bool; 3])> = BTreeMap::new();
+    // activity in its window, and completeness apart from both: one day
+    // without a figure makes that window's figure unknown, not small.
+    let mut sums: BTreeMap<String, [WindowSum; 3]> = BTreeMap::new();
     for day in days {
         let Some(date) = day.get("date").and_then(Value::as_str) else {
             continue;
@@ -642,35 +618,78 @@ fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUsage>, today
                 .and_then(|cost| cost.get("microdollars"))
                 .and_then(Value::as_u64)
                 .map(|microdollars| microdollars as f64 / 1_000_000.0);
-            let (slots, present) = sums.entry(id.to_string()).or_default();
+            let slots = sums
+                .entry(id.to_string())
+                .or_insert_with(|| [WindowSum::new(), WindowSum::new(), WindowSum::new()]);
             for (slot, cutoff) in slots.iter_mut().zip(&cutoffs) {
-                if date >= cutoff.as_str() {
-                    if let Some(tokens) = tokens {
-                        slot.tokens = Some(slot.tokens.unwrap_or(0) + tokens);
-                    }
-                    if let Some(cost) = cost {
-                        slot.cost_usd = Some(slot.cost_usd.unwrap_or(0.0) + cost);
-                    }
+                if date < cutoff.as_str() {
+                    continue;
                 }
-            }
-            for (slot_present, cutoff) in present.iter_mut().zip(&cutoffs) {
-                if date >= cutoff.as_str() {
-                    *slot_present = true;
+                slot.present = true;
+                match tokens {
+                    Some(tokens) => {
+                        slot.window.tokens = Some(slot.window.tokens.unwrap_or(0) + tokens)
+                    }
+                    None => slot.tokens_complete = false,
+                }
+                match cost {
+                    Some(cost) => {
+                        slot.window.cost_usd = Some(slot.window.cost_usd.unwrap_or(0.0) + cost)
+                    }
+                    None => slot.cost_complete = false,
                 }
             }
         }
     }
-    for (id, (slots, present)) in sums {
+    for (id, slots) in sums {
+        // No activity in any window: windows stay absent, exactly as for an
+        // agent with no daily rows at all.
+        if !slots.iter().any(|slot| slot.present) {
+            continue;
+        }
         let entry = by_agent.entry(id).or_default();
         let windows = entry.windows.get_or_insert_with(UsageWindows::default);
-        if present[0] {
-            windows.d7 = Some(slots[0].clone());
+        if slots[0].present {
+            windows.d7 = Some(slots[0].exact());
         }
-        if present[1] {
-            windows.d30 = Some(slots[1].clone());
+        if slots[1].present {
+            windows.d30 = Some(slots[1].exact());
         }
-        if present[2] {
-            windows.d365 = Some(slots[2].clone());
+        if slots[2].present {
+            windows.d365 = Some(slots[2].exact());
+        }
+    }
+}
+
+/// One window's running sum: the figures, whether any day landed in it, and
+/// whether every day that did supplied a figure.
+struct WindowSum {
+    window: UsageWindow,
+    present: bool,
+    tokens_complete: bool,
+    cost_complete: bool,
+}
+
+impl WindowSum {
+    fn new() -> Self {
+        Self {
+            window: UsageWindow::default(),
+            present: false,
+            tokens_complete: true,
+            cost_complete: true,
+        }
+    }
+
+    /// The window to publish: a figure only when every contributing day had
+    /// one, so a partial sum is never dressed as exact.
+    fn exact(&self) -> UsageWindow {
+        UsageWindow {
+            tokens: self
+                .tokens_complete
+                .then(|| self.window.tokens.unwrap_or(0)),
+            cost_usd: self
+                .cost_complete
+                .then(|| self.window.cost_usd.unwrap_or(0.0)),
         }
     }
 }
@@ -1250,6 +1269,45 @@ mod tests {
         assert_eq!(commandcode.tokens, Some(1200));
         assert_eq!(commandcode.last_used.as_deref(), Some("2026-12-05"));
         assert!(unmapped.is_empty(), "a mapped name is not unmapped");
+    }
+
+    /// One day without a figure makes the whole window's figure unknown, not
+    /// smaller; presence is still recorded.
+    #[test]
+    fn a_day_without_a_figure_makes_the_window_unknown() {
+        let body = serde_json::json!({
+            "daily": [
+                { "date": "2026-12-09", "agentBreakdowns": [{ "agent": "codex", "outputTokens": 100, "cost": { "microdollars": 1_000_000 } }] },
+                { "date": "2026-12-08", "agentBreakdowns": [{ "agent": "codex" }] }
+            ]
+        });
+        let mut by_agent = BTreeMap::from([("codex".to_string(), AgentUsage::default())]);
+        absorb_daily(&body, &mut by_agent, "2026-12-10");
+
+        let d7 = by_agent["codex"]
+            .windows
+            .as_ref()
+            .expect("windows")
+            .d7
+            .as_ref()
+            .expect("present");
+        assert_eq!(d7.tokens, None, "a partial sum is not exact");
+        assert_eq!(d7.cost_usd, None);
+    }
+
+    /// Activity older than every window leaves the windows absent, not an
+    /// empty set: the same as an agent with no daily rows at all.
+    #[test]
+    fn old_activity_keeps_windows_absent() {
+        let body = serde_json::json!({
+            "daily": [{
+                "date": "2024-12-10",
+                "agentBreakdowns": [{ "agent": "codex", "outputTokens": 5 }]
+            }]
+        });
+        let mut by_agent = BTreeMap::new();
+        absorb_daily(&body, &mut by_agent, "2026-12-10");
+        assert!(by_agent["codex"].windows.is_none());
     }
 
     #[test]

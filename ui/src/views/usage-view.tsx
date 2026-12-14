@@ -70,11 +70,12 @@ export function usageVisible(
   agent: Agent,
   byAgent: Record<string, AgentUsage | undefined>,
   period: UsagePeriod,
+  dailyKnown: boolean,
 ): boolean {
   if (period === "all") return true;
-  const windows = byAgent[agent.id]?.windows;
-  if (!windows) return true;
-  return windows[period] !== undefined;
+  // No daily data at all (the analytics fallback): unknown is not inactive.
+  if (!dailyKnown) return true;
+  return byAgent[agent.id]?.windows?.[period] !== undefined;
 }
 
 const CAUSE_COPY: Record<
@@ -385,7 +386,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   const anyWindows = withUsage.some((agent) => usage.by_agent[agent.id]?.windows !== undefined);
   const periodWord = USAGE_PERIODS.find((p) => p.id === period)?.label ?? "all time";
   const visible = sortUsageAgents(
-    withUsage.filter((agent) => usageVisible(agent, usage.by_agent, period)),
+    withUsage.filter((agent) => usageVisible(agent, usage.by_agent, period, anyWindows)),
     usage.by_agent,
     sort.key,
     sort.dir,
