@@ -420,10 +420,7 @@ fn secret_finding(
             claim.category,
             FindingKind::SecretInPlaintext,
             format!("{label} {noun} hold plaintext credentials"),
-            format!(
-                "{display}: {entries} {entries_word} contain a credential in {fields}. \
-                 The values are redacted everywhere Agent Toolbox reports them."
-            ),
+            format!("{display}: {entries} {entries_word} contain a credential in {fields}."),
             Provenance::new(display.to_string(), None),
             Some(secrets::secret_remediation(
                 match claim.owners {

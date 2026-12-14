@@ -240,11 +240,7 @@ pub(super) fn secret_finding(server: &McpServer, display: &str, _raw: &str) -> O
             FindingCategory::Mcp,
             FindingKind::SecretInPlaintext,
             format!("{} holds a plaintext credential", server.name),
-            format!(
-                "{} in {}. The value is redacted everywhere Agent Toolbox reports it.",
-                server.redacted.join(", "),
-                display
-            ),
+            format!("{} in {}.", server.redacted.join(", "), display),
             server.source.clone(),
             Some(secrets::secret_remediation(Some(&server.agent), display)),
         )

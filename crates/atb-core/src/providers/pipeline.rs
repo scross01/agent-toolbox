@@ -262,10 +262,7 @@ pub(in crate::providers) fn dedupe(
                     FindingCategory::Provider,
                     FindingKind::SecretInPlaintext,
                     format!("{} holds a plaintext credential", item.decl.name),
-                    format!(
-                        "{field} in {}. The value is redacted everywhere Agent Toolbox reports it.",
-                        item.decl.source.file
-                    ),
+                    format!("{field} in {}.", item.decl.source.file),
                     item.decl.source.clone(),
                     Some(secrets::secret_remediation(
                         Some(&item.decl.agent),
