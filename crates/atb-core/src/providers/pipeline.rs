@@ -131,47 +131,32 @@ pub fn read_all_with(
             continue;
         }
 
-        let text = match files.read_to_string(&path) {
-            Ok(text) => {
-                probes.push(Probe {
-                    path: display.clone(),
-                    label: label.clone(),
-                    result: ProbeResult::Found,
-                    detail: None,
-                });
-                text
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                probes.push(Probe {
-                    path: display,
-                    label,
-                    result: ProbeResult::Absent,
-                    detail: None,
-                });
-                continue;
-            }
-            Err(err) => {
-                probes.push(Probe {
-                    path: display.clone(),
-                    label: label.clone(),
-                    result: ProbeResult::Unreadable,
-                    detail: Some(err.to_string()),
-                });
-                findings.push(
-                    Finding::new(
-                        FindingCategory::Provider,
-                        FindingKind::ConfigUnreadable,
-                        format!("{} config cannot be read", source.label),
-                        format!("{display}: {err}. Its model providers are unknown, not zero."),
-                        Provenance::new(display.clone(), None),
-                        None,
-                    )
-                    .about([source.agent])
-                    .targeting(FindingTarget::File { path: display }),
-                );
-                note_unknown(&mut unknown, source.agent);
-                continue;
-            }
+        let Some(read) = crate::source::read_source_file(
+            &mut crate::source::Sinks {
+                probes: &mut probes,
+                findings: &mut findings,
+                unknown: &mut unknown,
+            },
+            &path,
+            &label,
+            files,
+            &[source.agent],
+            |display, err| {
+                Finding::new(
+                    FindingCategory::Provider,
+                    FindingKind::ConfigUnreadable,
+                    format!("{} config cannot be read", source.label),
+                    format!("{display}: {err}. Its model providers are unknown, not zero."),
+                    Provenance::new(display.to_string(), None),
+                    None,
+                )
+                .about([source.agent])
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                })
+            },
+        ) else {
+            continue;
         };
 
         let auth_path = source
@@ -180,7 +165,7 @@ pub fn read_all_with(
         match read_source(
             source.format,
             source.agent,
-            &text,
+            &read.raw,
             &path,
             &display,
             auth_path.as_deref(),

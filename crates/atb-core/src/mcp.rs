@@ -443,52 +443,34 @@ fn read_file(
     owners: &[&str],
     files: &crate::cache::FileCache,
 ) -> Option<(String, String, usize)> {
-    let display = crate::paths::display(path);
     // Read first: a metadata error (a parent the process cannot reach) is not
     // the same fact as a file that is not there, and must not become "absent".
-    match files.read_to_string(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            out.probes.push(Probe {
-                path: display,
-                label: label.to_string(),
-                result: ProbeResult::Absent,
-                detail: None,
-            });
-            None
-        }
-        Ok(raw) => {
-            let probe_at = out.probes.len();
-            out.probes.push(Probe {
-                path: display.clone(),
-                label: label.to_string(),
-                result: ProbeResult::Found,
-                detail: None,
-            });
-            Some((raw.to_string(), display, probe_at))
-        }
-        Err(err) => {
-            out.probes.push(Probe {
-                path: display.clone(),
-                label: label.to_string(),
-                result: ProbeResult::Unreadable,
-                detail: Some(err.to_string()),
-            });
-            out.findings.push(
-                Finding::new(
-                    FindingCategory::Mcp,
-                    FindingKind::ConfigUnreadable,
-                    format!("{label} config cannot be read"),
-                    format!("{display}: {err}"),
-                    Provenance::new(display.clone(), None),
-                    None,
-                )
-                .about(owners.iter().copied())
-                .targeting(FindingTarget::File { path: display }),
-            );
-            note_unknown(out, owners);
-            None
-        }
-    }
+    let read = crate::source::read_source_file(
+        &mut crate::source::Sinks {
+            probes: &mut out.probes,
+            findings: &mut out.findings,
+            unknown: &mut out.unknown,
+        },
+        path,
+        label,
+        files,
+        owners,
+        |display, err| {
+            Finding::new(
+                FindingCategory::Mcp,
+                FindingKind::ConfigUnreadable,
+                format!("{label} config cannot be read"),
+                format!("{display}: {err}"),
+                Provenance::new(display.to_string(), None),
+                None,
+            )
+            .about(owners.iter().copied())
+            .targeting(FindingTarget::File {
+                path: display.to_string(),
+            })
+        },
+    )?;
+    Some((read.raw, read.display, read.probe_at))
 }
 
 /// Give every row from this file its absolute path, for the desktop opener.

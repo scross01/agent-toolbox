@@ -23,6 +23,7 @@ pub mod registry;
 pub mod scan;
 pub mod secrets;
 pub mod skills;
+pub mod source;
 pub mod usage;
 pub mod write;
 

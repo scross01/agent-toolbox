@@ -8,6 +8,7 @@ use crate::model::{
 };
 use crate::registry::{self, HookFormat, PluginFormat};
 use crate::secrets;
+use crate::source::Sinks;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -173,12 +174,6 @@ struct Claim<'a> {
 }
 
 /// The three sinks one source read writes to.
-struct Sinks<'a> {
-    probes: &'a mut Vec<Probe>,
-    findings: &'a mut Vec<Finding>,
-    unknown: &'a mut Vec<String>,
-}
-
 fn read_source(
     sinks: &mut Sinks<'_>,
     label: &str,
@@ -187,54 +182,32 @@ fn read_source(
     claim: Claim,
     files: &crate::cache::FileCache,
 ) -> Option<FileRead> {
-    let display = crate::paths::display(path);
-    match files.read_to_string(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            sinks.probes.push(Probe {
-                path: display,
-                label: label.to_string(),
-                result: ProbeResult::Absent,
-                detail: None,
-            });
-            None
-        }
-        Ok(raw) => {
-            let probe_at = sinks.probes.len();
-            sinks.probes.push(Probe {
-                path: display.clone(),
-                label: label.to_string(),
-                result: ProbeResult::Found,
-                detail: None,
-            });
-            Some(FileRead {
-                raw: raw.to_string(),
-                display,
-                probe_at,
+    let read = crate::source::read_source_file(
+        sinks,
+        path,
+        label,
+        files,
+        claim.owners,
+        |display, err| {
+            Finding::new(
+                claim.category,
+                FindingKind::ConfigUnreadable,
+                format!("{label} {noun} config cannot be read"),
+                format!("{display}: {err}. Its {noun} are unknown, not zero."),
+                Provenance::new(display.to_string(), None),
+                None,
+            )
+            .about(claim.owners.iter().copied())
+            .targeting(FindingTarget::File {
+                path: display.to_string(),
             })
-        }
-        Err(err) => {
-            sinks.probes.push(Probe {
-                path: display.clone(),
-                label: label.to_string(),
-                result: ProbeResult::Unreadable,
-                detail: Some(err.to_string()),
-            });
-            sinks.findings.push(
-                Finding::new(
-                    claim.category,
-                    FindingKind::ConfigUnreadable,
-                    format!("{label} {noun} config cannot be read"),
-                    format!("{display}: {err}. Its {noun} are unknown, not zero."),
-                    Provenance::new(display.clone(), None),
-                    None,
-                )
-                .about(claim.owners.iter().copied())
-                .targeting(FindingTarget::File { path: display }),
-            );
-            note_unknown(sinks.unknown, claim.owners);
-            None
-        }
-    }
+        },
+    )?;
+    Some(FileRead {
+        raw: read.raw,
+        display: read.display,
+        probe_at: read.probe_at,
+    })
 }
 
 fn unparseable(
