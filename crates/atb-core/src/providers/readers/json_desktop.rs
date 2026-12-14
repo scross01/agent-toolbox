@@ -471,8 +471,8 @@ pub(in crate::providers) fn read_warp(
     path: &std::path::Path,
     display: &str,
 ) -> Result<Vec<Raw>, ReadErr> {
-    let doc: toml_edit::ImDocument<&str> =
-        toml_edit::ImDocument::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+    let doc: toml_edit::Document<&str> =
+        toml_edit::Document::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
     let mut out: Vec<Raw> = Vec::new();
     let Some(custom) = doc
         .get("agents")

@@ -9,8 +9,8 @@ pub(in crate::providers) fn read_codex(
     display: &str,
     auth_path: Option<&std::path::Path>,
 ) -> Result<Vec<Raw>, ReadErr> {
-    let doc: toml_edit::ImDocument<&str> =
-        toml_edit::ImDocument::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+    let doc: toml_edit::Document<&str> =
+        toml_edit::Document::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
     // What the sign-in store holds, by presence only.
     let mut store_oauth = false;
     let mut store_key = false;
@@ -257,8 +257,8 @@ pub(in crate::providers) fn read_vibe(
     path: &std::path::Path,
     display: &str,
 ) -> Result<Vec<Raw>, ReadErr> {
-    let doc: toml_edit::ImDocument<&str> =
-        toml_edit::ImDocument::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+    let doc: toml_edit::Document<&str> =
+        toml_edit::Document::parse(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
     let mut active_provider: Option<String> = None;
     let active_model = doc
         .get("active_model")

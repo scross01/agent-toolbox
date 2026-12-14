@@ -766,9 +766,10 @@ fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::
 }
 
 pub(super) fn read_toml(raw: &str, key: &str) -> Result<Read, String> {
-    // `ImDocument` keeps each table's span, which is what gives a row its own
-    // line. A `DocumentMut` would be despanned and fall back to a text search.
-    let doc: toml_edit::ImDocument<&str> = toml_edit::ImDocument::parse(raw)
+    // The immutable document keeps each table's span, which is what gives a
+    // row its own line. A `DocumentMut` would be despanned and fall back to a
+    // text search.
+    let doc: toml_edit::Document<&str> = toml_edit::Document::parse(raw)
         .map_err(|_e: toml_edit::TomlError| "the file does not parse as TOML".to_string())?;
     let Some(item) = toml_item(&doc, key) else {
         return Ok(Read::absent());
@@ -859,19 +860,30 @@ fn table_extent(table: &toml_edit::Table, raw: &str) -> Option<Range<usize>> {
     }
     let mut spans = Vec::new();
     collect(table, &mut spans);
-    spans.sort_by_key(|span| span.start);
-    let mut spans = spans.into_iter();
-    let mut range = spans.next()?;
-    for span in spans {
-        if span.start >= range.end
-            && raw
-                .get(range.end..span.start)
-                .is_some_and(|gap| gap.trim().is_empty())
-        {
-            range.end = range.end.max(span.end);
+    // Every collected span belongs to this table or a descendant, so the
+    // extent is their union. toml_edit 0.25 ends a table's span at its header,
+    // with the key lines and child tables after it, so a whitespace-only gap
+    // rule stopped the merge at the first key.
+    let start = spans.iter().map(|span| span.start).min()?;
+    let mut end = spans.iter().map(|span| span.end).max()?;
+    // A table's span is its header only, so the key lines after the last
+    // header are found by text: they run to the next table header (a sibling,
+    // since every descendant was already collected) or the end of the file.
+    let mut at = end;
+    let mut stop = raw.len();
+    while at < raw.len() {
+        let line_end = raw[at..]
+            .find('\n')
+            .map(|offset| at + offset + 1)
+            .unwrap_or(raw.len());
+        if raw[at..line_end].trim_start().starts_with('[') {
+            stop = at;
+            break;
         }
+        at = line_end;
     }
-    Some(range)
+    end += raw[end..stop].trim_end().len();
+    Some(start..end)
 }
 
 #[derive(Default)]
