@@ -40,6 +40,9 @@ A source's `owners`/`agent` field must name an id in `AGENTS`; a registry test
 fails otherwise. A path read by several products is declared **once** and the
 others go in `SHARED_READERS`.
 
+The shells are thin: a new agent is registry data plus, at most, a reader. No
+per-agent code belongs in `src-tauri` or `crates/atb-cli`.
+
 ## 1. Research the vendor first
 
 Do not write a path from memory or from a blog post. Use the vendor's own
@@ -77,6 +80,10 @@ discovered on disk. The supported dynamic path is the registry overlay,
 `~/.config/agent-toolbox/registry.toml` (`[[skills]]`, `[[mcp]]`, …), which is
 re-read on every scan; document that instead of guessing the setting's file.
 
+For **every** surface in this skill (MCP, skills, providers, plugins, hooks,
+usage), the plan or PR must say either the source you add or one line why there
+is none. An omitted section reads as an oversight, not a decision.
+
 ## 2. The agent row
 
 Append to `AGENTS` in `crates/atb-core/src/registry/agents.rs`:
@@ -104,6 +111,17 @@ AgentDef {
   only reported while configuration exists.
 - `VENDOR_MCP_CLI` only when the vendor has a real `mcp` subcommand to delegate
   to; verify the flags against `--help` before wiring it.
+
+Two more id-keyed tables decide what a new agent shows:
+
+- `DESKTOP_ROOTS` (same file) lists a desktop app's data roots when they prove
+  an install or hold readable data. Add them only for what you read or detect;
+  an encrypted support directory is not a root.
+- `USAGE_ALIASES` and `USAGE_PROVIDER_ROWS` map Agents View's labels to
+  registry ids. Add an alias only when Agents View is known to name this
+  product differently; a guessed alias misattributes another agent's sessions.
+  A registry test holds every alias to a real id, and a second test pins
+  intentional shadowing of a registry id.
 
 ## 3. MCP
 
@@ -217,6 +235,10 @@ A registry test reads both files as text and fails when an agent has no mark or
 the mark name is not declared. Keep the map formatting parseable (one entry per
 line, `key: "value",`).
 
+The demo snapshot (`ui/src/demo.ts`) is sample data typed against the model:
+add the agent there only when the demo should show it, and fix whatever type
+errors the build reports rather than casting.
+
 ## 8. The local reference docs
 
 Update every one that has a table for the surface:
@@ -250,6 +272,9 @@ Never paste a credential value; a path and a credential type only.
 - A registry/model change that reaches the UI fixture needs
   `UPDATE_FIXTURE=1 cargo test -p atb-core --test snapshot_contract`, and the
   diff must contain only the intended fields. Regenerate, never hand-edit.
+- If the change alters the wire model (a new field or enum variant on
+  `Finding`, `Selection`, a row, …), mirror it in `ui/src/types.ts`, regenerate
+  the fixture, and update `ui/src/contract.test.ts` when a key changed.
 
 Verify:
 
