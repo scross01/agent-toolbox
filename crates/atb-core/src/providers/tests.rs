@@ -822,6 +822,16 @@ fn raycast_names_an_inline_key_without_carrying_it() {
 }
 
 #[test]
+fn raycast_keeps_a_reference_visible() {
+    let rows = raycast(
+        "providers:\n  - id: mine\n    name: Mine\n    api_keys:\n      mine: ${MINE_KEY}\n",
+    );
+    assert!(rows[0].decl.redacted.is_empty());
+    assert!(rows[0].inline_secret.is_none());
+    assert!(rows[0].decl.snippet.contains("${MINE_KEY}"));
+}
+
+#[test]
 fn raycast_leaves_an_empty_key_to_the_agent_store() {
     let rows = raycast("providers:\n  - id: mine\n    name: Mine\n    api_keys:\n      mine: \n");
     assert_eq!(rows[0].decl.auth, ProviderAuth::ApiKey);

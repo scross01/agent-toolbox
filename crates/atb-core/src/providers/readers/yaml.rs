@@ -181,13 +181,15 @@ pub(in crate::providers) fn read_raycast(
                 if value.is_empty() {
                     continue;
                 }
-                // Take the value out of the text the snippet is cut from, not
-                // only out of the label: an alias line names no credential, so
-                // redaction by key name cannot see it.
-                safe_raw = safe_raw.replace(value, secrets::REDACTED);
+                // A reference is not a credential: it stays visible, and no
+                // label claims it was redacted.
                 if secrets::is_reference(value) {
                     continue;
                 }
+                // Take a literal out of the text the snippet is cut from, not
+                // only out of the label: an alias line names no credential, so
+                // redaction by key name cannot see it.
+                safe_raw = safe_raw.replace(value, secrets::REDACTED);
                 let field = format!("api_keys.{alias}");
                 redacted.push(field.clone());
                 if inline_secret.is_none() {
