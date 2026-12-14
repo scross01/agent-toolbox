@@ -4,6 +4,7 @@
 //! the three cannot disagree about what a toggle means. Every edit produces a
 //! `Plan`; nothing here writes. `write::apply` is the only writer.
 
+use crate::error::CoreError;
 use crate::model::{CopyPlace, McpServer, Skill, SkillCopy};
 use crate::paths;
 use crate::registry::{self, McpFormat};
@@ -31,7 +32,7 @@ fn pick<'a>(
     agent_id: &str,
     name: &str,
     file: Option<&str>,
-) -> Result<&'a McpServer, String> {
+) -> Result<&'a McpServer, CoreError> {
     let rows: Vec<&McpServer> = servers
         .iter()
         .filter(|server| server.agent == agent_id && server.name == name)
@@ -40,18 +41,22 @@ fn pick<'a>(
         Some(file) => rows
             .into_iter()
             .find(|server| same_file(&server.source.file, file))
-            .ok_or_else(|| format!("no MCP server `{name}` for `{agent_id}` in {file}")),
+            .ok_or_else(|| {
+                CoreError::Refused(format!("no MCP server `{name}` for `{agent_id}` in {file}"))
+            }),
         None => match rows.as_slice() {
-            [] => Err(format!("no MCP server `{name}` for agent `{agent_id}`")),
+            [] => Err(CoreError::Refused(format!(
+                "no MCP server `{name}` for agent `{agent_id}`"
+            ))),
             [one] => Ok(*one),
-            many => Err(format!(
+            many => Err(CoreError::Refused(format!(
                 "`{name}` is declared {} times for `{agent_id}`: {}; name the file to edit",
                 many.len(),
                 many.iter()
                     .map(|server| server.source.file.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
-            )),
+            ))),
         },
     }
 }
@@ -66,7 +71,7 @@ fn same_file(row: &str, asked: &str) -> bool {
 /// file the row shows. Refuse every row the editor cannot write, naming what the
 /// user can act on. `verb` is what the caller plans to do to it, so an
 /// app-database refusal reads as "remove it inside the app".
-fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<Target, String> {
+fn locate(agent_id: &str, name: &str, file: Option<&str>, verb: &str) -> Result<Target, CoreError> {
     locate_in(&registry::tables(), agent_id, name, file, verb)
 }
 
@@ -79,7 +84,7 @@ fn locate_in(
     name: &str,
     file: Option<&str>,
     verb: &str,
-) -> Result<Target, String> {
+) -> Result<Target, CoreError> {
     // The request names the file, so read only it; a bare name still reads the
     // whole MCP configuration, because it must detect the ambiguity it refuses.
     let servers = match file {
@@ -90,37 +95,37 @@ fn locate_in(
 
     if server.read_only {
         let label = app_database_label(&server.source.file).unwrap_or("its application");
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "`{name}` is stored in {label}'s database; {verb} it inside the app."
-        ));
+        )));
     }
 
     if server.managed {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "`{name}` is a bundle its app launches; enable or disable it inside the app."
-        ));
+        )));
     }
 
     // The capability is the core's fact, not a guess from the file extension:
     // a YAML source is readable but its write would have nothing to edit.
     if !server.writable {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "{} is a file Agent Toolbox reads but cannot edit",
             server.source.file
-        ));
+        )));
     }
 
     let path = paths::expand(&server.source.file);
     // A registry path is a name, not a grant. The file it resolves to must sit
     // inside the user's home, or this plan would write someone else's tree.
     if !paths::within_home(&path) || !paths::within_home(&paths::resolve_target(&path)) {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "{} resolves outside the home directory; Agent Toolbox does not edit it",
             server.source.file
-        ));
+        )));
     }
     let before = std::fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        .map_err(|error| CoreError::Refused(format!("cannot read {}: {error}", path.display())))?;
 
     let source = tables
         .mcp()
@@ -131,10 +136,10 @@ fn locate_in(
         })
         .cloned()
         .ok_or_else(|| {
-            format!(
+            CoreError::Refused(format!(
                 "{} is not a writable source for {agent_id}",
                 server.source.file
-            )
+            ))
         })?;
 
     Ok(Target {
@@ -152,7 +157,7 @@ pub fn plan_mcp_toggle(
     name: &str,
     file: Option<&str>,
     enabled: bool,
-) -> Result<Plan, String> {
+) -> Result<Plan, CoreError> {
     let target = locate(agent_id, name, file, "enable or disable")?;
 
     let after = match target.source.format {
@@ -165,37 +170,48 @@ pub fn plan_mcp_toggle(
             "enabled",
             if enabled { "true" } else { "false" },
         )
-        .map_err(|error| format!("{}: {error}", target.file))?,
+        .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?,
         // Defence in depth: `server.writable` already refused the row, and a
         // future YAML writer must replace this arm deliberately.
         McpFormat::Yaml | McpFormat::YamlList => {
-            return Err(format!(
+            return Err(CoreError::Refused(format!(
                 "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
                 target.file
-            ))
+            )))
         }
         McpFormat::Toml => {
             if let Some(after) =
                 toggle_toml_sequence(&target.before, target.source.key, name, enabled)
-                    .map_err(|error| format!("{}: {error}", target.file))?
+                    .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
             {
                 // Mistral Vibe's `[[key]]` tables carry their own switch.
                 after
             } else {
-                let mut doc = target
-                    .before
-                    .parse::<toml_edit::DocumentMut>()
-                    .map_err(|_error| format!("{} does not parse as TOML", target.file))?;
+                let mut doc =
+                    target
+                        .before
+                        .parse::<toml_edit::DocumentMut>()
+                        .map_err(|_error| {
+                            CoreError::Refused(format!("{} does not parse as TOML", target.file))
+                        })?;
                 let table = doc
                     .get_mut(target.source.key)
                     .and_then(|item| item.as_table_like_mut())
                     .ok_or_else(|| {
-                        format!("{} has no [{}] table", target.file, target.source.key)
+                        CoreError::Refused(format!(
+                            "{} has no [{}] table",
+                            target.file, target.source.key
+                        ))
                     })?;
                 let entry = table
                     .get_mut(name)
                     .and_then(|item| item.as_table_like_mut())
-                    .ok_or_else(|| format!("[{}] has no [{}] table", target.source.key, name))?;
+                    .ok_or_else(|| {
+                        CoreError::Refused(format!(
+                            "[{}] has no [{}] table",
+                            target.source.key, name
+                        ))
+                    })?;
                 entry.insert("enabled", toml_edit::value(enabled));
                 doc.to_string()
             }
@@ -210,11 +226,11 @@ pub fn plan_mcp_toggle(
     );
 
     if plan.is_noop() {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "{} is already {}",
             name,
             if enabled { "enabled" } else { "disabled" }
-        ));
+        )));
     }
 
     Ok(plan)
@@ -223,38 +239,47 @@ pub fn plan_mcp_toggle(
 /// Locate a server by agent, name and its file, then plan the removal of its
 /// whole entry from that file, in the format it uses. The diff is the entry's
 /// own lines, and the backup keeps the file restorable with `atb undo`.
-pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result<Plan, String> {
+pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result<Plan, CoreError> {
     let target = locate(agent_id, name, file, "remove")?;
 
     let after = match target.source.format {
         McpFormat::Json | McpFormat::Jsonc => {
             jsonc::remove_nested_member(&target.before, target.source.key, name)
-                .map_err(|error| format!("{}: {error}", target.file))?
+                .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
         }
         McpFormat::Yaml | McpFormat::YamlList => {
-            return Err(format!(
+            return Err(CoreError::Refused(format!(
                 "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
                 target.file
-            ))
+            )))
         }
         McpFormat::Toml => {
             if let Some(after) = delete_toml_sequence(&target.before, target.source.key, name)
-                .map_err(|error| format!("{}: {error}", target.file))?
+                .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
             {
                 after
             } else {
-                let mut doc = target
-                    .before
-                    .parse::<toml_edit::DocumentMut>()
-                    .map_err(|_error| format!("{} does not parse as TOML", target.file))?;
+                let mut doc =
+                    target
+                        .before
+                        .parse::<toml_edit::DocumentMut>()
+                        .map_err(|_error| {
+                            CoreError::Refused(format!("{} does not parse as TOML", target.file))
+                        })?;
                 let table = doc
                     .get_mut(target.source.key)
                     .and_then(|item| item.as_table_like_mut())
                     .ok_or_else(|| {
-                        format!("{} has no [{}] table", target.file, target.source.key)
+                        CoreError::Refused(format!(
+                            "{} has no [{}] table",
+                            target.file, target.source.key
+                        ))
                     })?;
                 if table.remove(name).is_none() {
-                    return Err(format!("[{}] has no [{}] table", target.source.key, name));
+                    return Err(CoreError::Refused(format!(
+                        "[{}] has no [{}] table",
+                        target.source.key, name
+                    )));
                 }
                 doc.to_string()
             }
@@ -269,7 +294,10 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
     );
 
     if plan.is_noop() {
-        return Err(format!("{name} is not in {}", target.file));
+        return Err(CoreError::Refused(format!(
+            "{name} is not in {}",
+            target.file
+        )));
     }
 
     Ok(plan)
@@ -286,10 +314,10 @@ fn refusal(copy: &SkillCopy) -> String {
 /// it, and the real directory only when that directory is a copy Agent Toolbox
 /// or an agent owns. Permission to remove a link inside `$HOME` says nothing
 /// about the checkout it points at, so an external source keeps its files.
-fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String> {
+fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, CoreError> {
     if copy.broken {
         if !copy.removable {
-            return Err(refusal(copy));
+            return Err(CoreError::Refused(refusal(copy)));
         }
         // A broken link has no file: only the link itself is left to remove.
         return Ok(vec![paths::expand(&copy.dir)]);
@@ -302,7 +330,7 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
             continue;
         }
         if !other.removable {
-            return Err(refusal(other));
+            return Err(CoreError::Refused(refusal(other)));
         }
         if other.is_symlink {
             let link = paths::expand(&other.dir);
@@ -316,15 +344,18 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
     let mut paths = links;
     if let Some(file) = file {
         if !paths::exists(&file) {
-            return Err(format!("{} is not there", paths::display(&file)));
+            return Err(CoreError::Refused(format!(
+                "{} is not there",
+                paths::display(&file)
+            )));
         }
         paths.push(file);
     }
     if paths.is_empty() {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "{} is a source outside the skill directories Agent Toolbox owns; remove it there, or remove just a link to it",
             paths::display(&paths::expand(&copy.real_path))
-        ));
+        )));
     }
     Ok(paths)
 }
@@ -347,27 +378,27 @@ pub fn delegation_allowed(agent_id: &str, name: &str, file: Option<&str>) -> boo
 
 /// Plan the removal of one skill file and every symlink that points at it. The
 /// diff lists each path, so the sheet shows the whole change before it happens.
-pub fn plan_skill_delete(path: &str) -> Result<Plan, String> {
+pub fn plan_skill_delete(path: &str) -> Result<Plan, CoreError> {
     let (skill, copy) = crate::skills::copy_at(path)?;
     let paths = delete_paths(&skill, &copy)?;
     let target = paths
         .last()
         .cloned()
-        .ok_or_else(|| format!("nothing to remove for {}", copy.dir))?;
+        .ok_or_else(|| CoreError::Refused(format!("nothing to remove for {}", copy.dir)))?;
     Ok(Plan::remove(target, paths, "skill.delete"))
 }
 
 /// Plan the removal of one symlink. The file it points at stays.
-pub fn plan_skill_unlink(path: &str) -> Result<Plan, String> {
+pub fn plan_skill_unlink(path: &str) -> Result<Plan, CoreError> {
     let (_, copy) = crate::skills::copy_at(path)?;
     if !copy.is_symlink {
-        return Err(format!(
+        return Err(CoreError::Refused(format!(
             "{} is a real directory, not a symlink; delete the file instead",
             copy.dir
-        ));
+        )));
     }
     if !copy.removable {
-        return Err(refusal(&copy));
+        return Err(CoreError::Refused(refusal(&copy)));
     }
     let link = paths::expand(&copy.dir);
     Ok(Plan::remove(&link, vec![link.clone()], "skill.unlink"))
@@ -467,6 +498,16 @@ impl ShellError {
     pub fn from_io(error: std::io::Error) -> Self {
         Self::Io {
             detail: secrets::redact_text(&error.to_string()),
+        }
+    }
+}
+
+impl From<CoreError> for ShellError {
+    fn from(error: CoreError) -> Self {
+        match error {
+            CoreError::Refused(message) => ShellError::Message { message },
+            // Reuse the one io conversion: it redacts the detail.
+            CoreError::Io(error) => ShellError::from_io(error),
         }
     }
 }
@@ -573,8 +614,8 @@ impl PendingPlans {
         self.hold(plan_skill_unlink(path))
     }
 
-    fn hold(&self, plan: Result<Plan, String>) -> Result<PlanView, ShellError> {
-        let plan = plan.map_err(ShellError::from_message)?;
+    fn hold(&self, plan: Result<Plan, CoreError>) -> Result<PlanView, ShellError> {
+        let plan = plan?;
         let id = plan_id();
         let view = PlanView::new(id.clone(), &plan);
         let mut held = self.inner.lock().unwrap_or_else(|error| error.into_inner());
@@ -773,8 +814,10 @@ mod tests {
             ),
         ];
         let error = pick(&rows, "kilo", "brave-search", None).unwrap_err();
-        assert!(error.contains("declared 2 times"), "{error}");
-        assert!(error.contains("~/Library/Application Support/Code/mcp.json"));
+        assert!(error.to_string().contains("declared 2 times"), "{error}");
+        assert!(error
+            .to_string()
+            .contains("~/Library/Application Support/Code/mcp.json"));
 
         let chosen = pick(
             &rows,
@@ -1005,7 +1048,7 @@ mod tests {
         ]);
 
         let error = delete_paths(&skill, &skill.copies[0]).expect_err("the link is not ours");
-        assert!(error.contains(link), "{error}");
+        assert!(error.to_string().contains(link), "{error}");
     }
 
     /// A link inside `$HOME` points at a checkout elsewhere. Removing the link
@@ -1044,7 +1087,7 @@ mod tests {
         let skill = skill_with(vec![real]);
 
         let error = delete_paths(&skill, &skill.copies[0]).expect_err("nothing is owned here");
-        assert!(error.contains("outside"), "{error}");
+        assert!(error.to_string().contains("outside"), "{error}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

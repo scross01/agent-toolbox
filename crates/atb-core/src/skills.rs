@@ -852,13 +852,16 @@ fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -
 /// wins, so a link and the file it points at stay two rows; a real directory
 /// also matches by its resolved form, because a panel can hold a canonical path
 /// while the scan reports the one the user writes (`/tmp` and `/private/tmp`).
-pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
+pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), crate::error::CoreError> {
     let wanted = paths::expand(path);
     let readout = read_all(&registry::tables());
     find_copy(&readout, &wanted)
 }
 
-fn find_copy(readout: &SkillsReadout, wanted: &Path) -> Result<(Skill, SkillCopy), String> {
+fn find_copy(
+    readout: &SkillsReadout,
+    wanted: &Path,
+) -> Result<(Skill, SkillCopy), crate::error::CoreError> {
     for skill in &readout.skills {
         if let Some(index) = skill
             .copies
@@ -882,7 +885,10 @@ fn find_copy(readout: &SkillsReadout, wanted: &Path) -> Result<(Skill, SkillCopy
         }
     }
 
-    Err(format!("no skill copy at {}", paths::display(wanted)))
+    Err(crate::error::CoreError::Refused(format!(
+        "no skill copy at {}",
+        paths::display(wanted)
+    )))
 }
 
 /// Whether a path belongs to a vendor's shipped library. By convention that is

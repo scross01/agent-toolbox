@@ -103,10 +103,7 @@ async fn skill_unlink_plan(
 async fn skill_manifest(
     request: atb_core::edit::SkillPathRequest,
 ) -> Result<atb_core::skills::SkillManifest, ShellError> {
-    blocking(move || {
-        atb_core::skills::read_manifest(&request.path).map_err(ShellError::from_message)
-    })
-    .await
+    blocking(move || atb_core::skills::read_manifest(&request.path).map_err(ShellError::from)).await
 }
 
 /// One skill against the upstream GitHub tree its install record names. Read
@@ -115,8 +112,7 @@ async fn skill_manifest(
 async fn skill_verify(
     request: atb_core::edit::SkillPathRequest,
 ) -> Result<atb_core::skills::InstallVerification, ShellError> {
-    blocking(move || atb_core::skills::verify(&request.path).map_err(ShellError::from_message))
-        .await
+    blocking(move || atb_core::skills::verify(&request.path).map_err(ShellError::from)).await
 }
 
 #[tauri::command]
@@ -234,7 +230,7 @@ async fn save_config(
 ) -> Result<atb_core::config::ConfigView, ShellError> {
     let cache = cache.inner().clone();
     let view = blocking(move || {
-        atb_core::config::save(&request).map_err(ShellError::from_message)?;
+        atb_core::config::save(&request).map_err(ShellError::from)?;
         Ok(atb_core::config::view())
     })
     .await?;
@@ -251,7 +247,7 @@ async fn ignore_finding(
 ) -> Result<Vec<atb_core::model::IgnoredFinding>, ShellError> {
     let cache = cache.inner().clone();
     let entries =
-        blocking(move || atb_core::ignore::set(&request).map_err(ShellError::from_message)).await?;
+        blocking(move || atb_core::ignore::set(&request).map_err(ShellError::from)).await?;
     cache.invalidate();
     Ok(entries)
 }

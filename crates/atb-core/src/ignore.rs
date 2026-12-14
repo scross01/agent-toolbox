@@ -112,8 +112,8 @@ pub fn apply(findings: &mut [Finding], entries: &[IgnoredFinding]) {
     }
 }
 
-pub fn set(request: &IgnoreRequest) -> Result<Vec<IgnoredFinding>, String> {
-    set_in(request, &path(), &write::data_dir())
+pub fn set(request: &IgnoreRequest) -> Result<Vec<IgnoredFinding>, crate::error::CoreError> {
+    set_in(request, &path(), &write::data_dir()).map_err(crate::error::CoreError::Refused)
 }
 
 /// The toggle itself, with the store and the data directory handed in so a test

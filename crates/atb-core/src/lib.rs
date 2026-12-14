@@ -9,6 +9,7 @@ pub mod config;
 pub mod desktop;
 pub mod detect;
 pub mod edit;
+pub mod error;
 pub mod extensions;
 pub mod findings;
 pub mod ignore;

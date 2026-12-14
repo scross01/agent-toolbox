@@ -51,17 +51,24 @@ pub struct ManifestField {
 }
 
 /// Read the manifest of the copy at `path`, plus its install record.
-pub fn read(path: &str) -> Result<SkillManifest, String> {
+pub fn read(path: &str) -> Result<SkillManifest, crate::error::CoreError> {
     let (skill, copy) = match super::copy_at(path) {
         Ok(found) => found,
         // A skill the agent ships has no copy in the scan, so it is not found
         // among them: the declared built-in sources are the other place it can
         // sit, and its panel offers the same button.
         Err(not_a_copy) => match built_in_at(path) {
-            Some(built) => return read_shipped(&built),
+            Some(built) => return read_shipped(&built).map_err(crate::error::CoreError::Refused),
             None => return Err(not_a_copy),
         },
     };
+    read_found(skill, copy).map_err(crate::error::CoreError::Refused)
+}
+
+fn read_found(
+    skill: crate::model::Skill,
+    copy: crate::model::SkillCopy,
+) -> Result<SkillManifest, String> {
     if copy.broken {
         return Err(format!(
             "{} is a broken link; there is no SKILL.md to read",
@@ -328,7 +335,10 @@ mod tests {
         let stray = crate::paths::with_home(&home, || {
             read(&crate::paths::display(&home.join("elsewhere")))
         });
-        assert!(stray.unwrap_err().starts_with("no skill copy at"));
+        assert!(stray
+            .unwrap_err()
+            .to_string()
+            .starts_with("no skill copy at"));
 
         let _ = fs::remove_dir_all(&home);
     }

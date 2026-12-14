@@ -289,15 +289,15 @@ fn route(
                 } else {
                     cache.get()
                 };
-                (200, Response::json(&*snapshot))
+                json_checked(&*snapshot)
             }
             // The snapshot already carries usage. This route stays for a client
             // that wants only that resource, without a scan.
-            "/api/usage" => (200, Response::json(&atb_core::usage::fetch())),
-            "/api/health" => (200, Response::json(&serde_json::json!({ "ok": true }))),
+            "/api/usage" => json_checked(&atb_core::usage::fetch()),
+            "/api/health" => json_checked(&serde_json::json!({ "ok": true })),
             // The setting the Usage panel edits, so a browser build can change
             // it without a terminal. Only this key, never the file wholesale.
-            "/api/config" => (200, Response::json(&atb_core::config::view())),
+            "/api/config" => json_checked(&atb_core::config::view()),
             // An unknown API path is not a page: the browser gets a JSON 404,
             // not the app's index.html with a 200.
             _ if path.starts_with("/api/") => (404, Response::error("not found")),
@@ -335,7 +335,7 @@ fn route(
             Ok(()) => {
                 // The snapshot carries usage: a started daemon changes it.
                 cache.invalidate();
-                (200, Response::json(&serde_json::json!({ "started": true })))
+                json_checked(&serde_json::json!({ "started": true }))
             }
             Err(error) => (
                 500,
@@ -349,9 +349,9 @@ fn route(
             match atb_core::config::save(&request) {
                 Ok(()) => {
                     cache.invalidate();
-                    (200, Response::json(&atb_core::config::view()))
+                    json_checked(&atb_core::config::view())
                 }
-                Err(error) => (400, Response::error(&error)),
+                Err(error) => (core_status(&error), Response::error(&error.to_string())),
             }
         }
         // The persisted ignore toggle: the same store the CLI edits, so the
@@ -363,9 +363,9 @@ fn route(
             match atb_core::ignore::set(&request) {
                 Ok(entries) => {
                     cache.invalidate();
-                    (200, Response::json(&entries))
+                    json_checked(&entries)
                 }
-                Err(error) => (400, Response::error(&error)),
+                Err(error) => (core_status(&error), Response::error(&error.to_string())),
             }
         }
         "/api/mcp/plan" => {
@@ -378,7 +378,7 @@ fn route(
                 request.file.as_deref(),
                 request.enabled,
             ) {
-                Ok(view) => (200, Response::json(&view)),
+                Ok(view) => json_checked(&view),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
@@ -389,7 +389,7 @@ fn route(
                 return (400, Response::error("body is not a delete request"));
             };
             match pending.plan_delete(&request.agent, &request.name, request.file.as_deref()) {
-                Ok(view) => (200, Response::json(&view)),
+                Ok(view) => json_checked(&view),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
@@ -399,7 +399,7 @@ fn route(
                 return (400, Response::error("body is not a skill request"));
             };
             match pending.plan_skill_delete(&request.path) {
-                Ok(view) => (200, Response::json(&view)),
+                Ok(view) => json_checked(&view),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
@@ -409,8 +409,8 @@ fn route(
                 return (400, Response::error("body is not a skill request"));
             };
             match atb_core::skills::read_manifest(&request.path) {
-                Ok(manifest) => (200, Response::json(&manifest)),
-                Err(error) => (409, Response::error(&error)),
+                Ok(manifest) => json_checked(&manifest),
+                Err(error) => (core_status(&error), Response::error(&error.to_string())),
             }
         }
         // One skill against the upstream tree its install record names. The
@@ -421,8 +421,8 @@ fn route(
                 return (400, Response::error("body is not a skill request"));
             };
             match atb_core::skills::verify(&request.path) {
-                Ok(check) => (200, Response::json(&check)),
-                Err(error) => (409, Response::error(&error)),
+                Ok(check) => json_checked(&check),
+                Err(error) => (core_status(&error), Response::error(&error.to_string())),
             }
         }
         // One symlink to a skill; the file it points at stays.
@@ -431,7 +431,7 @@ fn route(
                 return (400, Response::error("body is not a skill request"));
             };
             match pending.plan_skill_unlink(&request.path) {
-                Ok(view) => (200, Response::json(&view)),
+                Ok(view) => json_checked(&view),
                 Err(error) => (409, Response::shell_error(&error)),
             }
         }
@@ -442,15 +442,12 @@ fn route(
             match pending.apply(&request.id) {
                 Ok(applied) => {
                     cache.invalidate();
-                    (
-                        200,
-                        Response::json(&serde_json::json!({
-                            "applied": true,
-                            "id": applied.id,
-                            "target": applied.target,
-                            "backup": applied.backup,
-                        })),
-                    )
+                    json_checked(&serde_json::json!({
+                        "applied": true,
+                        "id": applied.id,
+                        "target": applied.target,
+                        "backup": applied.backup,
+                    }))
                 }
                 // A spent id is the client's mistake; a write that failed is ours.
                 Err(error @ ShellError::Message { .. }) => (404, Response::shell_error(&error)),
@@ -475,7 +472,7 @@ fn route(
 /// passes the real one, and a test passes a scratch directory so it never
 /// touches the developer's journal.
 fn journal_response(data_dir: &Path) -> (u16, Response) {
-    (200, Response::json(&atb_core::write::journal_in(data_dir)))
+    json_checked(&atb_core::write::journal_in(data_dir))
 }
 
 fn undo_response(body: &[u8], data_dir: &Path) -> (u16, Response) {
@@ -483,7 +480,7 @@ fn undo_response(body: &[u8], data_dir: &Path) -> (u16, Response) {
         return (400, Response::error("body is not an undo request"));
     };
     match atb_core::write::undo_in(request.id.as_deref(), data_dir) {
-        Ok(undone) => (200, Response::json(&undone)),
+        Ok(undone) => json_checked(&undone),
         Err(error) => (500, Response::error(&error.to_string())),
     }
 }
@@ -492,6 +489,26 @@ fn undo_response(body: &[u8], data_dir: &Path) -> (u16, Response) {
 /// field are both the client's mistake; the caller names the shape it expected.
 fn decode<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ()> {
     serde_json::from_slice(body).map_err(|_| ())
+}
+
+/// A response that could not be serialised is a server failure, never an
+/// empty 200.
+fn json_checked<T: serde::Serialize>(value: &T) -> (u16, Response) {
+    match serde_json::to_vec(value) {
+        Ok(body) => (200, Response::bytes("application/json", body)),
+        Err(error) => (
+            500,
+            Response::error(&format!("cannot serialise the answer: {error}")),
+        ),
+    }
+}
+
+/// The status a core refusal or io failure gets on every route but apply.
+fn core_status(error: &atb_core::error::CoreError) -> u16 {
+    match error {
+        atb_core::error::CoreError::Refused(_) => 409,
+        atb_core::error::CoreError::Io(_) => 500,
+    }
 }
 
 fn host_allowed(host: Option<&str>, port: u16) -> bool {
@@ -933,6 +950,32 @@ mod tests {
         assert!(long.starts_with("HTTP/1.1 400"), "{long}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A core refusal and an io failure get one status each, on every route.
+    #[test]
+    fn a_core_error_maps_to_one_status() {
+        use atb_core::error::CoreError;
+        assert_eq!(super::core_status(&CoreError::Refused("x".into())), 409);
+        assert_eq!(
+            super::core_status(&CoreError::Io(std::io::Error::other("x"))),
+            500
+        );
+    }
+
+    /// A value that cannot be serialised is a 500, never an empty 200.
+    #[test]
+    fn a_failed_serialisation_is_a_500() {
+        struct Broken;
+        impl serde::Serialize for Broken {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("broken"))
+            }
+        }
+        let (status, response) = super::json_checked(&Broken);
+        assert_eq!(status, 500);
+        let body = String::from_utf8_lossy(&response.body);
+        assert!(body.contains("broken"), "{body}");
     }
 
     /// The window and the server serve one policy: the constant below and the

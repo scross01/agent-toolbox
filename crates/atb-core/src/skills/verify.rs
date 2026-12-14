@@ -126,8 +126,12 @@ pub enum DifferenceKind {
 
 /// Check one installed skill against the tree its record names. `path` is any
 /// copy's directory, as `atb skills` shows it.
-pub fn verify(path: &str) -> Result<InstallVerification, String> {
-    let (skill, _copy) = copy_at(path)?;
+pub fn verify(path: &str) -> Result<InstallVerification, crate::error::CoreError> {
+    verify_inner(path).map_err(crate::error::CoreError::Refused)
+}
+
+fn verify_inner(path: &str) -> Result<InstallVerification, String> {
+    let (skill, _copy) = copy_at(path).map_err(|error| error.to_string())?;
     let Some(source) = manifest::install_lock().remove(&skill.name) else {
         return Err(format!(
             "`{}` has no install record, so nothing names an upstream tree",

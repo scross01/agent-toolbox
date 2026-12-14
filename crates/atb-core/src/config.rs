@@ -102,23 +102,23 @@ pub struct SaveConfigRequest {
 
 /// Save both settings. The URL is validated before anything is written, so a
 /// refused endpoint cannot half-apply a token.
-pub fn save(request: &SaveConfigRequest) -> Result<(), String> {
+pub fn save(request: &SaveConfigRequest) -> Result<(), crate::error::CoreError> {
     if let Some(raw) = request.agentsview_url.as_deref() {
         // An empty value clears the override, exactly as the save below does;
         // only a real address is validated.
         if !raw.trim().is_empty() {
-            normalize_url(raw)?;
+            normalize_url(raw).map_err(crate::error::CoreError::Refused)?;
         }
     }
     if let Some(token) = request.agentsview_token.as_deref() {
-        save_agentsview_token(token)?;
+        save_agentsview_token(token).map_err(crate::error::CoreError::Refused)?;
     }
     save_agentsview_url(request.agentsview_url.as_deref())
 }
 
 /// Set or clear the endpoint. `None` (or an empty string) removes the key so the
 /// probe falls back to the daemon's own record.
-pub fn save_agentsview_url(raw: Option<&str>) -> Result<(), String> {
+pub fn save_agentsview_url(raw: Option<&str>) -> Result<(), crate::error::CoreError> {
     save_agentsview_url_at(raw, &path(), &write::data_dir())
 }
 
@@ -130,15 +130,19 @@ pub fn save_agentsview_url_at(
     raw: Option<&str>,
     file: &Path,
     data_dir: &Path,
-) -> Result<(), String> {
+) -> Result<(), crate::error::CoreError> {
     let normalized = match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(raw) => Some(normalize_url(raw)?),
+        Some(raw) => Some(normalize_url(raw).map_err(crate::error::CoreError::Refused)?),
         None => None,
     };
 
     if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create {}: {error}", paths::display(parent)))?;
+        fs::create_dir_all(parent).map_err(|error| {
+            crate::error::CoreError::Refused(format!(
+                "cannot create {}: {error}",
+                paths::display(parent)
+            ))
+        })?;
     }
 
     // Only `NotFound` means an empty file. A file this build cannot decode is
@@ -146,11 +150,21 @@ pub fn save_agentsview_url_at(
     let existing = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(format!("cannot read {}: {error}", paths::display(file))),
+        Err(error) => {
+            return Err(crate::error::CoreError::Refused(format!(
+                "cannot read {}: {error}",
+                paths::display(file)
+            )))
+        }
     };
     let mut doc = existing
         .parse::<toml_edit::DocumentMut>()
-        .map_err(|_error| format!("{} does not parse as TOML", paths::display(file)))?;
+        .map_err(|_error| {
+            crate::error::CoreError::Refused(format!(
+                "{} does not parse as TOML",
+                paths::display(file)
+            ))
+        })?;
     match normalized {
         Some(url) => {
             doc["agentsview_url"] = toml_edit::value(url);
@@ -173,7 +187,12 @@ pub fn save_agentsview_url_at(
     }
     write::apply_owned_in(&plan, data_dir)
         .map(|_applied| ())
-        .map_err(|error| format!("cannot write {}: {error}", paths::display(&plan.target)))
+        .map_err(|error| {
+            crate::error::CoreError::Refused(format!(
+                "cannot write {}: {error}",
+                paths::display(&plan.target)
+            ))
+        })
 }
 
 /// Store the token in its private file, or remove the file when `raw` is empty.
