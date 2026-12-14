@@ -34,9 +34,16 @@ pub(crate) fn run(out: Option<PathBuf>, json: bool, p: &Paint) -> i32 {
         "{}",
         p.bold(&format!("{} · {}", snap.host, snap.generated_at))
     );
+    // `findings` is the active count; an ignored row is stated beside it so the
+    // number is never silently smaller than the list in `--json`.
+    let ignored = if c.ignored > 0 {
+        format!(" · {} ignored", c.ignored)
+    } else {
+        String::new()
+    };
     println!(
-        "{} agents ({} installed)   {} MCP servers   {} skills   {} findings",
-        c.agents, c.agents_installed, c.mcp_servers, c.skills, c.findings
+        "{} agents ({} installed)   {} MCP servers   {} skills   {} findings{}",
+        c.agents, c.agents_installed, c.mcp_servers, c.skills, c.findings, ignored
     );
     if c.blockers + c.attention + c.notes > 0 {
         println!(

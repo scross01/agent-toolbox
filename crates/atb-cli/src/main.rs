@@ -107,7 +107,17 @@ enum Command {
         agent: Option<String>,
     },
     /// Report findings grouped by severity (exit 2 blocker, 1 attention)
-    Doctor,
+    Doctor {
+        /// List only the findings marked ignored
+        #[arg(long, conflicts_with_all = ["ignore", "unignore"])]
+        ignored: bool,
+        /// Mark one finding ignored (the id is in `atb doctor --json`)
+        #[arg(long, value_name = "ID", conflicts_with = "unignore")]
+        ignore: Option<String>,
+        /// Remove one finding's ignored mark
+        #[arg(long, value_name = "ID")]
+        unignore: Option<String>,
+    },
     /// Show Agents View usage, read from its HTTP API
     ///
     /// Exit 1 means the answer could not be read, not an atb finding.
@@ -219,7 +229,11 @@ fn main() {
         Command::Plugins { agent } => cmd::plugins::run(agent, cli.json, &paint),
         Command::Hooks { agent } => cmd::hooks::run(agent, cli.json, &paint),
         Command::Providers { agent } => cmd::providers::run(agent, cli.json, &paint),
-        Command::Doctor => cmd::doctor::run(cli.json, &paint),
+        Command::Doctor {
+            ignored,
+            ignore,
+            unignore,
+        } => cmd::doctor::run(ignored, ignore, unignore, cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),
         Command::Config {
             agentsview_url,
