@@ -66,31 +66,40 @@ pub fn load_from(file: &Path) -> Result<Vec<IgnoredFinding>, String> {
         .map_err(|error| format!("{} does not parse as TOML: {error}", paths::display(file)))?;
 
     let mut entries = Vec::new();
-    let Some(tables) = doc
-        .get("ignored")
-        .and_then(|item| item.as_array_of_tables())
-    else {
-        return Ok(entries);
-    };
-    for table in tables.iter() {
-        // A table with no id names nothing: skipping it is the only honest
-        // reading, and it stays in the file for the user to fix.
-        let Some(id) = table.get("id").and_then(|item| item.as_str()) else {
-            continue;
-        };
-        entries.push(IgnoredFinding {
-            id: id.to_string(),
-            title: table
-                .get("title")
-                .and_then(|item| item.as_str())
-                .unwrap_or(id)
-                .to_string(),
-            file: table
-                .get("file")
-                .and_then(|item| item.as_str())
-                .unwrap_or("")
-                .to_string(),
-        });
+    match doc.get("ignored") {
+        // No key is the empty store: the write path removes the key when the
+        // last entry goes.
+        None => return Ok(entries),
+        Some(item) => {
+            // A present-but-wrong shape is not an empty list. Treating it as one
+            // would silently suppress nothing while the file looked populated.
+            let Some(tables) = item.as_array_of_tables() else {
+                return Err(format!(
+                    "{}: `ignored` must be an array of tables ([[ignored]])",
+                    paths::display(file)
+                ));
+            };
+            for table in tables.iter() {
+                // A table with no id names nothing: skipping it is the only
+                // honest reading, and it stays in the file for the user to fix.
+                let Some(id) = table.get("id").and_then(|item| item.as_str()) else {
+                    continue;
+                };
+                entries.push(IgnoredFinding {
+                    id: id.to_string(),
+                    title: table
+                        .get("title")
+                        .and_then(|item| item.as_str())
+                        .unwrap_or(id)
+                        .to_string(),
+                    file: table
+                        .get("file")
+                        .and_then(|item| item.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                });
+            }
+        }
     }
     Ok(entries)
 }
@@ -232,6 +241,23 @@ mod tests {
         assert!(load_from(&file).is_err());
         assert!(set_in(&request(true), &file, &data).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "[[ignored\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A present `ignored` key of the wrong shape is not an empty list: it is
+    /// refused and named, and a write never replaces the user's bytes.
+    #[test]
+    fn a_wrongly_shaped_store_is_refused_not_overwritten() {
+        let dir = scratch("wrong-shape");
+        let file = dir.join("ignored.toml");
+        let data = dir.join("data");
+        fs::write(&file, "ignored = [\"F-1\"]\n").unwrap();
+
+        let error = load_from(&file).expect_err("a list of strings is not a table list");
+        assert!(error.contains("array of tables"), "{error}");
+        assert!(set_in(&request(true), &file, &data).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "ignored = [\"F-1\"]\n");
 
         let _ = fs::remove_dir_all(&dir);
     }
