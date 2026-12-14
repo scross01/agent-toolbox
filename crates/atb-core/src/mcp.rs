@@ -52,9 +52,38 @@ impl McpReadout {
     }
 }
 
+/// Which sources one read covers: all of them, or the one file a plan names.
+enum Scope<'a> {
+    All,
+    File(&'a std::path::Path),
+}
+
+impl Scope<'_> {
+    fn keep(&self, path: &std::path::Path) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::File(wanted) => path == *wanted,
+        }
+    }
+
+    fn every_source(&self) -> bool {
+        matches!(self, Scope::All)
+    }
+}
+
 /// Read every source from one registry table. A scan passes the table it holds,
 /// so a reload on another thread cannot swap a row's truth mid-scan.
 pub fn read_all(tables: &registry::Merged) -> McpReadout {
+    read_with(tables, Scope::All)
+}
+
+/// Read only the sources that resolve to `file`: one row's file, not every
+/// agent's MCP configuration.
+pub fn read_one_file(tables: &registry::Merged, file: &std::path::Path) -> McpReadout {
+    read_with(tables, Scope::File(file))
+}
+
+fn read_with(tables: &registry::Merged, scope: Scope<'_>) -> McpReadout {
     let mut out = McpReadout {
         servers: Vec::new(),
         findings: Vec::new(),
@@ -70,6 +99,9 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
+        if !scope.keep(&path) {
+            continue;
+        }
         let Some((raw, display, probe_at)) =
             read_file(&mut out, source.label, &path, source.owners)
         else {
@@ -142,6 +174,9 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
+        if !scope.keep(&path) {
+            continue;
+        }
         let Some((raw, display, probe_at)) =
             read_file(&mut out, source.label, &path, source.owners)
         else {
@@ -199,6 +234,9 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
+        if !scope.keep(&path) {
+            continue;
+        }
         let display = crate::paths::display(&path);
 
         if !crate::paths::exists(&path) {
@@ -229,6 +267,9 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
     // Stores the vendor keeps where this product does not read: the count is
     // unknown, never zero, and the probe names the store without opening it.
     for source in registry::OPAQUE_MCP_SOURCES {
+        if !scope.every_source() {
+            continue;
+        }
         note_unknown(&mut out, &[source.agent]);
         if !source.path.applies_here() {
             continue;
@@ -534,6 +575,54 @@ mod tests {
             let readout = read_all(&tables);
             assert_eq!(readout.own_count("raycast"), None);
             assert!(readout.unknown.iter().any(|id| id == "raycast"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A missing leaf under a mapping is absent; only a hop through a scalar
+    /// is an unrecognised shape.
+    #[test]
+    fn a_missing_leaf_under_a_mapping_is_absent_not_wrong() {
+        let read = read_json(r#"{"amp": {}}"#, "amp.mcpServers").unwrap();
+        assert!(read.rows.is_empty());
+        assert!(read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+
+        let read = read_json(r#"{"amp": 3}"#, "amp.mcpServers").unwrap();
+        assert!(
+            !read.unrecognised.is_empty(),
+            "a hop through a scalar is unknown"
+        );
+    }
+
+    /// One file's rows, not every agent's configuration.
+    #[test]
+    fn read_one_file_reads_only_the_named_source() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-one-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".cursor")).unwrap();
+        std::fs::write(
+            home.join(".claude.json"),
+            r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"other":{"command":"run"}}}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let one = read_one_file(&tables, &home.join(".claude.json"));
+            // One declaration can become a row per agent that reads the file,
+            // but only this file's server appears.
+            assert!(!one.servers.is_empty());
+            let names: Vec<&str> = one.servers.iter().map(|s| s.name.as_str()).collect();
+            assert!(names.iter().all(|name| *name == "s"), "{names:?}");
+            let all = read_all(&tables);
+            assert!(
+                all.servers.iter().any(|s| s.name == "other"),
+                "the second source exists in the full read"
+            );
         });
         let _ = std::fs::remove_dir_all(&home);
     }

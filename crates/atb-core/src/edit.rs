@@ -80,7 +80,12 @@ fn locate_in(
     file: Option<&str>,
     verb: &str,
 ) -> Result<Target, String> {
-    let servers = crate::mcp::read_all(tables).servers;
+    // The request names the file, so read only it; a bare name still reads the
+    // whole MCP configuration, because it must detect the ambiguity it refuses.
+    let servers = match file {
+        Some(file) => crate::mcp::read_one_file(tables, &paths::expand(file)).servers,
+        None => crate::mcp::read_all(tables).servers,
+    };
     let server = pick(&servers, agent_id, name, file)?;
 
     if server.read_only {
@@ -326,9 +331,13 @@ fn delete_paths(skill: &Skill, copy: &SkillCopy) -> Result<Vec<PathBuf>, String>
 
 /// Whether a vendor command can be delegated for this row: the vendor edits its
 /// own default file, so the name must be declared exactly once here.
-pub fn delegation_allowed(agent_id: &str, name: &str) -> bool {
+pub fn delegation_allowed(agent_id: &str, name: &str, file: Option<&str>) -> bool {
     let tables = registry::tables();
-    crate::mcp::read_all(&tables)
+    let readout = match file {
+        Some(file) => crate::mcp::read_one_file(&tables, &paths::expand(file)),
+        None => crate::mcp::read_all(&tables),
+    };
+    readout
         .servers
         .iter()
         .filter(|server| server.agent == agent_id && server.name == name)
@@ -683,6 +692,18 @@ mod tests {
                 .expect("the fixture row is locatable");
             assert_eq!(target.before, config);
             assert_eq!(target.source.key, "mcpServers");
+
+            // The same row, named by its file: the narrowed read finds it.
+            let named = locate_in(
+                &tables,
+                "claude",
+                "s",
+                Some("~/.claude.json"),
+                "enable or disable",
+            )
+            .expect("the named file is locatable");
+            assert_eq!(named.before, config);
+            assert!(delegation_allowed("claude", "s", Some("~/.claude.json")));
         });
         let _ = std::fs::remove_dir_all(&home);
     }

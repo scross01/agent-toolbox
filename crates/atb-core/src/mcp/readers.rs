@@ -293,14 +293,21 @@ fn json_object(text: &str) -> Option<BTreeMap<String, String>> {
     )
 }
 
-/// A dotted key whose first segment exists but is not a mapping cannot be
-/// followed: the servers are hidden behind a shape this reader does not accept,
-/// which is unknown rather than absent.
-fn key_parent_present(value: &serde_json::Value, key: &str) -> bool {
-    match key.split_once('.') {
-        Some((head, _)) => value.get(head).is_some(),
-        None => false,
+/// A dotted key that cannot be followed because a segment before the leaf is
+/// not a mapping: the servers are hidden behind a shape this reader does not
+/// accept, which is unknown rather than absent. A missing leaf under a mapping
+/// is simply absent.
+fn key_shape_wrong(value: &serde_json::Value, key: &str) -> bool {
+    let segments: Vec<&str> = key.split('.').collect();
+    let mut at = value;
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        match at.get(*segment) {
+            Some(next) if next.is_object() => at = next,
+            Some(_) => return true,
+            None => return false,
+        }
     }
+    false
 }
 
 /// Look a key up flat first, then as a dotted path, so sources that nest their
@@ -310,7 +317,7 @@ fn json_key<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
         return Some(found);
     }
     // A miss and a hop through a non-object both read as absent here;
-    // `key_parent_present` reports the wrong shape separately.
+    // `key_shape_wrong` reports the wrong shape separately.
     jsonc::dotted_get(value, key).ok().flatten()
 }
 
@@ -486,7 +493,7 @@ pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
         resolved = alternate.and_then(|alternate| json_key(&value, alternate));
     }
     let Some(found) = resolved else {
-        if key_parent_present(&value, key) {
+        if key_shape_wrong(&value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
             )));
@@ -670,7 +677,7 @@ fn yaml_list_entry_span(lines: &[Located], key: &str, name: &str) -> Option<Rang
 pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
     let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
     let Some(found) = json_key(&value, key) else {
-        if key_parent_present(&value, key) {
+        if key_shape_wrong(&value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
             )));
@@ -713,7 +720,7 @@ pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
 pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
     let value: serde_json::Value = serde_yaml_ng::from_str(raw).map_err(|e| e.to_string())?;
     let Some(found) = json_key(&value, key) else {
-        if key_parent_present(&value, key) {
+        if key_shape_wrong(&value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
             )));

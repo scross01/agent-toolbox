@@ -86,6 +86,24 @@ describe("FindingPanel write actions", () => {
     expect(html).toContain("read-only");
   });
 
+  it("hides the write buttons on a managed bundle and names the app", () => {
+    const snapshot = demoSnapshot();
+    snapshot.mcp[0] = { ...snapshot.mcp[0], managed: true };
+    const html = render(finding({ target: context7 }), snapshot);
+    expect(html).not.toContain("Disable");
+    expect(html).not.toContain("Remove server");
+    expect(html).toContain("bundle");
+  });
+
+  it("hides the write buttons on a shared, non-writable declaration", () => {
+    const snapshot = demoSnapshot();
+    snapshot.mcp[0] = { ...snapshot.mcp[0], writable: false, shared: true };
+    const html = render(finding({ target: context7 }), snapshot);
+    expect(html).not.toContain("Disable");
+    expect(html).not.toContain("Remove server");
+    expect(html).toContain("declares this server");
+  });
+
   it("hides the write buttons when the server row is gone, and says so", () => {
     const html = render(
       finding({

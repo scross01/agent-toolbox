@@ -208,7 +208,7 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
     if delegate {
         match registry::vendor_mcp_cli(agent_id) {
             Some(vendor) if delegable(change) => {
-                if !edit::delegation_allowed(agent_id, name) {
+                if !edit::delegation_allowed(agent_id, name, file) {
                     eprintln!(
                         "atb: `{name}` is not declared exactly once for {agent_id}; {vendor} cannot pick a file, so edit the config instead"
                     );
