@@ -14,6 +14,7 @@
     "provider_declarations": 1,
     "skills": 1,
     "findings": 1,
+    "ignored": 1,
     "blockers": 1,
     "attention": 0,
     "notes": 0
@@ -214,6 +215,7 @@
   "findings": [
     {
       "id": "F-0123abc4",
+      "ignored": true,
       "severity": "blocker",
       "kind": "config_unreadable",
       "category": "mcp",
@@ -235,6 +237,13 @@
         "path": "~/.contract/data.db"
       },
       "remediation": "Rewrite the file."
+    }
+  ],
+  "ignored_findings": [
+    {
+      "id": "F-0123abc4",
+      "title": "Contract finding",
+      "file": "~/.contract/mcp.json"
     }
   ],
   "probes": [

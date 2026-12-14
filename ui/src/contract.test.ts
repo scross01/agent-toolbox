@@ -7,6 +7,7 @@ import type {
   Counters,
   Finding,
   Hook,
+  IgnoredFinding,
   InstallSource,
   McpServer,
   Plugin,
@@ -65,6 +66,9 @@ export type InstallKeys = Assert<
   Equals<keyof InstallSource, keyof SkillRow["installed_from"]>
 >;
 export type FindingKeys = Assert<Equals<keyof Finding, keyof Root["findings"][number]>>;
+export type IgnoredKeys = Assert<
+  Equals<keyof IgnoredFinding, keyof Root["ignored_findings"][number]>
+>;
 export type ProbeKeys = Assert<Equals<keyof Probe, keyof Root["probes"][number]>>;
 export type UsageKeys = Assert<Equals<keyof UsageState, keyof Root["usage"]>>;
 export type AgentUsageKeys = Assert<

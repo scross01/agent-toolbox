@@ -39,6 +39,7 @@ fn shape() -> Snapshot {
             provider_declarations: 1,
             skills: 1,
             findings: 1,
+            ignored: 1,
             blockers: 1,
             attention: 0,
             notes: 0,
@@ -176,6 +177,7 @@ fn shape() -> Snapshot {
         }],
         findings: vec![Finding {
             id: "F-0123abc4".into(),
+            ignored: true,
             severity: Severity::Blocker,
             kind: FindingKind::ConfigUnreadable,
             category: FindingCategory::Mcp,
@@ -189,6 +191,11 @@ fn shape() -> Snapshot {
                 path: "~/.contract/data.db".into(),
             }),
             remediation: Some("Rewrite the file.".into()),
+        }],
+        ignored_findings: vec![IgnoredFinding {
+            id: "F-0123abc4".into(),
+            title: "Contract finding".into(),
+            file: "~/.contract/mcp.json".into(),
         }],
         probes: vec![Probe {
             path: "~/.contract/mcp.json".into(),

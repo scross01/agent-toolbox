@@ -647,6 +647,10 @@ pub struct Finding {
     /// Stable across rescans: a hash of kind, file and line, not of the
     /// wording. Empty only before `findings::finalize`.
     pub id: String,
+    /// The user marked this finding ignored. It keeps its severity and stays
+    /// in the list; the active counters and exit codes leave it out.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignored: bool,
     pub severity: Severity,
     pub kind: FindingKind,
     pub category: FindingCategory,
@@ -661,6 +665,16 @@ pub struct Finding {
     pub target: Option<FindingTarget>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remediation: Option<String>,
+}
+
+/// One entry in the user's ignore store. `title` and `file` are what the
+/// finding looked like when it was ignored, so an entry whose finding has
+/// gone can still be named and un-ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredFinding {
+    pub id: String,
+    pub title: String,
+    pub file: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -700,6 +714,8 @@ pub struct Counters {
     pub provider_declarations: usize,
     pub skills: usize,
     pub findings: usize,
+    /// Findings the user ignored: not in `findings` or the severity counts.
+    pub ignored: usize,
     pub blockers: usize,
     pub attention: usize,
     pub notes: usize,
@@ -834,6 +850,10 @@ pub struct Snapshot {
     #[serde(default)]
     pub hooks: Vec<Hook>,
     pub findings: Vec<Finding>,
+    /// Every entry in the user's ignore store, including ones no finding
+    /// matches any more, so the Ignored view can always un-ignore them.
+    #[serde(default)]
+    pub ignored_findings: Vec<IgnoredFinding>,
     pub probes: Vec<Probe>,
     /// Present when the scan ran with usage, as the shells and `atb doctor`
     /// do. Absent from a plain filesystem scan or an export that left it out;
@@ -843,10 +863,12 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Worst severity across findings; `None` when clean.
+    /// Worst severity across active findings; `None` when clean. An ignored
+    /// finding keeps its severity but does not decide the exit code.
     pub fn worst(&self) -> Option<Severity> {
         self.findings
             .iter()
+            .filter(|f| !f.ignored)
             .map(|f| f.severity)
             .max_by_key(|s| s.rank())
     }

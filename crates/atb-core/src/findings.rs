@@ -38,6 +38,7 @@ impl Finding {
     ) -> Self {
         Self {
             id: String::new(),
+            ignored: false,
             severity: severity_for(kind),
             kind,
             category,

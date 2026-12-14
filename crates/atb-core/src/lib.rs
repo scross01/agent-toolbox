@@ -70,6 +70,7 @@ mod tests {
                 provider_declarations: 0,
                 skills: 0,
                 findings: 2,
+                ignored: 0,
                 blockers: 1,
                 attention: 1,
                 notes: 0,
@@ -99,6 +100,7 @@ mod tests {
                     None,
                 ),
             ],
+            ignored_findings: Vec::new(),
             probes: vec![],
             usage: None,
         };

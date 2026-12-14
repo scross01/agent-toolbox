@@ -258,6 +258,7 @@ fn assemble(
         provider_declarations: provider_readout.declarations.len(),
         skills: skills_readout.skills.len(),
         findings: findings.len(),
+        ignored: 0,
         blockers,
         attention,
         notes,
@@ -277,6 +278,7 @@ fn assemble(
         plugins: plugin_readout.plugins,
         hooks: hook_readout.hooks,
         findings,
+        ignored_findings: Vec::new(),
         probes,
         usage,
     }

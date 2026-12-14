@@ -320,6 +320,8 @@ export type FindingTarget =
 export interface Finding {
   /** Stable across rescans: the core hashes kind, file and line. */
   id: string;
+  /** The user ignored it; it keeps its severity and leaves the active counts. */
+  ignored?: boolean;
   severity: Severity;
   kind: FindingKind;
   category: FindingCategory;
@@ -332,6 +334,13 @@ export interface Finding {
   evidence: Provenance;
   target: FindingTarget | null;
   remediation?: string;
+}
+
+/** One entry in the user's ignore store: the finding it named when ignored. */
+export interface IgnoredFinding {
+  id: string;
+  title: string;
+  file: string;
 }
 
 export type ProbeResult = "found" | "absent" | "unreadable";
@@ -356,6 +365,8 @@ export interface Counters {
   provider_declarations: number;
   skills: number;
   findings: number;
+  /** Ignored findings, outside `findings` and the severity counts. */
+  ignored?: number;
   blockers: number;
   attention: number;
   notes: number;
@@ -434,6 +445,8 @@ export interface Snapshot {
   /** Every agent's own hook declarations; absent in old snapshots. */
   hooks?: Hook[];
   findings: Finding[];
+  /** Every ignore entry, including ones no finding matches any more. */
+  ignored_findings?: IgnoredFinding[];
   probes: Probe[];
   /** Read with the scan; absent when a caller scanned without it. */
   usage?: UsageState;
