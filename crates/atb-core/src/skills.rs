@@ -466,7 +466,7 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
             let front = parse_frontmatter(&text, &dir_name);
-            let hash = hex(&Sha256::digest(text.as_bytes()));
+            let hash = copy_hash(&text);
             let bytes = text.len() as u64;
             let lines = text.lines().count() as u64;
 
@@ -707,6 +707,20 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
 
     out.skills.sort_by(|a, b| a.name.cmp(&b.name));
     out
+}
+
+/// The content identity two copies are compared by. Line endings and runs of
+/// whitespace are not a difference a reader would act on, so they are
+/// normalised away: a Windows checkout or a reformatted copy of the same skill
+/// is the same skill, not drift. Line structure is kept, so a real edit still
+/// changes the hash.
+fn copy_hash(text: &str) -> String {
+    let comparable: String = text
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    hex(&Sha256::digest(comparable.as_bytes()))
 }
 
 /// The directory a global install wrote: the real copy in the shared hub.

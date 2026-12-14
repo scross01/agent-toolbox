@@ -24,8 +24,9 @@ use std::process::{Command, Stdio};
 
 const API: &str = "https://api.github.com";
 /// How many changed files get a second request to tell an edit from a line
-/// ending. Enough for a normal skill; a cap keeps the request count bounded. A
-/// file beyond the cap is named as unchecked and is never counted as drift.
+/// ending or a whitespace change. Enough for a normal skill; a cap keeps the
+/// request count bounded. A file beyond the cap is named as unchecked and is
+/// never counted as drift.
 const BLOB_FETCH_LIMIT: usize = 5;
 
 #[derive(Debug, Serialize)]
@@ -45,16 +46,17 @@ pub struct InstallVerification {
     /// Files present on both sides.
     pub compared: usize,
     /// Files that differ in a way that counts, plus the files that are missing
-    /// here or extra. A file that differs only in its line endings is named in
-    /// `changed` but not counted, as the installer's own hash ignores CRLF. A
-    /// file the fetch cap left unchecked is not counted either.
+    /// here or extra. A file that differs only in its line endings or in
+    /// whitespace is named in `changed` but not counted, as the installer's own
+    /// hash ignores CRLF and a reformatted copy is the same content. A file the
+    /// fetch cap left unchecked is not counted either.
     pub differing: usize,
     pub changed: Vec<FileDifference>,
     pub missing: Vec<String>,
     pub extra: Vec<String>,
-    /// Files whose bytes differ but whose line endings were not compared: the
-    /// check stops after a few extra requests. Named, not counted: the record
-    /// cannot say whether the difference is real.
+    /// Files whose bytes differ but whose line endings and whitespace were not
+    /// compared: the check stops after a few extra requests. Named, not counted:
+    /// the record cannot say whether the difference is real.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unchecked: Vec<String>,
 }
@@ -100,18 +102,21 @@ pub fn every_exit_code(states: impl IntoIterator<Item = VerifyState>) -> i32 {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct FileDifference {
     pub path: String,
-    /// Never empty. `content` or `line_endings` first where present, then the
-    /// bit, then `kind`.
+    /// Never empty. `content`, `line_endings` or `whitespace` first where
+    /// present, then the bit, then `kind`.
     pub kinds: Vec<DifferenceKind>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DifferenceKind {
-    /// The bytes differ, and not only in their line endings.
+    /// The bytes differ, and not only in their line endings or whitespace.
     Content,
     /// The bytes are equal once CRLF becomes LF.
     LineEndings,
+    /// The bytes differ after line endings are normalised, but are equal once
+    /// runs of whitespace collapse: extra spaces, a tab for spaces, indentation.
+    Whitespace,
     /// The executable bit differs: a script that can no longer run, or one that
     /// suddenly can.
     Mode,
@@ -188,10 +193,11 @@ fn verify_skill(
         .filter(|path| local.contains_key(*path))
         .count();
 
-    // A file whose bytes differ may differ only in its line endings: the v2
-    // folder hash ignores that, and so should this. A file the cap leaves
-    // unexamined is named unchecked rather than counted as drift.
-    let unchecked = resolve_line_endings(&mut changed, BLOB_FETCH_LIMIT, &local, |path| {
+    // A file whose bytes differ may differ only in its line endings or in
+    // whitespace: the v2 folder hash ignores CRLF, and a reformatted copy is the
+    // same content. A file the cap leaves unexamined is named unchecked rather
+    // than counted as drift.
+    let unchecked = resolve_formatting(&mut changed, BLOB_FETCH_LIMIT, &local, |path| {
         upstream
             .get(path)
             .and_then(|file| upstream_blob(&source.source, &file.sha).ok())
@@ -202,7 +208,7 @@ fn verify_skill(
     result.differing = differing;
     if state == VerifyState::Unknown && !unchecked.is_empty() {
         result.reason = Some(format!(
-            "{} file(s) were not checked for line endings; the check stops after {BLOB_FETCH_LIMIT} extra requests",
+            "{} file(s) were not checked for line endings or whitespace; the check stops after {BLOB_FETCH_LIMIT} extra requests",
             unchecked.len()
         ));
     }
@@ -213,10 +219,11 @@ fn verify_skill(
     Ok(result)
 }
 
-/// Tell an edit from a line-ending change for at most `limit` files. A file the
-/// cap leaves unexamined loses its content verdict and is named unchecked: the
-/// check cannot say whether those bytes are drift.
-fn resolve_line_endings(
+/// Tell an edit from a formatting change for at most `limit` files. A line
+/// ending or whitespace difference is named as such; a file the cap leaves
+/// unexamined loses its content verdict and is named unchecked: the check
+/// cannot say whether those bytes are drift.
+fn resolve_formatting(
     changed: &mut Vec<FileDifference>,
     limit: usize,
     local: &BTreeMap<String, LocalFile>,
@@ -244,8 +251,10 @@ fn resolve_line_endings(
         let Some(bytes) = fetch(&difference.path) else {
             continue;
         };
-        if normalize(&bytes) == normalize(&local_file.bytes) {
+        if normalize_line_endings(&bytes) == normalize_line_endings(&local_file.bytes) {
             difference.kinds[index] = DifferenceKind::LineEndings;
+        } else if normalize_whitespace(&bytes) == normalize_whitespace(&local_file.bytes) {
+            difference.kinds[index] = DifferenceKind::Whitespace;
         }
     }
     // A file whose only difference was the unchecked content is now empty.
@@ -253,22 +262,28 @@ fn resolve_line_endings(
     unchecked
 }
 
-/// The verdict and the count. A file that differs only in its line endings, or
-/// one the cap left unchecked, is named but never counted. When the checked
-/// files agree but some were not checked, the verdict is unknown, never match.
+/// A difference that counts: anything but formatting.
+fn substantive(kind: &DifferenceKind) -> bool {
+    !matches!(
+        kind,
+        DifferenceKind::LineEndings | DifferenceKind::Whitespace
+    )
+}
+
+/// The verdict and the count. A file that differs only in its line endings or
+/// whitespace, or one the cap left unchecked, is named but never counted. When
+/// the checked files agree but some were not checked, the verdict is unknown,
+/// never match.
 fn settle(
     changed: &[FileDifference],
     unchecked: &[String],
     missing: usize,
     extra: usize,
 ) -> (VerifyState, usize) {
-    let substantive = changed.iter().any(|difference| {
-        difference
-            .kinds
-            .iter()
-            .any(|kind| *kind != DifferenceKind::LineEndings)
-    });
-    if substantive || missing > 0 || extra > 0 {
+    let substantive_change = changed
+        .iter()
+        .any(|difference| difference.kinds.iter().any(substantive));
+    if substantive_change || missing > 0 || extra > 0 {
         return (
             VerifyState::Changed,
             differing_files(changed, missing, extra),
@@ -310,16 +325,12 @@ pub fn verify_all() -> Vec<InstallVerification> {
 }
 
 /// What the summary line counts: every file that differs in a way that counts,
-/// a missing file and an extra one. A CRLF-only file is named, not counted.
+/// a missing file and an extra one. A CRLF-only or whitespace-only file is
+/// named, not counted.
 fn differing_files(changed: &[FileDifference], missing: usize, extra: usize) -> usize {
     changed
         .iter()
-        .filter(|difference| {
-            difference
-                .kinds
-                .iter()
-                .any(|kind| *kind != DifferenceKind::LineEndings)
-        })
+        .filter(|difference| difference.kinds.iter().any(substantive))
         .count()
         + missing
         + extra
@@ -522,8 +533,9 @@ fn walk(
 }
 
 /// Compare the two sides. Every difference names the file and each way it
-/// differs; an edit reads as `content`, a CRLF change as `line_endings`, and
-/// both go with the bit when it also changed.
+/// differs; an edit reads as `content`, a CRLF change as `line_endings`, a
+/// whitespace-only change as `whitespace`, and both go with the bit when it also
+/// changed.
 fn compare(
     upstream: &BTreeMap<String, UpstreamFile>,
     local: &BTreeMap<String, LocalFile>,
@@ -600,7 +612,7 @@ fn blob_sha(bytes: &[u8]) -> String {
 }
 
 /// CRLF becomes LF, so a Windows checkout compares equal to its source.
-fn normalize(bytes: &[u8]) -> Vec<u8> {
+fn normalize_line_endings(bytes: &[u8]) -> Vec<u8> {
     if !bytes.windows(2).any(|pair| pair == b"\r\n") {
         return bytes.to_vec();
     }
@@ -613,6 +625,34 @@ fn normalize(bytes: &[u8]) -> Vec<u8> {
         } else {
             out.push(bytes[index]);
             index += 1;
+        }
+    }
+    out
+}
+
+/// The text with every run of whitespace on a line collapsed to one space and
+/// the line trimmed, so extra spaces, a tab for spaces or a re-indent compare
+/// equal. Line structure is kept: a real edit still differs. A file with a NUL
+/// byte is binary and is returned as it is.
+fn normalize_whitespace(bytes: &[u8]) -> Vec<u8> {
+    if bytes.contains(&0) {
+        return bytes.to_vec();
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        if index > 0 {
+            out.push(b'\n');
+        }
+        let mut first = true;
+        for word in line
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|word| !word.is_empty())
+        {
+            if !first {
+                out.push(b' ');
+            }
+            first = false;
+            out.extend_from_slice(word);
         }
     }
     out
@@ -799,8 +839,9 @@ mod tests {
         assert_eq!(changed[0].kinds, [DifferenceKind::Kind]);
     }
 
-    /// A file that differs only in CRLF is named but not counted, and a missing
-    /// or extra file is counted, so "N of M" names every file a reader must fix.
+    /// A file that differs only in CRLF or whitespace is named but not counted,
+    /// and a missing or extra file is counted, so "N of M" names every file a
+    /// reader must fix.
     #[test]
     fn the_summary_counts_every_file_that_counts() {
         let changed = vec![
@@ -812,13 +853,17 @@ mod tests {
                 path: "run.sh".into(),
                 kinds: vec![DifferenceKind::LineEndings],
             },
+            FileDifference {
+                path: "spaced.md".into(),
+                kinds: vec![DifferenceKind::Whitespace],
+            },
         ];
         assert_eq!(differing_files(&changed, 1, 2), 4);
         assert_eq!(
             differing_files(
                 &[FileDifference {
                     path: "run.sh".into(),
-                    kinds: vec![DifferenceKind::LineEndings],
+                    kinds: vec![DifferenceKind::LineEndings, DifferenceKind::Whitespace],
                 }],
                 0,
                 0
@@ -841,7 +886,7 @@ mod tests {
             .map(|index| (format!("f{index}"), local(b"a\n", false)))
             .collect();
         let mut calls = 0;
-        let unchecked = resolve_line_endings(&mut changed, 5, &local, |_| {
+        let unchecked = resolve_formatting(&mut changed, 5, &local, |_| {
             calls += 1;
             Some(b"a\r\n".to_vec())
         });
@@ -874,8 +919,52 @@ mod tests {
 
     #[test]
     fn line_endings_alone_are_not_an_edit() {
-        assert_eq!(normalize(b"a\r\nb\r\n"), normalize(b"a\nb\n"));
-        assert_ne!(normalize(b"a\r\nb"), normalize(b"a\r\nc"));
+        assert_eq!(
+            normalize_line_endings(b"a\r\nb\r\n"),
+            normalize_line_endings(b"a\nb\n")
+        );
+        assert_ne!(
+            normalize_line_endings(b"a\r\nb"),
+            normalize_line_endings(b"a\r\nc")
+        );
+    }
+
+    /// A reformatted file (extra spaces, tabs, indentation) is named as a
+    /// whitespace difference, not counted, and does not turn the verdict
+    /// changed. A real difference beside it still does.
+    #[test]
+    fn whitespace_alone_is_named_but_not_an_edit() {
+        assert_eq!(
+            normalize_whitespace(b"a  b\t c  \n"),
+            normalize_whitespace(b"a b c\n")
+        );
+        assert_ne!(
+            normalize_whitespace(b"a b\n"),
+            normalize_whitespace(b"a c\n")
+        );
+        // A binary file is compared as it is, so two different images never
+        // read as a whitespace change.
+        assert_ne!(
+            normalize_whitespace(b"a\0 b"),
+            normalize_whitespace(b"a\0  b")
+        );
+
+        let mut changed = vec![FileDifference {
+            path: "SKILL.md".into(),
+            kinds: vec![DifferenceKind::Content],
+        }];
+        let files = BTreeMap::from([("SKILL.md".to_string(), local(b"run  it\n", false))]);
+        let unchecked =
+            resolve_formatting(&mut changed, 5, &files, |_| Some(b"run it\r\n".to_vec()));
+        assert!(unchecked.is_empty());
+        assert_eq!(changed[0].kinds, [DifferenceKind::Whitespace]);
+        assert_eq!(settle(&changed, &unchecked, 0, 0), (VerifyState::Match, 0));
+
+        changed[0].kinds = vec![DifferenceKind::Whitespace, DifferenceKind::Mode];
+        assert_eq!(
+            settle(&changed, &unchecked, 0, 0),
+            (VerifyState::Changed, 1)
+        );
     }
 
     #[test]

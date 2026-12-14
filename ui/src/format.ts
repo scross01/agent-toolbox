@@ -6,6 +6,7 @@ import type { DifferenceKind, InstallState, Severity, Surface, Transport } from 
 export const DIFFERENCE_WORD: Record<DifferenceKind, string> = {
   content: "content differs",
   line_endings: "line endings only",
+  whitespace: "whitespace only",
   mode: "executable bit differs",
   kind: "file where the source has a link",
 };

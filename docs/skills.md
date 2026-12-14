@@ -41,7 +41,7 @@ therefore classified rather than counted twice:
 | single | One real path, one agent |
 | shared | One real path, several agents load it |
 | duplicate | Several real paths with identical content |
-| drift | Several real paths with different content |
+| drift | Several real paths with different content. Line endings and runs of whitespace are normalised away first, so a reformatted copy is a duplicate, not drift |
 
 A broken symlink is still reported as a copy, with no content. A setting that
 switches a skill off for one app leaves the copy installed and marks it

@@ -61,12 +61,12 @@ function CheckResult({ check }: { check: InstallVerification }) {
     );
   }
   if (check.state === "match") {
-    const endings = check.changed.length;
+    const formatting = check.changed.length;
     return (
       <span className="checkresult" style={{ color: "var(--lamp-ok)" }}>
         Match · {check.compared} {check.compared === 1 ? "file" : "files"}
-        {endings
-          ? ` · ${endings} differs only in line endings`
+        {formatting
+          ? ` · ${formatting} differs only in formatting`
           : ""}
       </span>
     );
@@ -80,7 +80,7 @@ function CheckResult({ check }: { check: InstallVerification }) {
     ),
     ...check.missing.map((path) => `${path} (missing here)`),
     ...check.extra.map((path) => `${path} (not in the source)`),
-    ...unchecked.map((path) => `${path} (line endings not checked)`),
+    ...unchecked.map((path) => `${path} (line endings or whitespace not checked)`),
   ];
   return (
     <span className="checkresult" style={{ color: "var(--lamp-attention)" }}>

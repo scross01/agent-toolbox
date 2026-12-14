@@ -249,7 +249,7 @@ export interface Skill {
   lines: number;
 }
 
-export type DifferenceKind = "content" | "line_endings" | "mode" | "kind";
+export type DifferenceKind = "content" | "line_endings" | "whitespace" | "mode" | "kind";
 
 /** One skill compared with the upstream tree its install record names. */
 export interface InstallVerification {
@@ -263,7 +263,8 @@ export interface InstallVerification {
   compared: number;
   /**
    * Files that differ in a way that counts, plus missing and extra files. A
-   * file that differs only in line endings is listed but not counted.
+   * file that differs only in line endings or whitespace is listed but not
+   * counted.
    */
   differing: number;
   /** One row per file, with every way it differs; never an empty list. */
@@ -271,8 +272,9 @@ export interface InstallVerification {
   missing: string[];
   extra: string[];
   /**
-   * Files whose bytes differ but whose line endings were not checked, because
-   * the request cap was reached. They are not counted as changes.
+   * Files whose bytes differ but whose line endings or whitespace were not
+   * checked, because the request cap was reached. They are not counted as
+   * changes.
    */
   unchecked?: string[];
 }

@@ -246,7 +246,7 @@ fn verify_skill(path: &str, json: bool, p: &Paint) -> i32 {
                 check.source,
                 tree,
                 // Files that differ in a way that counts, plus missing and
-                // extra: a CRLF-only file is named below but not counted.
+                // extra: a formatting-only file is named below but not counted.
                 check.differing,
                 check.compared + check.missing.len() + check.extra.len()
             );
@@ -299,6 +299,7 @@ fn difference_word(kind: skills::verify::DifferenceKind) -> &'static str {
     match kind {
         skills::verify::DifferenceKind::Content => "content differs",
         skills::verify::DifferenceKind::LineEndings => "line endings only",
+        skills::verify::DifferenceKind::Whitespace => "whitespace only",
         skills::verify::DifferenceKind::Mode => "executable bit differs",
         skills::verify::DifferenceKind::Kind => "file where the source has a link",
     }

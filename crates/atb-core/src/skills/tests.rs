@@ -386,3 +386,53 @@ fn a_raycast_skill_is_its_own_copy() {
     });
     let _ = fs::remove_dir_all(&home);
 }
+
+/// Two copies that differ only in line endings or runs of whitespace load the
+/// same content, so they are duplicates, not drift. A real edit still drifts.
+#[test]
+fn line_endings_and_extra_spaces_do_not_read_as_drift() {
+    let home = std::env::temp_dir().join(format!("atb-skills-space-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let manifest = |body: &str| format!("---\nname: demo\ndescription: test\n---\n{body}");
+
+    let hub = home.join(".agents/skills/demo");
+    let copy = home.join(".claude/skills/demo");
+    fs::create_dir_all(&hub).unwrap();
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(hub.join("SKILL.md"), manifest("Run the tool.\n")).unwrap();
+    fs::write(
+        copy.join("SKILL.md"),
+        manifest("Run  the   tool.   \n").replace('\n', "\r\n"),
+    )
+    .unwrap();
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let skill = out
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the skill is installed");
+        assert_eq!(skill.state, SkillState::Duplicate);
+        assert!(out
+            .findings
+            .iter()
+            .all(|finding| finding.kind != FindingKind::SkillDrift));
+    });
+
+    // A changed word is content, not spacing, and still reads as drift.
+    fs::write(copy.join("SKILL.md"), manifest("Run the other tool.\n")).unwrap();
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let skill = out
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the skill is installed");
+        assert_eq!(skill.state, SkillState::Drift);
+    });
+
+    let _ = fs::remove_dir_all(&home);
+}
