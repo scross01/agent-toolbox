@@ -367,3 +367,22 @@ fn a_skill_finding_names_no_value() {
     });
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn a_raycast_skill_is_its_own_copy() {
+    let home = std::env::temp_dir().join(format!("atb-skills-raycast-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".config/raycast/skills/demo"), "demo");
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let skill = out
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the Raycast skill is an installed copy");
+        assert_eq!(skill.copies.len(), 1);
+        assert_eq!(skill.copies[0].owners, vec!["raycast".to_string()]);
+    });
+    let _ = fs::remove_dir_all(&home);
+}

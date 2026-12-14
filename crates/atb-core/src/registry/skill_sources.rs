@@ -484,6 +484,14 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
         owners: &["nanocoder"],
         label: "Nanocoder",
     },
+    // Raycast's own skills folder. Its other documented defaults are the
+    // shared hub, Claude's directory and ~/.config/agents/skills, which are
+    // recorded as shared readers, not as a second Raycast source.
+    SkillSource {
+        path: common("~/.config/raycast/skills"),
+        owners: &["raycast"],
+        label: "Raycast",
+    },
 ];
 
 /// Skills a vendor ships inside its own installation, read so an agent's own

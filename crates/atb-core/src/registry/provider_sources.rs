@@ -93,6 +93,9 @@ pub enum ProviderFormat {
     /// DeepSeek Harness settings YAML: `llm-pi-ai.providers` in Pi's shape
     /// and one `llm-deepseek` block.
     DshYaml,
+    /// Raycast custom providers YAML: a `providers:` list of
+    /// `{id, name, base_url, api_keys, models}` entries.
+    RaycastYaml,
     /// Crush's session database: `messages.provider`/`model` are the only
     /// local record of what it ran against (no provider table exists).
     CrushDb,
@@ -945,6 +948,14 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         agent: "crush",
         auth_path: None,
         label: "Charm Crush",
+    },
+    // Raycast's custom model providers; Raycast watches the file.
+    ProviderSource {
+        path: common("~/.config/raycast/ai/providers.yaml"),
+        format: ProviderFormat::RaycastYaml,
+        agent: "raycast",
+        auth_path: None,
+        label: "Raycast",
     },
 ];
 

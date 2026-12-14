@@ -149,11 +149,11 @@ never *owned*.
 
 | Hub | Recorded readers |
 |---|---|
-| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff |
-| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff |
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast |
+| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast |
 | `~/.codex/skills` | cursor, kimi, minimax |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
-| `~/.config/agents/skills` | amp, crush, kimi, goose, cherry |
+| `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast |
 
 ## Skills, agent by agent
 
@@ -217,6 +217,7 @@ vendor only documents project-level skills.
 | poolside | `~/.config/poolside/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.poolside.ai/skills) |
 | qoder | `~/.qoder/skills/`, `~/.agents/skills/` (on by default since 1.1.11) | both | match | [docs](https://docs.qoder.com/cli/Skills.md) |
 | qwen | `~/.qwen/skills/`, `~/.agents/skills/` | both | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/) |
+| raycast | `~/.config/raycast/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.config/agents/skills/` | all four | match; custom Skill Folders are stored in Raycast's encrypted settings DB and are not discoverable (add one with the registry overlay) | [docs](https://manual.raycast.com/ai/skills) |
 | roocode | `~/.roo/skills/`, `~/.agents/skills/` | both | match | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/skills/`, `~/.agents/skills/` | both | match | [docs](https://support.atlassian.com/rovo/docs/extend-rovo-dev-cli-with-agent-skills/) |
 | smallcode | `~/.smallcode/skills/`, `~/.config/smallcode/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all four | match | [repo](https://github.com/Doorman11991/smallcode) |
@@ -235,6 +236,12 @@ vendor only documents project-level skills.
 No user-level skill surface (a missing row is correct): aider, chatgpt, nod,
 and deepseek-harness. Aider has no skills directory: conventions are read-only
 context files loaded with `--read`.
+
+Raycast also reads any folder the user adds under Settings → AI → Skills →
+Skill Folders. That list lives in Raycast's encrypted settings database, so it
+cannot be discovered on disk; a custom folder reaches this scan through
+`~/.config/agent-toolbox/registry.toml` as a `[[skills]]` source, which is
+re-read on every scan.
 
 ## Where discovery diverges
 

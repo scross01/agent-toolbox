@@ -54,7 +54,7 @@ entry *type* is configuration and is kept; an inline key is classified,
 redacted in every snippet, and raised as a plaintext-secret finding.
 Auth stores are read for presence and type only.
 
-## Queryable agents (66)
+## Queryable agents (67)
 
 These declare providers in a global ($HOME) file this build reads. The
 reader for each lives in `crates/atb-core/src/providers.rs`; the file list
@@ -121,6 +121,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | ollama | `~/.ollama/config.json` | implicit local server at the canonical loopback endpoint (`OLLAMA_HOST` env can move it) |
 | openworker | `~/.config/coworker/secrets.json` (+ `prefs.json`) | per-provider profiles with `base_url` in the secret store (key presence only, never copied out) |
 | qoder | `…/Qoder/User/globalStorage/state.vscdb` | `aicoding.customModels`: provider/model per entry, no base URL in the blob |
+| raycast | `~/.config/raycast/ai/providers.yaml` | `providers[]` with `name`, `base_url`, `api_keys` (redacted) and `models` |
 | roocode | VS Code `…/globalStorage/state.vscdb` | plaintext `RooVeterinaryInc.roo-cline` profile metadata (`apiProvider`, `listApiConfigMeta`); keys stay in SecretStorage |
 | rovodev | `~/.rovodev/config.yml` | managed service: `agent.modelId` |
 | tabnine | `~/.tabnine/agent/settings.json` | managed service: `model.name` |

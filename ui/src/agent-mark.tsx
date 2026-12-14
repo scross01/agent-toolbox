@@ -78,6 +78,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   tabnine: "tabnine",
   "aider-desk": "aiderdesk",
   openinterpreter: "openinterpreter",
+  raycast: "raycast",
 };
 
 function hash(text: string): number {

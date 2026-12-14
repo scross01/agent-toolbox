@@ -199,6 +199,11 @@ fn read_source(
                 serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
             read_dsh(agent, &doc, raw, path, display)
         }
+        ProviderFormat::RaycastYaml => {
+            let doc: Value =
+                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+            read_raycast(agent, &doc, raw, path, display)
+        }
         ProviderFormat::ImplicitAuth => {
             let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
             Ok(read_implicit_auth(agent, &doc, raw, path, display))

@@ -179,6 +179,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | poolside | `~/.config/poolside/settings.yaml` → `mcp_servers` | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
 | qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |
 | qwen | `~/.qwen/settings.json` → `mcpServers` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) |
+| raycast | none readable: MCP servers live in Raycast's encrypted `main.db` (`mcp_servers` table) | — | missing: the app store is encrypted and not read | [docs](https://manual.raycast.com/ai/model-context-protocol) |
 | roocode | VS Code `…/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | same | match; project `.roo/mcp.json` is out of scope | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/mcp.json` → `mcpServers` | same | match | [docs](https://support.atlassian.com/rovo/docs/connect-to-an-mcp-server-in-rovo-dev-cli/) |
 | smallcode | `~/.config/smallcode/mcp.json` | same | match | [repo](https://github.com/Doorman11991/smallcode) |
@@ -264,6 +265,13 @@ the deprecated Local harness format; the Copilot harness reads
 JSONC parser strips comments and trailing commas but not unquoted keys or
 single-quoted strings, so a hand-edited file can fail to parse. The failure is
 reported as unparseable (unknown), never as zero.
+
+**Raycast's own store.** Raycast keeps its MCP servers in `main.db`'s
+`mcp_servers` table, inside the SEE-encrypted SQLite files under
+`~/Library/Application Support/com.raycast.macos/` (macOS; the Keychain holds
+the key). The scan does not open them, so Raycast's MCP list is unknown rather
+than empty. Its custom model providers and skills live in plain files and are
+read (see `docs/model-providers.md` and `docs/skills.md`).
 
 ## Reader shapes
 

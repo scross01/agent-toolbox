@@ -133,3 +133,87 @@ pub(in crate::providers) fn read_goose(
 // ---------------------------------------------------------------------------
 // Pi models.json + auth.json
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Raycast providers.yaml
+// ---------------------------------------------------------------------------
+
+/// Raycast's custom providers: a `providers:` list, each entry naming a
+/// display name, an OpenAI-compatible base URL and optionally a map of key
+/// aliases. A non-empty key is a literal credential: it is labelled and never
+/// kept. An empty one means the key lives in Raycast's encrypted settings.
+pub(in crate::providers) fn read_raycast(
+    agent: &str,
+    doc: &Value,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+) -> Result<Vec<Raw>, ReadErr> {
+    let Some(root) = doc.as_object() else {
+        return Err(ReadErr::Shape("the document is not a mapping".into()));
+    };
+    let entries = match root.get("providers") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(entries)) => entries,
+        Some(_) => return Err(ReadErr::Shape("providers is not a list".into())),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let Some(obj) = entry.as_object() else {
+            continue;
+        };
+        let name = str_field(obj, &["name", "id"]).unwrap_or("Raycast provider");
+        let declared = str_field(obj, &["base_url", "baseUrl"]).unwrap_or("");
+        let endpoint = normalize_endpoint(declared);
+        let mut redacted = Vec::new();
+        let mut inline_secret = None;
+        let mut has_key = false;
+        let mut safe_raw = raw.to_string();
+        if let Some(keys) = obj.get("api_keys").and_then(Value::as_object) {
+            for (alias, value) in keys {
+                // An alias left blank for the Settings UI is YAML null, not "".
+                let value = match value {
+                    Value::String(text) => text.as_str(),
+                    Value::Null => "",
+                    _ => continue,
+                };
+                has_key = true;
+                if value.is_empty() {
+                    continue;
+                }
+                // Take the value out of the text the snippet is cut from, not
+                // only out of the label: an alias line names no credential, so
+                // redaction by key name cannot see it.
+                safe_raw = safe_raw.replace(value, secrets::REDACTED);
+                if secrets::is_reference(value) {
+                    continue;
+                }
+                let field = format!("api_keys.{alias}");
+                redacted.push(field.clone());
+                if inline_secret.is_none() {
+                    inline_secret = Some(field);
+                }
+            }
+        }
+        let auth = match &endpoint {
+            Some(endpoint) if is_loopback(endpoint) => ProviderAuth::None,
+            _ if has_key => ProviderAuth::ApiKey,
+            _ => ProviderAuth::Unknown,
+        };
+        let (snippet, line) = snippet_at(&safe_raw, &[declared, name]);
+        let mut row = plain_decl(
+            agent,
+            name.to_string(),
+            endpoint,
+            auth,
+            None,
+            false,
+            provenance(display, path, line),
+            redacted,
+            snippet,
+        );
+        row.inline_secret = inline_secret;
+        out.push(row);
+    }
+    Ok(out)
+}

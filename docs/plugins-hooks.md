@@ -144,6 +144,7 @@ configuration, so an empty count is correct.
 | pi | `~/.pi/agent/extensions/` (`*.ts`, `*.js`); `settings.json` → `extensions`, `packages` | the directory | partial: the settings keys are not read | [docs](https://docs.pi.dev/latest/extensions) |
 | qoder | `~/.qoder/plugins/` (inferred); `enabledPlugins` in `settings.json` | `enabledPlugins` | partial: the install directory is unverified | [docs](https://docs.qoder.com/cli/settings-reference.md) |
 | qwen | `~/.qwen/extensions/<name>/qwen-extension.json` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/) |
+| raycast | `~/.config/raycast/extensions/` (installed AI Extensions, a `package.json` per bundle) | — | missing: an extension is not a plugin the agent config declares, store ids are uuids, and the enabled state is in the encrypted DB | [docs](https://manual.raycast.com/ai/ai-extensions) |
 | smallcode | `~/.smallcode/plugins/<name>/`, `~/.config/smallcode/plugins/<name>/` | both | match | [repo](https://github.com/Doorman11991/smallcode) |
 | tabnine | `~/.tabnine/extensions/<name>/` | same | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/extensions.md) |
 | vibe | `~/.vibe/plugins/<name>/`; `enabled_plugins` / `disabled_plugins` | directory and both lists | match | [docs](https://docs.mistral.ai/vibe/code/cli/plugins) |
@@ -202,6 +203,7 @@ zencoder.
 | poolside | `~/.config/poolside/settings.yaml` → `hooks:` | same | match | [docs](https://docs.poolside.ai/hooks) |
 | qoder | `~/.qoder/settings.json` → `hooks` | same | match | [docs](https://docs.qoder.com/cli/hooks) |
 | qwen | `~/.qwen/settings.json` → `hooks` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/) |
+| raycast | none documented | — | none documented | [docs](https://manual.raycast.com/ai) |
 | roocode | none documented (open feature PRs) | — | none documented | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/config.yml` → `eventHooks.events` | — | missing | [docs](https://support.atlassian.com/rovo/docs/manage-rovo-dev-cli-settings/) |
 | smallcode | plugin manifest `hooks`; `[hooks]` in `smallcode.toml` | — | missing | [repo](https://github.com/Doorman11991/smallcode) |

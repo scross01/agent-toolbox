@@ -771,3 +771,128 @@ fn claude_model_choice_names_anthropic_active() {
     assert_eq!(decls[0].decl.name, "Anthropic");
     assert!(decls[0].decl.active);
 }
+
+// ---------------------------------------------------------------------------
+// Raycast providers.yaml
+// ---------------------------------------------------------------------------
+
+fn raycast(raw: &str) -> Vec<Raw> {
+    let doc: Value = serde_yaml_ng::from_str(raw).expect("valid yaml");
+    read_raycast(
+        "raycast",
+        &doc,
+        raw,
+        std::path::Path::new("/home/u/.config/raycast/ai/providers.yaml"),
+        "~/.config/raycast/ai/providers.yaml",
+    )
+    .expect("reads")
+}
+
+#[test]
+fn raycast_reads_each_custom_provider() {
+    let rows = raycast(
+        "providers:\n  - id: mine\n    name: My Provider\n    base_url: https://api.example.com/v1\n    models:\n      - id: m1\n        name: M1\n  - id: local\n    name: Local\n    base_url: http://127.0.0.1:1234/v1\n",
+    );
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].decl.name, "My Provider");
+    assert_eq!(rows[0].decl.agent, "raycast");
+    assert!(rows[0]
+        .decl
+        .endpoint
+        .as_deref()
+        .unwrap()
+        .contains("api.example.com"));
+    assert_eq!(
+        rows[1].decl.auth,
+        ProviderAuth::None,
+        "a loopback provider needs no key"
+    );
+}
+
+#[test]
+fn raycast_names_an_inline_key_without_carrying_it() {
+    let raw = "providers:\n  - id: mine\n    name: Mine\n    base_url: https://api.example.com\n    api_keys:\n      mine: sk-live-99887766\n";
+    let rows = raycast(raw);
+    assert_eq!(rows[0].decl.redacted, vec!["api_keys.mine".to_string()]);
+    assert_eq!(rows[0].inline_secret.as_deref(), Some("api_keys.mine"));
+    assert_eq!(rows[0].decl.auth, ProviderAuth::ApiKey);
+    let json = serde_json::to_string(&rows[0].decl).unwrap();
+    assert!(!json.contains("sk-live-99887766"), "{json}");
+    assert!(!rows[0].decl.snippet.contains("sk-live-99887766"));
+}
+
+#[test]
+fn raycast_leaves_an_empty_key_to_the_agent_store() {
+    let rows = raycast("providers:\n  - id: mine\n    name: Mine\n    api_keys:\n      mine: \n");
+    assert_eq!(rows[0].decl.auth, ProviderAuth::ApiKey);
+    assert!(rows[0].decl.redacted.is_empty());
+    assert!(rows[0].inline_secret.is_none());
+}
+
+#[test]
+fn raycast_reads_an_absent_list_as_nothing_and_a_wrong_shape_as_unknown() {
+    assert!(raycast("{}").is_empty());
+    let raw = "providers: 3";
+    let doc: Value = serde_yaml_ng::from_str(raw).unwrap();
+    let read = read_raycast("raycast", &doc, raw, std::path::Path::new("/x"), "~/.x");
+    match read {
+        Err(ReadErr::Shape(detail)) => assert!(detail.contains("providers"), "{detail}"),
+        _ => panic!("a wrong-shaped providers key is unknown, not empty"),
+    }
+}
+
+/// A whole scan of a scratch home: Raycast's provider file is read under
+/// `raycast`, Raycast appears among the readers of a skill in Claude's shared
+/// directory, and the api key never reaches the serialized snapshot.
+#[test]
+fn a_whole_scan_reads_raycast() {
+    let root = std::env::temp_dir().join(format!(
+        "atb-scan-raycast-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join(".config/raycast/ai")).expect("raycast dir");
+    std::fs::write(
+        root.join(".config/raycast/ai/providers.yaml"),
+        "providers:\n  - id: mine\n    name: My Provider\n    base_url: https://api.example.com/v1\n    api_keys:\n      mine: sk-live-99887766\n",
+    )
+    .expect("the provider file");
+    std::fs::create_dir_all(root.join(".claude/skills/from-claude")).expect("skill dir");
+    std::fs::write(
+        root.join(".claude/skills/from-claude/SKILL.md"),
+        "---\nname: from-claude\ndescription: A shared skill.\n---\n",
+    )
+    .expect("the skill");
+
+    let snap = crate::scan::scan_in(&root);
+    std::fs::remove_dir_all(&root).ok();
+
+    let provider = snap
+        .providers
+        .iter()
+        .find(|provider| provider.agents.contains(&"raycast".to_string()))
+        .expect("a provider declared by Raycast");
+    assert!(provider
+        .declarations
+        .iter()
+        .any(|decl| decl.agent == "raycast"));
+    let skill = snap
+        .skills
+        .iter()
+        .find(|skill| skill.name == "from-claude")
+        .expect("the shared skill");
+    assert!(
+        skill.agents.contains(&"raycast".to_string()),
+        "Raycast reads Claude's skill directory: {:?}",
+        skill.agents
+    );
+    let json = serde_json::to_string(&snap).expect("the snapshot serialises");
+    assert!(
+        !json.contains("sk-live-99887766"),
+        "the key crossed the boundary"
+    );
+}

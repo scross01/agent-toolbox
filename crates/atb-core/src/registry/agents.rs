@@ -757,4 +757,16 @@ pub const AGENTS: &[AgentDef] = &[
         app: "",
         linux_app: "",
     },
+    AgentDef {
+        id: "raycast",
+        name: "Raycast",
+        kind: AgentKind::Desktop,
+        // No CLI of its own; the launcher is the product.
+        bins: &[],
+        // The same path on macOS and Windows; Raycast ignores XDG_CONFIG_HOME.
+        roots: &[common(".config/raycast")],
+        app: "Raycast",
+        // Raycast ships for Mac, Windows and iOS, not Linux.
+        linux_app: "",
+    },
 ];

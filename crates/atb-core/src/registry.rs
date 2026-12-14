@@ -447,6 +447,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "trae",
             "grok",
             "codebuff",
+            // Raycast documents the hub as one of its default skill folders.
+            "raycast",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -473,6 +475,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "minimax",
             "grok",
             "codebuff",
+            // Raycast documents this as a default skill folder.
+            "raycast",
         ],
     ),
     (
@@ -485,7 +489,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
     ("~/.agent/skills", &["factory", "omp"]),
     (
         "~/.config/agents/skills",
-        &["amp", "crush", "kimi", "goose", "cherry"],
+        &["amp", "crush", "kimi", "goose", "cherry", "raycast"],
     ),
     // The Antigravity App, IDE and CLI share this personal customization
     // folder; the CLI owns the sources, the IDE reads them too.
@@ -1178,6 +1182,7 @@ mod tests {
             );
         }
         assert!(super::shared_readers("~/.config/agents/skills").contains(&"goose"));
+        assert!(super::shared_readers("~/.config/agents/skills").contains(&"raycast"));
         // Only the products that read the shared MCP file back are named; the
         // rest of the `.agents` readers take the skills convention alone.
         assert_eq!(
