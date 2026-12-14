@@ -19,6 +19,34 @@ declare global {
 
 const tauri = () => window.__TAURI__?.core?.invoke;
 
+/// This run's token out of the URL fragment (`#token=…`). A fragment is never
+/// sent to the server, so it does not appear in its request log.
+export function takeToken(hash: string): string | null {
+  return new URLSearchParams(hash.replace(/^#/, "")).get("token");
+}
+
+let serverToken: string | null | undefined;
+function token(): string | null {
+  if (serverToken !== undefined) return serverToken;
+  serverToken = typeof location === "undefined" ? null : takeToken(location.hash);
+  return serverToken;
+}
+
+/// After the first successful load: take the token out of the address bar, but
+/// keep it in memory for the next fetch.
+export function dropTokenFromUrl(): void {
+  if (token() && typeof history !== "undefined") {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers = { ...extra };
+  const value = token();
+  if (value) headers.Authorization = `Bearer ${value}`;
+  return headers;
+}
+
 /** A shell refusal or io failure crosses as `{ kind, message | detail }`. */
 export function shellMessage(error: unknown): string {
   if (typeof error === "string") return error;
@@ -45,7 +73,9 @@ async function invokeShell<T>(cmd: string, args?: Record<string, unknown>): Prom
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
-    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    const response = await fetch(url, {
+      headers: authHeaders({ Accept: "application/json" }),
+    });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {
@@ -70,10 +100,16 @@ export async function loadSnapshot(): Promise<Loaded> {
   }
 
   const served = await getJson<Snapshot>("/api/snapshot");
-  if (served) return { snapshot: served, source: "server" };
+  if (served) {
+    dropTokenFromUrl();
+    return { snapshot: served, source: "server" };
+  }
 
   const staticSnap = await getJson<Snapshot>("./snapshot.json");
-  if (staticSnap) return { snapshot: staticSnap, source: "static" };
+  if (staticSnap) {
+    dropTokenFromUrl();
+    return { snapshot: staticSnap, source: "static" };
+  }
 
   // Sample data is a development aid and is not in the production bundle, so a
   // static host with nothing to read says so instead of inventing a machine.
@@ -132,7 +168,7 @@ export function mergeUsage(snapshot: Snapshot, usage: UsageState): Snapshot {
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
   if (!response.ok) {

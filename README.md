@@ -143,9 +143,11 @@ cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 ./target/release/atb serve --port 7788
 ```
 
-It prints the URL to open, carrying a token generated for that run: the API and
-`/snapshot.json` refuse requests without it, and the page sets it as an
-`HttpOnly` cookie on load so the UI's own fetches carry it.
+It prints the URL to open, carrying a token generated for that run in the URL
+fragment: the API and `/snapshot.json` refuse requests without it. The page
+reads the fragment into memory, sends it as a bearer header on its own
+requests, and clears it from the address bar after the first load. The token is
+never stored, and a fragment is never sent to the server.
 
 Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`.
 

@@ -40,7 +40,6 @@ struct Request {
     host: Option<String>,
     origin: Option<String>,
     content_type: Option<String>,
-    cookie: Option<String>,
     authorization: Option<String>,
 }
 
@@ -57,7 +56,7 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
         "atb: serving http://127.0.0.1:{port} (UI from {})",
         dir.display()
     );
-    println!("atb: open http://127.0.0.1:{port}/?token={token}");
+    println!("atb: open http://127.0.0.1:{port}/#token={token}");
     println!("atb: the API needs this run's token; it is not stored anywhere");
 
     let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
@@ -161,7 +160,6 @@ fn handle(
     let mut host: Option<String> = None;
     let mut origin: Option<String> = None;
     let mut content_type: Option<String> = None;
-    let mut cookie: Option<String> = None;
     let mut authorization: Option<String> = None;
     let mut content_length = 0usize;
     let mut length_error = false;
@@ -197,7 +195,6 @@ fn handle(
                 "host" => host = Some(value),
                 "origin" => origin = Some(value),
                 "content-type" => content_type = Some(value),
-                "cookie" => cookie = Some(value),
                 "authorization" => authorization = Some(value),
                 "content-length" => match value.parse::<usize>() {
                     Ok(length) => content_length = length,
@@ -237,7 +234,6 @@ fn handle(
         host,
         origin,
         content_type,
-        cookie,
         authorization,
     };
     let (status, payload) = route(&request, dir, pending, port, token);
@@ -258,21 +254,15 @@ fn route(
         return (403, Response::error("unexpected Host header"));
     }
     let method = request.method.as_str();
-    let (path, query) = match request.path.split_once('?') {
-        Some((path, query)) => (path, query),
-        None => (request.path.as_str(), ""),
+    let path = match request.path.split_once('?') {
+        Some((path, _query)) => path,
+        None => request.path.as_str(),
     };
     // The token is the process boundary: a local process that did not read the
     // startup line is not this user in this session. Every API route and the
     // snapshot the static build reads sit behind it.
     let protected = path.starts_with("/api/") || path == "/snapshot.json";
-    if protected
-        && !authorised(
-            request.cookie.as_deref(),
-            request.authorization.as_deref(),
-            token,
-        )
-    {
+    if protected && !authorised(request.authorization.as_deref(), token) {
         return (
             401,
             Response::error("this run's token is required; open the URL atb serve printed"),
@@ -298,17 +288,7 @@ fn route(
             // An unknown API path is not a page: the browser gets a JSON 404,
             // not the app's index.html with a 200.
             _ if path.starts_with("/api/") => (404, Response::error("not found")),
-            _ => {
-                let (status, mut response) = serve_static(path, dir);
-                // Opening the URL `atb serve` printed is how a browser gets the
-                // cookie: the page loads with it, every later fetch carries it.
-                if query_has_token(query, token) {
-                    response = response.with_cookie(format!(
-                        "atb_token={token}; HttpOnly; SameSite=Strict; Path=/"
-                    ));
-                }
-                (status, response)
-            }
+            _ => serve_static(path, dir),
         };
     }
 
@@ -491,20 +471,10 @@ fn host_allowed(host: Option<&str>, port: u16) -> bool {
     host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
 }
 
-/// This run's token, from the cookie the page was opened with or a bearer
-/// header. Pure, so the rule is tested without a socket.
-fn authorised(cookie: Option<&str>, authorization: Option<&str>, token: &str) -> bool {
-    let wanted = format!("atb_token={token}");
-    let cookie_says_yes =
-        cookie.is_some_and(|value| value.split(';').any(|pair| pair.trim() == wanted.as_str()));
-    let bearer_says_yes = authorization.is_some_and(|value| value == format!("Bearer {token}"));
-    cookie_says_yes || bearer_says_yes
-}
-
-/// Whether a raw query string carries exactly this run's token.
-fn query_has_token(query: &str, token: &str) -> bool {
-    let wanted = format!("token={token}");
-    query.split('&').any(|pair| pair == wanted.as_str())
+/// This run's token, from the bearer header the page sends. Pure, so the rule
+/// is tested without a socket.
+fn authorised(authorization: Option<&str>, token: &str) -> bool {
+    authorization.is_some_and(|value| value == format!("Bearer {token}"))
 }
 
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
@@ -565,31 +535,18 @@ fn mime_for(path: &str) -> &'static str {
 pub struct Response {
     content_type: &'static str,
     body: Vec<u8>,
-    /// Set only on the page opened from the startup URL; carried per response
-    /// so the static path needs no special case in `respond`.
-    set_cookie: Option<String>,
 }
 
 impl Response {
     fn bytes(content_type: &'static str, body: Vec<u8>) -> Self {
-        Self {
-            content_type,
-            body,
-            set_cookie: None,
-        }
+        Self { content_type, body }
     }
 
     fn json<T: serde::Serialize>(value: &T) -> Self {
         Self {
             content_type: "application/json",
             body: serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec()),
-            set_cookie: None,
         }
-    }
-
-    fn with_cookie(mut self, value: String) -> Self {
-        self.set_cookie = Some(value);
-        self
     }
 
     fn error(message: &str) -> Self {
@@ -622,12 +579,8 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
         503 => "Service Unavailable",
         _ => "Internal Server Error",
     };
-    let cookie = match &response.set_cookie {
-        Some(value) => format!("Set-Cookie: {value}\r\n"),
-        None => String::new(),
-    };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\n{cookie}Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
         response.content_type,
         response.body.len()
     );
@@ -639,8 +592,7 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::{
-        authorised, host_allowed, journal_response, new_token, query_has_token, serve_static,
-        undo_response,
+        authorised, host_allowed, journal_response, new_token, serve_static, undo_response,
     };
 
     /// One capability and the name it has on each shell. Both shells call the
@@ -790,15 +742,12 @@ mod tests {
 
     #[test]
     fn a_request_needs_this_run_token() {
-        assert!(!authorised(None, None, "t"));
-        assert!(authorised(Some("a=1; atb_token=t"), None, "t"));
-        assert!(authorised(Some("atb_token=t"), None, "t"));
-        assert!(authorised(None, Some("Bearer t"), "t"));
+        assert!(!authorised(None, "t"));
+        assert!(authorised(Some("Bearer t"), "t"));
         // Another run's token, a prefix of this one, or a longer value is not it.
-        assert!(!authorised(Some("a=1; atb_token=u"), None, "t"));
-        assert!(!authorised(Some("atb_token=tt"), None, "t"));
-        assert!(!authorised(None, Some("Bearer u"), "t"));
-        assert!(!authorised(None, Some("t"), "t"));
+        assert!(!authorised(Some("Bearer u"), "t"));
+        assert!(!authorised(Some("Bearer tt"), "t"));
+        assert!(!authorised(Some("t"), "t"));
     }
 
     /// The routes take their data directory so this runs on a scratch journal,
@@ -839,13 +788,117 @@ mod tests {
         assert_ne!(first, second);
     }
 
+    fn scratch_ui(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("atb-serve-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "<html>app</html>").unwrap();
+        dir
+    }
+
+    fn request(method: &str, path: &str, body: &[u8]) -> super::Request {
+        super::Request {
+            method: method.into(),
+            path: path.into(),
+            body: body.to_vec(),
+            host: Some("127.0.0.1:7901".into()),
+            origin: None,
+            content_type: None,
+            authorization: Some("Bearer tok".into()),
+        }
+    }
+
+    /// The route gate's refusals, pinned: auth, Host, origin, content type,
+    /// method, unknown paths and the body cap. Only refusal branches run here:
+    /// a request that reached a handler could write the developer's `$HOME`.
     #[test]
-    fn only_the_exact_token_in_the_query_sets_the_cookie() {
-        assert!(query_has_token("token=t", "t"));
-        assert!(query_has_token("a=1&token=t", "t"));
-        assert!(!query_has_token("", "t"));
-        assert!(!query_has_token("token=tt", "t"));
-        assert!(!query_has_token("token=u", "t"));
+    fn the_route_gate_refuses_before_it_serves() {
+        let dir = scratch_ui("route");
+        let pending = std::sync::Arc::new(atb_core::edit::PendingPlans::new());
+        let status =
+            |request: &super::Request| super::route(request, &dir, &pending, 7901, "tok").0;
+
+        let mut unauth = request("GET", "/api/snapshot", b"");
+        unauth.authorization = None;
+        assert_eq!(status(&unauth), 401, "the API needs the token");
+        let mut unauth = request("GET", "/snapshot.json", b"");
+        unauth.authorization = None;
+        assert_eq!(status(&unauth), 401, "the snapshot needs the token");
+        assert_eq!(status(&request("GET", "/api/health", b"")), 200);
+
+        let mut evil_host = request("GET", "/", b"");
+        evil_host.host = Some("evil.example:7901".into());
+        assert_eq!(status(&evil_host), 403, "Host is checked before auth");
+
+        let mut cross = request("POST", "/api/config", b"{}");
+        cross.origin = Some("http://evil.example".into());
+        assert_eq!(status(&cross), 403);
+        assert_eq!(status(&request("POST", "/api/config", b"{}")), 415);
+        let mut text = request("POST", "/api/config", b"{}");
+        text.content_type = Some("text/plain".into());
+        assert_eq!(status(&text), 415);
+        let mut typed = request("POST", "/api/config", br#"{"agentsview_url": 42}"#);
+        typed.content_type = Some("application/json".into());
+        assert_eq!(status(&typed), 400, "a body that cannot deserialize");
+        let mut broken = request("POST", "/api/config", b"not json");
+        broken.content_type = Some("application/json".into());
+        assert_eq!(status(&broken), 400);
+        assert_eq!(status(&request("DELETE", "/api/config", b"")), 405);
+        let mut unknown = request("POST", "/api/unknown", b"{}");
+        unknown.content_type = Some("application/json".into());
+        assert_eq!(status(&unknown), 404);
+        assert_eq!(
+            status(&request("GET", "/nope.js", b"")),
+            200,
+            "the single-page fallback serves index.html"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The parser's own bounds, over a real socket pair: an oversized body is
+    /// refused before it is read, and an over-long header line before it is parsed.
+    #[test]
+    fn the_request_parser_enforces_its_bounds() {
+        use std::io::{Read, Write};
+        let dir = scratch_ui("bounds");
+        let pending = std::sync::Arc::new(atb_core::edit::PendingPlans::new());
+
+        // The client writes exactly what the server will read (no unread bytes
+        // at close), so the response is never discarded by a reset.
+        let round_trip = |raw: String| {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let raw = raw.replace("PORT", &port.to_string());
+            let client = std::thread::spawn(move || {
+                let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                stream.write_all(raw.as_bytes()).unwrap();
+                stream.shutdown(std::net::Shutdown::Write).unwrap();
+                let mut response = String::new();
+                stream.read_to_string(&mut response).unwrap();
+                response
+            });
+            let (stream, _) = listener.accept().unwrap();
+            super::handle(stream, &dir, &pending, port, "tok").unwrap();
+            client.join().unwrap()
+        };
+
+        let big = round_trip(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nContent-Length: 2000000\r\n\r\n".into(),
+        );
+        assert!(big.starts_with("HTTP/1.1 413"), "{big}");
+
+        // Exactly MAX_LINE bytes without a newline: the server reads them all,
+        // then refuses the over-long request line.
+        let mut long = "GET / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nX-Long: ".to_string();
+        long.push_str(&"a".repeat(super::MAX_LINE as usize - long.len()));
+        let long = round_trip(long);
+        assert!(long.starts_with("HTTP/1.1 400"), "{long}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The window and the server serve one policy: the constant below and the
