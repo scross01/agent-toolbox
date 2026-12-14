@@ -360,10 +360,11 @@ pub struct ProviderDeclaration {
     /// such state; `active` is the selected default, a different fact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    /// True when the provider is declared in the agent's own configuration;
-    /// false when it appears only as a credential in the auth store, with no
-    /// config entry, so it is not selectable until configured. Older
-    /// snapshots predate the field and are treated as configured.
+    /// True for every declaration this build produces: a config entry or an
+    /// auth-store sign-in (built-in providers are selectable from the store
+    /// alone in the current config generation). Kept on the wire for older
+    /// snapshots, which may carry `false`; the interface keeps its branch for
+    /// that case.
     #[serde(default = "is_true", skip_serializing_if = "is_true_ref")]
     pub configured: bool,
     /// True when the declaration was read from a database (a vendor's

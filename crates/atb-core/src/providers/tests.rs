@@ -15,6 +15,32 @@ fn a_snippet_starts_at_its_reported_line() {
     );
 }
 
+/// A provider stays active when the selected model is not its last entry: the
+/// flag is ORed across the group's model rows.
+#[test]
+fn a_factory_provider_is_active_when_any_model_entry_is_selected() {
+    let doc = serde_json::json!({
+        "model": "first",
+        "customModels": [
+            { "provider": "acme", "baseUrl": "https://acme.example/v1", "model": "first" },
+            { "provider": "acme", "baseUrl": "https://acme.example/v1", "model": "second" }
+        ]
+    });
+    let decls = read_factory(
+        "factory",
+        &doc,
+        &doc.to_string(),
+        std::path::Path::new("/home/u/.factory/settings.json"),
+        "~/.factory/settings.json",
+    )
+    .expect("factory reads");
+    assert_eq!(decls.len(), 1);
+    assert!(
+        decls[0].decl.active,
+        "the first selected model stays active"
+    );
+}
+
 #[test]
 fn provider_names_read_consistently() {
     // The spellings files actually use, and the one name each reads as

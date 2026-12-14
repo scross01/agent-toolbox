@@ -15,11 +15,11 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
         }
     };
 
-    for source in registry::PROVIDER_SOURCES
+    for source in tables
+        .providers()
         .iter()
         .filter(|source| source.path.applies_here())
     {
-        let _ = tables;
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };

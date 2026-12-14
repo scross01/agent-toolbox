@@ -139,7 +139,9 @@ pub(in crate::providers) fn read_factory(
             decl
         });
         if let Some(model) = model {
-            entry_raw.decl.active = selected_model.as_deref() == Some(model.as_str());
+            // A provider is active if any of its model entries is the selected
+            // one: the last entry must not erase an earlier verdict.
+            entry_raw.decl.active |= selected_model.as_deref() == Some(model.as_str());
         }
     }
     Ok(groups.into_values().collect())

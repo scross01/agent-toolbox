@@ -64,7 +64,8 @@
 
 use super::{
     AgentDef, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
-    SkillSource, AGENTS, BUILTIN_MCP_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES, SKILL_SOURCES,
+    ProviderSource, SkillSource, AGENTS, BUILTIN_MCP_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES,
+    PROVIDER_SOURCES, SKILL_SOURCES,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -82,6 +83,7 @@ pub struct Merged {
     skills: Vec<SkillSource>,
     plugins: Vec<PluginSource>,
     hooks: Vec<HookSource>,
+    providers: Vec<ProviderSource>,
 }
 
 impl Merged {
@@ -92,6 +94,7 @@ impl Merged {
             skills: SKILL_SOURCES.to_vec(),
             plugins: PLUGIN_SOURCES.to_vec(),
             hooks: HOOK_SOURCES.to_vec(),
+            providers: PROVIDER_SOURCES.to_vec(),
         }
     }
 
@@ -118,6 +121,12 @@ impl Merged {
     /// Every hook source, built-ins and overlay alike.
     pub fn hooks(&self) -> &[HookSource] {
         &self.hooks
+    }
+
+    /// Every provider source. The overlay does not add provider sources yet;
+    /// the table exists so every reader takes the scan's registry, not a global.
+    pub fn providers(&self) -> &[ProviderSource] {
+        &self.providers
     }
 }
 
@@ -623,6 +632,14 @@ mod tests {
         let dir = dir(tag);
         fs::write(dir.join("registry.toml"), body).expect("overlay file");
         merge_at(&dir)
+    }
+
+    /// Every reader takes the scan's table: the provider table mirrors the
+    /// built-ins even when the overlay adds no provider source.
+    #[test]
+    fn the_provider_table_mirrors_the_built_ins() {
+        let merged = with_overlay("providers", "");
+        assert_eq!(merged.providers().len(), PROVIDER_SOURCES.len());
     }
 
     #[test]
