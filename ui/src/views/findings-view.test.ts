@@ -10,11 +10,14 @@ const noop = () => {};
 let FindingsView: typeof import("./findings-view").FindingsView;
 let FilterBar: typeof import("./findings-view").FilterBar;
 let ActiveFilterLine: typeof import("./findings-view").ActiveFilterLine;
+let IgnoredOrphans: typeof import("./findings-view").IgnoredOrphans;
 let demoSnapshot: () => Snapshot;
 
 beforeAll(async () => {
   (globalThis as { window?: unknown }).window = {};
-  ({ FindingsView, FilterBar, ActiveFilterLine } = await import("./findings-view"));
+  ({ FindingsView, FilterBar, ActiveFilterLine, IgnoredOrphans } = await import(
+    "./findings-view"
+  ));
   demoSnapshot = (await import("../demo")).demoSnapshot;
 });
 
@@ -58,6 +61,38 @@ describe("FindingsView", () => {
   it("keeps the page-head total unfiltered even when a filter is active", () => {
     const html = text(render());
     expect(html).toContain("4 active · 1 ignored");
+  });
+
+  it("keeps a stale ignore reachable when no finding is left", () => {
+    const snapshot = demoSnapshot();
+    snapshot.findings = [];
+    snapshot.counters.findings = 0;
+    snapshot.counters.ignored = 0;
+    snapshot.ignored_findings = [
+      { id: "F-gone", title: "an old finding", file: "~/.old/config.json" },
+    ];
+
+    // The store entry keeps the page off the empty state.
+    const page = text(render(snapshot));
+    expect(page).toContain("No active findings");
+    expect(page).toContain("View ignored");
+
+    // The Ignored view's markup names the entry by what was saved, so it can
+    // be found and un-ignored after its finding is gone.
+    const ignored = text(
+      renderToString(
+        createElement(IgnoredOrphans, {
+          entries: snapshot.ignored_findings ?? [],
+          onSetIgnored: noop,
+        }),
+      ),
+    );
+    expect(ignored).toContain("No longer in this scan");
+    expect(ignored).toContain("an old finding");
+    expect(ignored).toContain("~/.old/config.json");
+    expect(ignored).toContain("Un-ignore");
+    // Only the button acts; the row itself is not a control.
+    expect(ignored).not.toContain('role="button"');
   });
 });
 

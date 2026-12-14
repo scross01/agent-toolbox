@@ -14,7 +14,7 @@ import {
 } from "../findings-filter";
 import { SEVERITY_WORD } from "../format";
 import { copyText } from "../mono";
-import type { FindingCategory, Severity } from "../types";
+import type { FindingCategory, IgnoredFinding, Severity } from "../types";
 import type { ViewProps } from "../view-shared";
 
 const CATEGORY_FILTERS: Array<{ value: FindingCategory | null; label: string }> = [
@@ -137,6 +137,47 @@ export function ActiveFilterLine({
       <button type="button" className="btn" onClick={onClear}>
         Clear
       </button>
+    </div>
+  );
+}
+
+/// The stale half of the Ignored view: store entries whose finding is no
+/// longer in the scan. Exported like `FilterBar` so a server-rendered test can
+/// reach the section without a DOM to switch the status chip.
+///
+/// The row is laid out like a finding row - glyph cell first, so the title
+/// takes the wide column - but it is not itself interactive: only Un-ignore is.
+export function IgnoredOrphans({
+  entries,
+  onSetIgnored,
+}: {
+  entries: IgnoredFinding[];
+  onSetIgnored: (target: IgnoredFinding, ignored: boolean) => void;
+}) {
+  if (entries.length === 0) return null;
+  return (
+    <div>
+      <div className="section-head">
+        <span className="title">No longer in this scan</span>
+      </div>
+      {entries.map((entry) => (
+        <div className="finding" key={entry.id}>
+          <span className="glyph" aria-hidden="true">
+            ○
+          </span>
+          <span className="titlerow">
+            <span className="title">{entry.title}</span>
+          </span>
+          <span className="path">{entry.file}</span>
+          <button
+            type="button"
+            className="action"
+            onClick={() => onSetIgnored(entry, false)}
+          >
+            Un-ignore
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -285,28 +326,10 @@ export function FindingsView({
         {filter.ignored ? (
           <>
             {filtered.length ? list(filtered) : null}
-            {orphans.length ? (
-              <div>
-                <div className="section-head">
-                  <span className="title">No longer in this scan</span>
-                </div>
-                {orphans.map(({ entry }) => (
-                  <div className="finding" key={entry.id}>
-                    <span className="titlerow">
-                      <span className="title">{entry.title}</span>
-                    </span>
-                    <span className="path">{entry.file}</span>
-                    <button
-                      type="button"
-                      className="action"
-                      onClick={() => onSetIgnored(entry, false)}
-                    >
-                      Un-ignore
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            <IgnoredOrphans
+              entries={orphans.map((row) => row.entry)}
+              onSetIgnored={onSetIgnored}
+            />
             {filtered.length === 0 && orphans.length === 0 ? (
               <EmptyState title="Nothing is ignored">
                 No finding is marked ignored, and the store holds no leftover entry.
