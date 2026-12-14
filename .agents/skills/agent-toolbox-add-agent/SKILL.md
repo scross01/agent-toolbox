@@ -198,7 +198,10 @@ Then:
 4. A literal credential goes in `Raw.inline_secret` and its field label in
    `redacted`; the pipeline then raises the one secret finding. A value that is
    a reference (`${VAR}`, `$VAR`, `{env:VAR}`, `env:VAR`, `<…>`, empty) is not a
-   credential. Never put the value in `snippet`.
+   credential and stays visible. Never put a literal in `snippet`; cut the
+   snippet from text where every literal you hold is already replaced
+   (`safe_raw.replace(value, REDACTED)`), because key-name redaction cannot see
+   an `alias: <key>` line.
 5. `auth_path` is presence-and-type only: never read an auth store's values.
 6. Add a row/section to `docs/model-providers.md` and update its
    `Queryable agents (N)` heading.
@@ -267,6 +270,10 @@ Never paste a credential value; a path and a credential type only.
   `a_builtin_source_reports_its_skills_without_a_copy` in
   `crates/atb-core/src/skills/tests.rs` or the provider reader tests in
   `crates/atb-core/src/providers/tests.rs`.
+- A whole scan is the strongest single check: `crate::scan::scan_in(&home)`
+  (test builds, `crates/atb-core/src/scan.rs`) proves the agent appears as a
+  source owner, as a shared reader, and that no secret reaches the serialized
+  snapshot, all in one test. Assert on the snapshot, not on internals.
 - Serializable-output test: serialize the readout and assert the fixture token
   substring appears nowhere.
 - A registry/model change that reaches the UI fixture needs
@@ -316,6 +323,8 @@ cargo test -p atb-core --test snapshot_contract
 - **APFS is case-insensitive**: resolve before comparing paths.
 - **Unknown is not zero**: unreadable, encrypted or malformed is a finding (or a
   documented limitation), never an empty list.
+- **A blank YAML value is null, not `""`.** A field or alias left empty for a
+  settings UI parses as null; treat both as empty or the key looks absent.
 - **References are not credentials**: `${VAR}`, `$VAR`, `{env:VAR}`, `env:VAR`,
   `%VAR%`, `<…>`, `your-…`, `xxx…`, `example…`, `changeme` and the redaction
   marker. Prose is not a credential either: a detector keyed on a sentence
