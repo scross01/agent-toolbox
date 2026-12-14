@@ -4,7 +4,7 @@ import { CopyPath, Dash, MonoBlock } from "../mono";
 import { AUTH_DETAIL } from "../provider-auth";
 import type { ModelProvider, Selection, Snapshot, View } from "../types";
 import { agentName as agentNameIn } from "../view-shared";
-import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
+import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./desktop";
 
 /// One provider as a whole: every agent's own declaration behind it, each
 /// with its file and the snippet the core read there. Credentials arrive
@@ -123,7 +123,7 @@ export function ProviderPanel({
             <MonoBlock text={decl.snippet} lines={decl.source.line ?? undefined} />
           </div>
 
-          {desktopInvoke ? (
+          {desktopAvailable ? (
             <div className="actions">
               <button
                 className="btn"

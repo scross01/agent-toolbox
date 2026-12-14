@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { AgentMark } from "./agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./format";
 import { agentName } from "./view-shared";
-import { desktopInvoke, openOnDisk } from "./panels/desktop";
+import { desktopAvailable, openOnDisk } from "./panels/desktop";
 import type {
   Agent,
   Finding,
@@ -149,7 +149,7 @@ export function FindingRow({
   // Only the desktop shell can open a file, so the secret row's button is
   // "Open file" there and an honest copy action in the browser build. The
   // opener takes the absolute provenance path, never the display label.
-  const opensFile = finding.kind === "secret_in_plaintext" && Boolean(desktopInvoke);
+  const opensFile = finding.kind === "secret_in_plaintext" && Boolean(desktopAvailable);
   const compares =
     (finding.kind === "skill_drift" || finding.kind === "skill_duplicate") &&
     Boolean(onCompare);

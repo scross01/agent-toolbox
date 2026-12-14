@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// desktop.ts captures the shell invoke when it loads, so each scenario sets
-// the fake shell and re-imports the module fresh.
+// desktop.ts captures the shell availability when it loads, so each scenario
+// sets the fake shell and re-imports the module fresh. Tauri's invoke reads
+// `window.__TAURI_INTERNALS__.invoke`.
 async function loadWithInvoke(invoke: (cmd: string, args?: unknown) => Promise<unknown>) {
   vi.resetModules();
-  (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
+  (globalThis as { window?: unknown }).window = { __TAURI_INTERNALS__: { invoke } };
   return import("./desktop");
 }
 
@@ -19,12 +20,17 @@ describe("openOnDisk", () => {
     const { openOnDisk } = await loadWithInvoke(invoke);
     await openOnDisk("reveal", "/home/test/.agents/skills/example");
     await openOnDisk("edit", "/home/test/.agents/skills/example/SKILL.md");
-    expect(invoke).toHaveBeenCalledWith("reveal", {
-      path: "/home/test/.agents/skills/example",
-    });
-    expect(invoke).toHaveBeenCalledWith("edit", {
-      path: "/home/test/.agents/skills/example/SKILL.md",
-    });
+    // Tauri's invoke passes its options argument through, undefined here.
+    expect(invoke).toHaveBeenCalledWith(
+      "reveal",
+      { path: "/home/test/.agents/skills/example" },
+      undefined,
+    );
+    expect(invoke).toHaveBeenCalledWith(
+      "edit",
+      { path: "/home/test/.agents/skills/example/SKILL.md" },
+      undefined,
+    );
   });
 
   it("turns a shell refusal into an Error carrying its message", async () => {

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import type {
   IgnoreRequest,
   IgnoredFinding,
@@ -9,15 +10,12 @@ import type {
   UsageState,
 } from "./types";
 
-declare global {
-  interface Window {
-    __TAURI__?: {
-      core?: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
-    };
-  }
-}
+/// True inside the desktop shell. Tauri 2 sets `__TAURI_INTERNALS__` before the
+/// page's own script runs; the app no longer exposes the global API object.
+export const inDesktop = () =>
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const tauri = () => window.__TAURI__?.core?.invoke;
+const tauri = () => (inDesktop() ? invoke : undefined);
 
 /// This run's token out of the URL fragment (`#token=…`). A fragment is never
 /// sent to the server, so it does not appear in its request log.
@@ -61,7 +59,7 @@ export function shellMessage(error: unknown): string {
 /// Invoke one desktop command, turning a refusal into an Error the UI already
 /// knows how to show. The commands return `{ kind, message }` on failure, not a
 /// bare string, so the message is read here once.
-async function invokeShell<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+export async function invokeShell<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const invoke = tauri();
   if (!invoke) throw new Error("the desktop shell is not available");
   try {

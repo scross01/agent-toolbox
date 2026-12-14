@@ -21,7 +21,7 @@ const SECRET: Finding = {
 async function renderWithShell(shell: boolean) {
   vi.resetModules();
   (globalThis as { window?: unknown }).window = shell
-    ? { __TAURI__: { core: { invoke: async () => undefined } } }
+    ? { __TAURI_INTERNALS__: {} }
     : {};
   const { FindingRow } = await import("./findings-parts");
   return renderToString(

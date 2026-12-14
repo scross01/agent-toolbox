@@ -16,6 +16,19 @@ jobs:
       - run: cargo clippy -p atb-core -p atb-cli --all-targets -- -D warnings
       - run: cargo test -p atb-core -p atb-cli
 
+  # The desktop shell is a workspace member, so a break in it must not merge
+  # green. macOS needs no extra packages; a Linux runner would need the
+  # WebKitGTK packages listed in README.md.
+  desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy -p atb-desktop --all-targets -- -D warnings
+      - run: cargo test -p atb-desktop
+
   ui:
     runs-on: ubuntu-latest
     defaults:

@@ -7,7 +7,6 @@
 
 use atb_core::edit::{PendingPlans, ShellError};
 use atb_core::scan;
-use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
@@ -138,9 +137,6 @@ async fn undo_write(id: Option<String>) -> Result<usize, ShellError> {
     blocking(move || atb_core::write::undo(id.as_deref()).map_err(ShellError::from_io)).await
 }
 
-/// Show a path in the desktop's file manager. The path comes from a scan row,
-/// so it is trusted, but a relative or missing one is refused rather than
-/// handed to a shell.
 /// Start the Agents View daemon. A deliberate click, never a scan side effect;
 /// the core owns the command line so this cannot drift from the CLI.
 #[tauri::command]
@@ -148,6 +144,9 @@ async fn start_agents_view() -> Result<(), ShellError> {
     blocking(|| atb_core::usage::start_daemon().map_err(ShellError::from_message)).await
 }
 
+/// Show a path in the desktop's file manager. The path comes from a scan row,
+/// so it is trusted, but a relative, missing or outside-home one is refused
+/// rather than handed to a shell.
 #[tauri::command]
 async fn reveal(path: String) -> Result<(), ShellError> {
     open_target(&path, true)
@@ -160,25 +159,10 @@ async fn edit(path: String) -> Result<(), ShellError> {
 }
 
 /// One opener for both actions. The panel sends the label form (`~/…`) it
-/// displays; the `~` is expanded here, where the filesystem is owned. The rule
-/// is the same as for writes: an absolute path inside `$HOME` that exists.
-/// Nothing still relative, outside home or missing reaches a shell.
+/// displays; the core expands it and owns the rule (absolute, existing, inside
+/// `$HOME`, the same as writes). This function only spawns.
 fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
-    let expanded = atb_core::paths::expand(path);
-    let target = Path::new(&expanded);
-    if !target.is_absolute() {
-        return Err(ShellError::from_message(format!(
-            "{path} is not an absolute path"
-        )));
-    }
-    if !target.exists() {
-        return Err(ShellError::from_message(format!("{path} does not exist")));
-    }
-    if !atb_core::paths::within_home(target) {
-        return Err(ShellError::from_message(format!(
-            "{path} is outside the home directory; Agent Toolbox does not open it"
-        )));
-    }
+    let target = atb_core::paths::opener_target(path).map_err(ShellError::from_message)?;
 
     #[cfg(target_os = "macos")]
     let mut command = {
@@ -204,9 +188,9 @@ fn open_target(path: &str, reveal: bool) -> Result<(), ShellError> {
         let mut command = Command::new("xdg-open");
         // Linux has no reveal-in-place call; the folder is the nearest answer.
         command.arg(if reveal {
-            target.parent().unwrap_or(target)
+            target.parent().unwrap_or(&target)
         } else {
-            target
+            &target
         });
         command
     };

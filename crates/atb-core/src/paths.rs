@@ -95,6 +95,26 @@ pub fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// The path a desktop opener may act on: `~` expanded, absolute, existing and
+/// inside `$HOME`. The same rule writes follow; the shell only spawns.
+pub fn opener_target(path: &str) -> Result<PathBuf, String> {
+    let target = expand(path);
+    if !target.is_absolute() {
+        return Err(format!("{path} is not an absolute path"));
+    }
+    // Follow a link here: a broken one has nothing to open. (The registry's
+    // `exists` is symlink-aware for a different question.)
+    if !target.exists() {
+        return Err(format!("{path} does not exist"));
+    }
+    if !within_home(&target) {
+        return Err(format!(
+            "{path} is outside the home directory; Agent Toolbox does not open it"
+        ));
+    }
+    Ok(target)
+}
+
 /// Whether a write may touch this path. The scope is the user's home, in the
 /// form they wrote it and in canonical form (macOS `/tmp` is one example). A
 /// path that is not there is judged by its canonical parent. With no home to
@@ -299,6 +319,24 @@ mod tests {
         assert!(within_home_at(&scratch.join("x"), Some(&scratch)));
         assert!(!within_home_at(Path::new("/etc/passwd"), Some(&scratch)));
         std::fs::remove_dir_all(&scratch).ok();
+    }
+
+    /// The opener's rule is the write rule: absolute, existing and inside home.
+    #[test]
+    fn an_opener_target_is_absolute_existing_and_inside_home() {
+        let home = scratch("opener");
+        let file = home.join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        with_home(&home, || {
+            assert_eq!(opener_target(file.to_str().unwrap()).unwrap(), file);
+            assert!(opener_target("relative/path").is_err());
+            assert!(opener_target(home.join("missing").to_str().unwrap()).is_err());
+            assert!(
+                opener_target("/etc/passwd").is_err(),
+                "a path outside home is refused even when it exists"
+            );
+        });
+        std::fs::remove_dir_all(&home).ok();
     }
 
     #[test]

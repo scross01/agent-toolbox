@@ -4,7 +4,7 @@ import { TRANSPORT_WORD } from "../format";
 import { Lamp } from "../lamps";
 import { CopyPath, MonoBlock, RedactionChip } from "../mono";
 import type { McpServer } from "../types";
-import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
+import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./desktop";
 
 /// One agent's declaration of one server, with the file or database it came
 /// from and the actions that apply to that exact target.
@@ -102,7 +102,7 @@ export function ServerPanel({
         <MonoBlock text={server.snippet} lines={server.source.line ?? undefined} />
       </div>
       <div className="actions">
-        {desktopInvoke ? (
+        {desktopAvailable ? (
           <>
             <button
               className="btn"

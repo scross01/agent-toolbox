@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./panels/desktop";
+import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./panels/desktop";
 
 // The three file actions, one per copy of the skill. Show is available in any
 // build; Reveal and Edit are desktop-only. They sit as three buttons on their
@@ -26,7 +26,7 @@ export function FileActions({ file, onShow }: { file: string; onShow: () => void
       >
         Show
       </button>
-      {desktopInvoke ? (
+      {desktopAvailable ? (
         <>
           <button
             type="button"

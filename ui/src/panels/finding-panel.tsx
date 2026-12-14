@@ -15,7 +15,7 @@ import type {
   Snapshot,
   View,
 } from "../types";
-import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
+import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./desktop";
 
 /// One generic sentence per rank. The finding's detail names the specific
 /// problem; this only explains what the rank means.
@@ -227,7 +227,7 @@ export function FindingPanel({
                 {target.path}
               </span>
               <CopyPath text={target.path} label="file path" />
-              {desktopInvoke ? (
+              {desktopAvailable ? (
                 <button
                   type="button"
                   className="btn"
@@ -294,7 +294,7 @@ export function FindingPanel({
             text={`${finding.evidence.file}${finding.evidence.line ? `:${finding.evidence.line}` : ""}`}
             label="evidence path"
           />
-          {desktopInvoke ? (
+          {desktopAvailable ? (
             <button
               type="button"
               className="btn"
