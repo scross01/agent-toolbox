@@ -354,6 +354,17 @@ fn route(
                 Err(error) => (400, Response::error(&error)),
             }
         }
+        // The persisted ignore toggle: the same store the CLI edits, so the
+        // window, the browser build and `atb doctor` cannot disagree.
+        "/api/findings/ignore" => {
+            let Ok(request) = decode::<atb_core::ignore::IgnoreRequest>(body) else {
+                return (400, Response::error("body is not an ignore request"));
+            };
+            match atb_core::ignore::set(&request) {
+                Ok(entries) => (200, Response::json(&entries)),
+                Err(error) => (400, Response::error(&error)),
+            }
+        }
         "/api/mcp/plan" => {
             let Ok(request) = decode::<atb_core::edit::ToggleMcpRequest>(body) else {
                 return (400, Response::error("body is not a toggle request"));
@@ -657,6 +668,11 @@ mod tests {
             name: "config",
             commands: &["config", "save_config"],
             routes: &["/api/config"],
+        },
+        Capability {
+            name: "finding ignore",
+            commands: &["ignore_finding"],
+            routes: &["/api/findings/ignore"],
         },
         Capability {
             name: "mcp plan",

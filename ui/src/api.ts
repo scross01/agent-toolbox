@@ -1,4 +1,6 @@
 import type {
+  IgnoreRequest,
+  IgnoredFinding,
   InstallVerification,
   JournalEntry,
   Plan,
@@ -281,4 +283,14 @@ export async function saveConfig(
     return invokeShell<AppConfig>("save_config", { request });
   }
   return postJson<AppConfig>("/api/config", request);
+}
+
+/// Mark one finding ignored or restore it. The reply is the new store.
+export async function setFindingIgnored(
+  request: IgnoreRequest,
+): Promise<IgnoredFinding[]> {
+  if (tauri()) {
+    return invokeShell<IgnoredFinding[]>("ignore_finding", { request });
+  }
+  return postJson<IgnoredFinding[]>("/api/findings/ignore", request);
 }

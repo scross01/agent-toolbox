@@ -230,6 +230,15 @@ async fn save_config(
     .await
 }
 
+/// Mark one finding ignored or restore it. The store is the user's own file,
+/// written through the backup-and-undo path like any other setting.
+#[tauri::command]
+async fn ignore_finding(
+    request: atb_core::ignore::IgnoreRequest,
+) -> Result<Vec<atb_core::model::IgnoredFinding>, ShellError> {
+    blocking(move || atb_core::ignore::set(&request).map_err(ShellError::from_message)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -248,6 +257,7 @@ pub fn run() {
             undo_write,
             config,
             save_config,
+            ignore_finding,
             start_agents_view,
             reveal,
             edit

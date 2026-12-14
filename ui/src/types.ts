@@ -343,6 +343,9 @@ export interface IgnoredFinding {
   file: string;
 }
 
+/** One ignore toggle: the entry to save plus the state wanted. */
+export type IgnoreRequest = IgnoredFinding & { ignored: boolean };
+
 export type ProbeResult = "found" | "absent" | "unreadable";
 
 export interface Probe {
