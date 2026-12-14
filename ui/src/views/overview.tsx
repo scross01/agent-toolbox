@@ -129,6 +129,10 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
     not_found: agents.filter((agent) => agent.state === "not_found").length,
   };
   const providers = snapshot.providers;
+  // An ignored finding keeps its row and severity but is not active: the
+  // Overview lists active ones and states the ignored count beside them.
+  const ignored = snapshot.ignored_findings ?? [];
+  const activeFindings = snapshot.findings.filter((finding) => !finding.ignored);
 
   // A tile opens the destination with its row selected, so the grid leads into
   // the table rather than repeating it.
@@ -161,21 +165,30 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
       </p>
 
       <div className="section">
-        {snapshot.findings.length === 0 ? (
+        {activeFindings.length === 0 ? (
           <EmptyState
-            title="No findings"
+            title={ignored.length > 0 ? "No active findings" : "No findings"}
             action={
-              <button className="btn primary" onClick={onRescan}>
-                Rescan
-              </button>
+              ignored.length > 0 ? (
+                // The Findings status filter is local, so this opens the page,
+                // not the Ignored view inside it.
+                <button className="btn primary" onClick={() => onNavigate("findings")}>
+                  Open Findings
+                </button>
+              ) : (
+                <button className="btn primary" onClick={onRescan}>
+                  Rescan
+                </button>
+              )
             }
           >
-            Every probed configuration parsed, no credentials sit in plaintext, and no skill has
-            drifted. The full probe list is in the inspector.
+            {ignored.length > 0
+              ? "Every finding is ignored right now. They keep their severity and are listed under the Findings page's Ignored view."
+              : "Every probed configuration parsed, no credentials sit in plaintext, and no skill has drifted. The full probe list is in the inspector."}
           </EmptyState>
         ) : (
           <FindingList
-            findings={snapshot.findings}
+            findings={activeFindings}
             limit={OVERVIEW_FINDINGS}
             agents={snapshot.agents}
             totals={totals}
@@ -189,9 +202,18 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             }
           />
         )}
-        {snapshot.findings.length > OVERVIEW_FINDINGS ? (
+        {activeFindings.length > OVERVIEW_FINDINGS ? (
           <button className="iconbtn" style={{ marginTop: "var(--space-3)" }} onClick={() => onNavigate("findings")}>
-            {snapshot.findings.length - OVERVIEW_FINDINGS} more in Findings →
+            {activeFindings.length - OVERVIEW_FINDINGS} more in Findings →
+          </button>
+        ) : null}
+        {ignored.length > 0 ? (
+          <button
+            className="iconbtn"
+            style={{ marginTop: "var(--space-3)" }}
+            onClick={() => onNavigate("findings")}
+          >
+            {snapshot.counters.ignored} ignored · open Findings →
           </button>
         ) : null}
       </div>

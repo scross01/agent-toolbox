@@ -49,6 +49,7 @@ describe("FindingsView", () => {
   it("renders the no-findings empty state for an empty snapshot", () => {
     const snapshot = demoSnapshot();
     snapshot.findings = [];
+    snapshot.ignored_findings = [];
     const html = render(snapshot);
     expect(html).toContain("No findings");
     expect(html).not.toContain("Blockers");
@@ -56,7 +57,7 @@ describe("FindingsView", () => {
 
   it("keeps the page-head total unfiltered even when a filter is active", () => {
     const html = text(render());
-    expect(html).toContain("4 active · 0 ignored");
+    expect(html).toContain("4 active · 1 ignored");
   });
 });
 

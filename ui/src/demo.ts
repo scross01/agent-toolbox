@@ -28,6 +28,21 @@ export function demoSnapshot(): Snapshot {
     { agent: "codex", event: "beforeShellExecution", source: { file: "~/.codex/hooks.json" } },
   ];
 
+  // The one ignored row: declared once so the store beside the findings is
+  // derived from it rather than retyped.
+  const ignoredFinding = {
+    id: "F-1a2b3c05",
+    severity: "note" as const,
+    kind: "unused_agent" as const,
+    category: "agent" as const,
+    also_in: [],
+    target: { kind: "agent" as const, id: "cursor" },
+    title: "Cursor has no recorded sessions",
+    detail: "No sessions appear in Agents View for this agent.",
+    evidence: { file: "Cursor" },
+    ignored: true,
+  };
+
   // The rows are written once and every counter is derived from them: a
   // hand-written total beside a hand-written row is how they drift apart.
   const rows: Omit<Snapshot, "counters"> = {
@@ -144,6 +159,16 @@ export function demoSnapshot(): Snapshot {
       { id: "F-1a2b3c02", severity: "attention" as const, kind: "skill_drift" as const, category: "skill" as const, also_in: [], target: { kind: "skill" as const, name: "tabletop" }, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
       { id: "F-1a2b3c03", severity: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
       { id: "F-1a2b3c04", severity: "note" as const, kind: "unused_agent" as const, category: "agent" as const, also_in: [], target: { kind: "agent" as const, id: "cursor" }, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
+      ignoredFinding,
+    ],
+    // One entry per ignored row, named so the Ignored view can still show and
+    // un-ignore it if the finding itself is gone.
+    ignored_findings: [
+      {
+        id: ignoredFinding.id,
+        title: ignoredFinding.title,
+        file: ignoredFinding.evidence.file,
+      },
     ],
     probes: [
       { path: "~/.claude.json", label: "Claude Code", result: "found" as const },
@@ -169,8 +194,11 @@ export function demoSnapshot(): Snapshot {
     rows.agents.filter((agent) =>
       agent.surfaces.some((entry) => entry.surface === surface && entry.state === "installed"),
     ).length;
+  // Ignored rows are not active: the counters and the severity groups describe
+  // what still needs attention, the ignored count is stated beside them.
+  const active = rows.findings.filter((finding) => !finding.ignored);
   const ofSeverity = (severity: string) =>
-    rows.findings.filter((finding) => finding.severity === severity).length;
+    active.filter((finding) => finding.severity === severity).length;
   const counters: Snapshot["counters"] = {
     agents: rows.agents.length,
     agents_installed: installed.length,
@@ -184,7 +212,8 @@ export function demoSnapshot(): Snapshot {
       0,
     ),
     skills: rows.skills.length,
-    findings: rows.findings.length,
+    findings: active.length,
+    ignored: rows.findings.length - active.length,
     blockers: ofSeverity("blocker"),
     attention: ofSeverity("attention"),
     notes: ofSeverity("note"),
