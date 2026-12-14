@@ -241,6 +241,10 @@ async fn ignore_finding(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if atb_core::paths::home_opt().is_none() {
+        eprintln!("atb: cannot determine the home directory (HOME or USERPROFILE)");
+        std::process::exit(3);
+    }
     tauri::Builder::default()
         .manage(Arc::new(PendingPlans::new()))
         .invoke_handler(tauri::generate_handler![

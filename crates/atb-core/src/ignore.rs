@@ -184,7 +184,7 @@ fn write_entries(file: &Path, entries: &[IgnoredFinding], data_dir: &Path) -> Re
     if plan.is_noop() {
         return Ok(());
     }
-    write::apply_in(&plan, data_dir)
+    write::apply_owned_in(&plan, data_dir)
         .map(|_applied| ())
         .map_err(|error| format!("cannot write {}: {error}", paths::display(&plan.target)))
 }
@@ -215,18 +215,22 @@ mod tests {
         let file = dir.join("ignored.toml");
         let data = dir.join("data");
 
-        set_in(&request(true), &file, &data).unwrap();
-        assert_eq!(
-            load_from(&file).unwrap(),
-            vec![IgnoredFinding {
-                id: "F-1a2b3c02".into(),
-                title: "skill `tabletop` has diverged across agents".into(),
-                file: "~/.agents/skills/tabletop".into(),
-            }]
-        );
+        // The write now runs the $HOME ownership check: this test's scratch
+        // directory stands in for the home.
+        crate::paths::with_home(&dir, || {
+            set_in(&request(true), &file, &data).unwrap();
+            assert_eq!(
+                load_from(&file).unwrap(),
+                vec![IgnoredFinding {
+                    id: "F-1a2b3c02".into(),
+                    title: "skill `tabletop` has diverged across agents".into(),
+                    file: "~/.agents/skills/tabletop".into(),
+                }]
+            );
 
-        set_in(&request(false), &file, &data).unwrap();
-        assert!(load_from(&file).unwrap().is_empty());
+            set_in(&request(false), &file, &data).unwrap();
+            assert!(load_from(&file).unwrap().is_empty());
+        });
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -276,12 +280,14 @@ mod tests {
         second.id = "F-2".into();
         second.title = "two".into();
         second.file = "~/.y".into();
-        set_in(&second, &file, &data).unwrap();
+        crate::paths::with_home(&dir, || {
+            set_in(&second, &file, &data).unwrap();
 
-        assert_eq!(load_from(&file).unwrap().len(), 2);
-        assert_eq!(write::journal_in(&data).len(), 1);
-        assert_eq!(write::undo_in(None, &data).unwrap(), 1);
-        assert_eq!(fs::read_to_string(&file).unwrap(), seeded);
+            assert_eq!(load_from(&file).unwrap().len(), 2);
+            assert_eq!(write::journal_in(&data).len(), 1);
+            assert_eq!(write::undo_in(None, &data).unwrap(), 1);
+            assert_eq!(fs::read_to_string(&file).unwrap(), seeded);
+        });
 
         let _ = fs::remove_dir_all(&dir);
     }

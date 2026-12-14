@@ -177,6 +177,10 @@ pub(crate) enum StateFilter {
 
 fn main() {
     let cli = Cli::parse();
+    if atb_core::paths::home_opt().is_none() {
+        eprintln!("atb: cannot determine the home directory (HOME or USERPROFILE)");
+        std::process::exit(3);
+    }
     let color =
         std::io::stdout().is_terminal() && !cli.no_color && std::env::var_os("NO_COLOR").is_none();
 

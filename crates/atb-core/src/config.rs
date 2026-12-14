@@ -171,7 +171,7 @@ pub fn save_agentsview_url_at(
     if plan.is_noop() {
         return Ok(());
     }
-    write::apply_in(&plan, data_dir)
+    write::apply_owned_in(&plan, data_dir)
         .map(|_applied| ())
         .map_err(|error| format!("cannot write {}: {error}", paths::display(&plan.target)))
 }
@@ -253,16 +253,20 @@ mod tests {
         std::fs::write(&file, before).unwrap();
         let data = dir.join("data");
 
-        save_agentsview_url_at(Some("http://localhost:9000/"), &file, &data).unwrap();
-        let after = std::fs::read_to_string(&file).unwrap();
-        assert_eq!(
-            after,
-            "# hand edit\nagentsview_url = \"http://localhost:9000\"\n"
-        );
-        assert_eq!(crate::write::journal_in(&data).len(), 1);
+        // The write now runs the $HOME ownership check: this test's scratch
+        // directory stands in for the home.
+        crate::paths::with_home(&dir, || {
+            save_agentsview_url_at(Some("http://localhost:9000/"), &file, &data).unwrap();
+            let after = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(
+                after,
+                "# hand edit\nagentsview_url = \"http://localhost:9000\"\n"
+            );
+            assert_eq!(crate::write::journal_in(&data).len(), 1);
 
-        assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+            assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        });
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -38,20 +38,24 @@ impl Drop for Restore {
 /// The user's home directory: `HOME` on Unix, `USERPROFILE` on Windows. Each
 /// falls back to the other — Git Bash exports `HOME`, but as a POSIX path that a
 /// native Windows build cannot resolve, so the native variable wins there.
-pub fn home() -> PathBuf {
+/// `None` when neither is set: a caller that gates access must refuse, not guess.
+pub fn home_opt() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(home) = HOME_OVERRIDE.with(|cell| cell.borrow().clone()) {
-        return home;
+        return Some(home);
     }
     let vars: &[&str] = if Os::current() == Os::Windows {
         &["USERPROFILE", "HOME"]
     } else {
         &["HOME", "USERPROFILE"]
     };
-    vars.iter()
-        .find_map(std::env::var_os)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    vars.iter().find_map(std::env::var_os).map(PathBuf::from)
+}
+
+/// The home directory for display and registry paths. It is not an
+/// authorization check: a gate must use `home_opt` (see `within_home`).
+pub fn home() -> PathBuf {
+    home_opt().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 pub fn expand(raw: &str) -> PathBuf {
@@ -93,8 +97,16 @@ pub fn exists(path: &Path) -> bool {
 
 /// Whether a write may touch this path. The scope is the user's home, in the
 /// form they wrote it and in canonical form (macOS `/tmp` is one example). A
-/// path that is not there is judged by its canonical parent.
+/// path that is not there is judged by its canonical parent. With no home to
+/// judge against, nothing is inside it.
 pub fn within_home(path: &Path) -> bool {
+    within_home_at(path, home_opt().as_deref())
+}
+
+fn within_home_at(path: &Path, home: Option<&Path>) -> bool {
+    let Some(home) = home else {
+        return false;
+    };
     // `$HOME/../other` starts with `$HOME` lexically but is not inside it.
     if path
         .components()
@@ -102,7 +114,7 @@ pub fn within_home(path: &Path) -> bool {
     {
         return false;
     }
-    let home = std::fs::canonicalize(home()).unwrap_or_else(|_| home());
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     let candidate = match std::fs::canonicalize(path) {
         Ok(real) => real,
         Err(_) => match (path.parent(), path.file_name()) {
@@ -275,6 +287,17 @@ mod tests {
         });
 
         assert_eq!(home(), real, "the real home is back after the scan");
+        std::fs::remove_dir_all(&scratch).ok();
+    }
+
+    /// With no home to judge against, every path is outside it: the gate must
+    /// refuse rather than treat `/` as the home and allow everything.
+    #[test]
+    fn an_unknown_home_is_never_inside() {
+        let scratch = scratch("no-home");
+        assert!(!within_home_at(Path::new("/etc/passwd"), None));
+        assert!(within_home_at(&scratch.join("x"), Some(&scratch)));
+        assert!(!within_home_at(Path::new("/etc/passwd"), Some(&scratch)));
         std::fs::remove_dir_all(&scratch).ok();
     }
 

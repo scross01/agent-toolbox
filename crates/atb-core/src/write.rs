@@ -188,8 +188,14 @@ pub struct Applied {
 /// Write a plan, but only when every path it touches is inside `$HOME`. The
 /// shells call this one; `apply_in` exists for tests with a scratch folder.
 pub fn apply(plan: &Plan) -> io::Result<Applied> {
+    apply_owned_in(plan, &data_dir())
+}
+
+/// The shell entry for a plan whose data directory is chosen by the caller.
+/// `apply_in` stays the scratch-folder seam for tests.
+pub fn apply_owned_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
     ensure_owned(plan)?;
-    apply_in(plan, &data_dir())
+    apply_in(plan, data_dir)
 }
 
 /// The ownership check at apply time, after the plan was made. A target that
@@ -435,15 +441,30 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
 /// Append one line and nothing else. A read-modify-write of the whole file lost
 /// an entry whenever two applies overlapped; every journal write is one entry.
 fn append_journal_in(data_dir: &Path, entry: &JournalEntry) -> io::Result<()> {
-    fs::create_dir_all(data_dir)?;
     let mut line = serde_json::to_string(entry)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     line.push('\n');
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(data_dir.join("journal.jsonl"))?;
+    let mut file = open_private_append(&data_dir.join("journal.jsonl"))?;
     file.write_all(line.as_bytes())
+}
+
+/// Create the data directory private, and open a state file `0600` (an
+/// existing file is tightened too). The journal records paths and content
+/// fingerprints, so it is never world-readable, even for a moment.
+fn open_private_append(path: &Path) -> io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        restrict(parent, 0o700)?;
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    restrict(path, 0o600)?;
+    Ok(file)
 }
 
 pub fn journal() -> Vec<JournalEntry> {
@@ -590,9 +611,15 @@ impl Drop for JournalLock {
 
 fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
     fs::create_dir_all(data_dir)?;
+    #[cfg(unix)]
+    restrict(data_dir, 0o700)?;
     let path = data_dir.join(".journal.lock");
     for _ in 0..200 {
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.open(&path) {
             Ok(mut file) => {
                 let _ = writeln!(file, "{}", std::process::id());
                 return Ok(JournalLock { path });
@@ -797,14 +824,19 @@ fn symlink(target: &Path, at: &Path) -> io::Result<()> {
 /// chooses to keep (the Agents View token): a settings write would copy it into
 /// both, and those are never a place for a secret.
 pub(crate) fn replace_private(path: &Path, text: &str) -> io::Result<()> {
-    atomic_write(path, text)?;
-    restrict(path, 0o600)
+    // The mode is set before the rename, not after: a pre-existing 0644 file
+    // must never be world-readable for the moment between the two.
+    atomic_write_as(path, text, Some(0o600))
 }
 
 /// Write beside the target, then rename over it. A symlink is refused rather
 /// than followed: renaming over it would replace the user's link with a regular
 /// file, and writing through it would edit a file the plan never named.
 fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
+    atomic_write_as(target, content, target_mode(target))
+}
+
+fn atomic_write_as(target: &Path, content: &str, mode: Option<u32>) -> io::Result<()> {
     if fs::symlink_metadata(target).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -822,7 +854,6 @@ fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
         .unwrap_or_else(|| "file".into());
     // The temp file is created with the umask, and the rename would carry that
     // mode onto the target: a private config would become readable by others.
-    let mode = target_mode(target);
     let tmp = parent.join(format!(
         ".{name}.{}-{}.atb-tmp",
         std::process::id(),
@@ -999,6 +1030,83 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The journal carries paths and content fingerprints: it is private, like
+    /// the backups beside it.
+    #[cfg(unix)]
+    #[test]
+    fn the_journal_and_its_directory_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("journal-mode");
+        let target = dir.join("config.json");
+        fs::write(&target, "{}\n").unwrap();
+        let data = dir.join("data");
+        apply_in(
+            &Plan::new(&target, "{}\n", "{\"a\": 1}\n", "mcp.enable"),
+            &data,
+        )
+        .unwrap();
+
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&data), 0o700, "the data directory is private");
+        assert_eq!(
+            mode(&data.join("journal.jsonl")),
+            0o600,
+            "the journal is private"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The mode is set before the rename: a pre-existing 0644 token file never
+    /// sits world-readable after the write.
+    #[cfg(unix)]
+    #[test]
+    fn replace_private_lands_with_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("private");
+        let file = dir.join("token");
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+
+        replace_private(&file, "new").unwrap();
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The ownership check is the gate: a target that resolves outside the home
+    /// is refused and left untouched.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_target_outside_home_is_refused() {
+        let home = scratch("owned-home");
+        let outside = scratch("owned-outside");
+        let real = outside.join("outside.json");
+        fs::write(&real, "{}\n").unwrap();
+        let link = home.join("link.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        // The plan names the link's real target, as one built from a scan would.
+        let plan = Plan::new(
+            paths::resolve_target(&link),
+            "{}\n",
+            "{\"a\": 1}\n",
+            "mcp.enable",
+        );
+        let data = home.join("data");
+        let error = paths::with_home(&home, || apply_owned_in(&plan, &data))
+            .expect_err("a target outside home is refused");
+        assert!(error.to_string().contains("outside the home directory"));
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{}\n");
+
+        let _ = fs::remove_dir_all(&home);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     /// A config reached through a dotfiles link: the plan names the real file,
@@ -1249,16 +1357,13 @@ mod tests {
         let target = dir.join("config.json");
         fs::write(&target, "0\n").unwrap();
         let data = dir.join("data");
-        fs::create_dir_all(&data).unwrap();
-        let mut perms = fs::metadata(&data).unwrap().permissions();
-        perms.set_mode(0o500);
-        fs::set_permissions(&data, perms).unwrap();
+        // The data directory is now chmodded private on every write, so a
+        // read-only directory no longer fails. A directory where the journal
+        // file belongs does: opening it for append cannot succeed.
+        fs::create_dir_all(data.join("journal.jsonl")).unwrap();
 
         let result = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data);
 
-        let mut perms = fs::metadata(&data).unwrap().permissions();
-        perms.set_mode(0o700);
-        fs::set_permissions(&data, perms).unwrap();
         assert!(result.is_err(), "the journal write failed");
         assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
 
