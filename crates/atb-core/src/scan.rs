@@ -9,9 +9,10 @@ use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
-    Agent, Counters, Finding, FindingCategory, FindingKind, FindingTarget, InstallState,
-    Provenance, Severity, Snapshot, Surface, UsageState,
+    Agent, Counters, Finding, FindingCategory, FindingKind, FindingTarget, IgnoredFinding,
+    InstallState, Probe, ProbeResult, Provenance, Severity, Snapshot, Surface, UsageState,
 };
+use crate::paths;
 use crate::providers::ProviderReadout;
 use crate::skills::SkillsReadout;
 use crate::{mcp, providers, skills};
@@ -66,6 +67,18 @@ fn scan_with(
         plugins: extensions::read_plugins(&tables),
         hooks: extensions::read_hooks(&tables),
     };
+    // The user's ignore list is read once, before findings are assembled. A
+    // store that cannot be read suppresses nothing and becomes a probe.
+    let ignores = match crate::ignore::load() {
+        Ok(entries) => Ignores {
+            entries,
+            problem: None,
+        },
+        Err(error) => Ignores {
+            entries: Vec::new(),
+            problem: Some(error),
+        },
+    };
 
     assemble(
         agents,
@@ -76,9 +89,18 @@ fn scan_with(
             providers: provider_readout,
             extensions: extension_readout,
         },
+        ignores,
         usage,
         started,
     )
+}
+
+/// The user's ignore list, read from disk before findings are assembled.
+struct Ignores {
+    entries: Vec<IgnoredFinding>,
+    /// Why the store could not be read. It becomes an unreadable probe; no
+    /// finding is ignored, so a typo can never suppress one.
+    problem: Option<String>,
 }
 
 /// The readers' output, grouped so `assemble` takes the scan's parts rather
@@ -97,6 +119,7 @@ struct Readouts {
 fn assemble(
     mut agents: Vec<Agent>,
     readouts: Readouts,
+    ignores: Ignores,
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
@@ -201,24 +224,34 @@ fn assemble(
 
     findings::finalize(&mut findings);
 
-    let blockers = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Blocker)
-        .count();
-    let attention = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Attention)
-        .count();
-    let notes = findings
-        .iter()
-        .filter(|f| f.severity == Severity::Note)
-        .count();
+    // After finalize: an ignore keys on the stable id the merge assigned.
+    crate::ignore::apply(&mut findings, &ignores.entries);
+
+    let count = |wanted: Option<Severity>| {
+        findings
+            .iter()
+            .filter(|finding| !finding.ignored)
+            .filter(|finding| wanted.is_none_or(|severity| finding.severity == severity))
+            .count()
+    };
+    let blockers = count(Some(Severity::Blocker));
+    let attention = count(Some(Severity::Attention));
+    let notes = count(Some(Severity::Note));
+    let active = count(None);
 
     let mut probes = mcp_readout.probes;
     probes.extend(skills_readout.probes);
     probes.extend(provider_readout.probes);
     probes.extend(plugin_readout.probes);
     probes.extend(hook_readout.probes);
+    if let Some(detail) = ignores.problem {
+        probes.push(Probe {
+            path: paths::display(&crate::ignore::path()),
+            label: "Ignored findings".into(),
+            result: ProbeResult::Unreadable,
+            detail: Some(detail),
+        });
+    }
 
     let counters = Counters {
         agents: agents.len(),
@@ -257,8 +290,8 @@ fn assemble(
         model_providers: provider_readout.providers.len(),
         provider_declarations: provider_readout.declarations.len(),
         skills: skills_readout.skills.len(),
-        findings: findings.len(),
-        ignored: 0,
+        findings: active,
+        ignored: findings.len() - active,
         blockers,
         attention,
         notes,
@@ -278,7 +311,7 @@ fn assemble(
         plugins: plugin_readout.plugins,
         hooks: hook_readout.hooks,
         findings,
-        ignored_findings: Vec::new(),
+        ignored_findings: ignores.entries,
         probes,
         usage,
     }
@@ -747,6 +780,10 @@ mod tests {
                     },
                 },
             },
+            Ignores {
+                entries: Vec::new(),
+                problem: None,
+            },
             None,
             Instant::now(),
         );
@@ -795,5 +832,101 @@ mod tests {
         assert_eq!(kept, ["owner", "reader"]);
         assert_eq!(skills.skills[0].agents, ["reader"]);
         assert_eq!(skills.skills[0].copies[0].agents, ["reader"]);
+    }
+
+    fn scratch_home(tag: &str) -> std::path::PathBuf {
+        let home = std::env::temp_dir().join(format!(
+            "atb-scan-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("the scratch home");
+        home
+    }
+
+    /// A persisted ignore is user intent, not a severity: the row keeps its
+    /// severity, but the counters and the exit code no longer see it.
+    #[test]
+    fn an_ignored_finding_leaves_the_active_counts_and_exit_code() {
+        let home = scratch_home("ignored");
+        let skill = home.join(".claude/skills/leaky");
+        std::fs::create_dir_all(&skill).expect("the skill directory");
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: leaky\ndescription: A skill with one literal key.\n---\n\nAPI_KEY: sk-live-99887766\n",
+        )
+        .expect("the skill");
+
+        let first = scan_in(&home);
+        let secret = first
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .expect("the literal key is a finding");
+        let id = secret.id.clone();
+        assert_eq!(first.counters.blockers, 1, "the secret is the only blocker");
+
+        let store = home.join(".config/agent-toolbox/ignored.toml");
+        std::fs::create_dir_all(store.parent().unwrap()).expect("the config directory");
+        std::fs::write(
+            &store,
+            format!("[[ignored]]\nid = \"{id}\"\ntitle = \"ignored\"\nfile = \"\"\n"),
+        )
+        .expect("the ignore store");
+
+        let second = scan_in(&home);
+
+        let again = second
+            .findings
+            .iter()
+            .find(|finding| finding.id == id)
+            .expect("an ignored finding stays in the list");
+        assert!(again.ignored);
+        assert_eq!(
+            again.severity,
+            Severity::Blocker,
+            "ignoring never changes the severity"
+        );
+        assert_eq!(second.counters.findings, first.counters.findings - 1);
+        assert_eq!(second.counters.ignored, 1);
+        assert_eq!(second.counters.blockers, 0);
+        assert_eq!(second.exit_code(), 0);
+        assert_eq!(second.ignored_findings[0].id, id);
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A store that does not parse suppresses nothing: every finding stays
+    /// active and the scan says the file was unreadable.
+    #[test]
+    fn a_malformed_ignore_store_is_an_unreadable_probe() {
+        let home = scratch_home("malformed-ignore");
+        let skill = home.join(".claude/skills/leaky");
+        std::fs::create_dir_all(&skill).expect("the skill directory");
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: leaky\ndescription: A skill with one literal key.\n---\n\nAPI_KEY: sk-live-99887766\n",
+        )
+        .expect("the skill");
+        let store = home.join(".config/agent-toolbox/ignored.toml");
+        std::fs::create_dir_all(store.parent().unwrap()).expect("the config directory");
+        std::fs::write(&store, "[[ignored\n").expect("the broken store");
+
+        let snap = scan_in(&home);
+
+        assert!(snap.findings.iter().all(|finding| !finding.ignored));
+        assert!(snap.ignored_findings.is_empty());
+        assert!(snap
+            .probes
+            .iter()
+            .any(|probe| probe.label == "Ignored findings"
+                && probe.result == ProbeResult::Unreadable
+                && probe.detail.is_some()));
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

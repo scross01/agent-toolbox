@@ -55,7 +55,7 @@ mod tests {
     /// severe finding and a scan with nine blockers exited 0.
     #[test]
     fn exit_code_follows_worst_not_sort_order() {
-        let snap = Snapshot {
+        let mut snap = Snapshot {
             schema: 1,
             generated_at: scan::iso_now(),
             host: "test".into(),
@@ -107,5 +107,15 @@ mod tests {
         };
         assert_eq!(snap.worst(), Some(Severity::Blocker));
         assert_eq!(snap.exit_code(), 2);
+
+        // An ignored blocker keeps its severity but is not the worst active one.
+        let blocker = snap
+            .findings
+            .iter()
+            .position(|f| f.severity == Severity::Blocker)
+            .expect("the blocker");
+        snap.findings[blocker].ignored = true;
+        assert_eq!(snap.worst(), Some(Severity::Note));
+        assert_eq!(snap.exit_code(), 0);
     }
 }
