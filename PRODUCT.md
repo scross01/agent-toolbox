@@ -240,6 +240,15 @@ may filter findings but cannot escalate or suppress one: an active filter change
 neither the badge count nor the exit code. A filter is presentation, and `--json`
 always emits the unfiltered set with a `filtered` marker when a filter applied.
 
+**Amendment (2026-12-14).** A finding may be marked *ignored* by the user.
+Ignoring is not a severity and does not remove the finding: it keeps its
+severity, its row and its place in `--json`, but it is left out of the active
+counters, the rail badge and the exit code. It is always reachable under the
+Findings page's Ignored view, which states its count and offers one-click
+un-ignore. This is the one suppression the GUI may perform, because it is
+persisted user intent rather than a view filter, and the finding is never
+hidden without a visible ignored count.
+
 ### D2 — Usage comes from Agents View's HTTP API, never its database
 
 **Decision.** The Usage destination and `atb usage` read Agents View's documented

@@ -637,6 +637,12 @@ colour-only status.
   is listed, and never the rail badge, the StateStrip counters, the Findings
   total, or any exit code. Hiding a blocker leaves the badge reading what it
   read before.
+- Ignoring is the one persisted exception, and it is not a filter: a finding
+  the user marks ignored keeps its severity glyph and its row, and leaves the
+  active counters, the rail badge and the exit code. The row carries a muted
+  `IGNORED` stamp; the Findings head reads `N active · M ignored`; the Ignored
+  view lists it (and any entry whose finding is gone) with `Un-ignore`. Filters
+  still change none of the numbers.
 - A filter is always visible as such — an active-filter bar naming the filter
   and its result count sits above the content it narrowed, and is the only place
   a narrowed number may appear. On Findings the controls are a search field
@@ -757,7 +763,11 @@ The CLI is an equal peer, so its output is designed, not printed.
 - `atb doctor` groups by severity and prints one finding per block: title, path,
   and a copyable remediation command. Exit codes: `0` clean, `1` findings at
   attention, `2` blockers, `3` scan failure. No flag can change a finding's
-  severity, and no filter can change the exit code.
+  severity, and no filter can change the exit code. `--ignored` lists the
+  ignored set, `--ignore <ID>`/`--unignore <ID>` change the persisted store,
+  and ignored findings are left out of the exit code; `--json` still emits
+  every finding with its `ignored` flag and a summary carrying `active` and
+  `ignored`.
 - `--json` always emits the **unfiltered** finding set — the same set the exit
   code is computed from — and adds `"filtered": true` only when a filter did
   narrow a human-facing view. A script must never read a narrowed list as a

@@ -106,3 +106,18 @@ describe("FindingPanel write actions", () => {
     expect(html).toContain("/home/test/.cursor/mcp.json");
   });
 });
+
+describe("FindingPanel ignore toggle", () => {
+  it("offers Ignore finding on an active finding", () => {
+    const html = render(finding({}));
+    expect(html).toContain("Ignore finding");
+    expect(html).not.toContain("Un-ignore finding");
+  });
+
+  it("shows the Ignored lamp and offers Un-ignore on an ignored finding", () => {
+    const html = render(finding({ ignored: true }));
+    expect(html).toContain(">Ignored<");
+    expect(html).toContain("Un-ignore finding");
+    expect(html).not.toContain(">Ignore finding<");
+  });
+});

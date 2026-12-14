@@ -64,7 +64,7 @@ const INVALID: Finding = {
   target: { kind: "skill", name: "example" },
 };
 
-async function renderRow(finding: Finding, withCompare: boolean) {
+async function renderRow(finding: Finding, withCompare: boolean, withIgnore = false) {
   vi.resetModules();
   (globalThis as { window?: unknown }).window = {};
   const { FindingRow } = await import("./findings-parts");
@@ -75,6 +75,7 @@ async function renderRow(finding: Finding, withCompare: boolean) {
       onSelect: () => {},
       onAction: () => {},
       ...(withCompare ? { onCompare: () => {} } : {}),
+      ...(withIgnore ? { onSetIgnored: () => {} } : {}),
     }),
   );
 }
@@ -95,6 +96,22 @@ describe("FindingRow compare and inspect actions", () => {
   it("offers Inspect for a finding with no fix to copy", async () => {
     const html = await renderRow(INVALID, false);
     expect(html).toContain("Inspect");
+  });
+});
+
+describe("FindingRow ignore action", () => {
+  it("stamps an ignored finding and offers Un-ignore through the callback", async () => {
+    const html = await renderRow({ ...DRIFT, ignored: true }, false, true);
+    expect(html).toContain("IGNORED");
+    expect(html).toContain("Ignored. ");
+    expect(html).toContain("Un-ignore");
+  });
+
+  it("keeps the kind's action when no ignore callback is given", async () => {
+    const html = await renderRow({ ...DRIFT, ignored: true }, false);
+    expect(html).toContain("IGNORED");
+    expect(html).toContain("Copy path");
+    expect(html).not.toContain("Un-ignore");
   });
 });
 

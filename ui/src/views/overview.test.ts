@@ -80,4 +80,10 @@ describe("Overview mark grids", () => {
     const html = render(demoSnapshot(), { kind: "agent", id: "claude" });
     expect(html).toContain('aria-current="true"');
   });
+
+  it("leaves an ignored finding out of the list and states the count", () => {
+    const html = render();
+    expect(html).not.toContain("Cursor has no recorded sessions");
+    expect(html).toContain("ignored · open Findings");
+  });
 });
