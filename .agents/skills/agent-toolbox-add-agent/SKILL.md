@@ -68,7 +68,7 @@ Classify each surface and write the classification down:
 |---|---|
 | Plaintext config file | Declare a source and read it |
 | Unencrypted app database | Read-only source (`MCP_DB_SOURCES`), never write |
-| Encrypted database, Keychain, token store | **Never read.** Document the limitation; no probe, no finding |
+| Encrypted database, Keychain, token store | **Never read.** Record it as opaque so the count is unknown, and document it; no finding. Omitting the surface entirely makes the UI say zero, which is a lie about a store that exists |
 | Project-only | Out of scope; document |
 | None documented | No source; the count stays unknown, never zero |
 
@@ -144,7 +144,15 @@ McpSource {
 - Only JSON/JSONC/TOML shapes the writer supports are writable; YAML stays
   read-only (`McpFormat::writable_under`). Do not promise an edit the editor
   would refuse.
-- An encrypted store is a documented limitation, not a probe.
+- An encrypted store is a documented limitation, not a probe: but do not just
+  omit it. `OPAQUE_MCP_SOURCES` in the same file records an MCP store the scan
+  cannot read, so the agent's MCP count reads `—` (unknown, never zero) and a
+  probe names the store without opening it. `model_providers` already reads
+  unknown when an agent has no provider source at all; the other Option counts
+  (plugins, hooks) only go unknown when a declared source fails.
+- The UI must state unknown, not none: a `None` count renders as `—` with an
+  "unknown" explanation, and the agent panel must not say "None configured"
+  when the store is opaque.
 
 ## 4. Skills
 

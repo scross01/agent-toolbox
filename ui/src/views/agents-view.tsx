@@ -189,7 +189,7 @@ export function AgentTable({
                   count={agent.mcp_servers}
                   title={
                     agent.mcp_servers === null
-                      ? "Unknown: a source that lists these servers could not be read"
+                      ? "Unknown: this agent's MCP configuration could not be read, or it is stored in an app database Agent Toolbox does not open"
                       : `${agent.mcp_shared} read in from other agents`
                   }
                   suffix={agent.mcp_shared}

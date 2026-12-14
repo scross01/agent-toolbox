@@ -226,6 +226,31 @@ pub fn read_all(tables: &registry::Merged) -> McpReadout {
         }
     }
 
+    // Stores the vendor keeps where this product does not read: the count is
+    // unknown, never zero, and the probe names the store without opening it.
+    for source in registry::OPAQUE_MCP_SOURCES {
+        note_unknown(&mut out, &[source.agent]);
+        if !source.path.applies_here() {
+            continue;
+        }
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
+        out.probes.push(Probe {
+            path: crate::paths::display(&path),
+            label: registry::agent(source.agent)
+                .map(|def| def.name)
+                .unwrap_or(source.agent)
+                .to_string(),
+            result: if crate::paths::exists(&path) {
+                ProbeResult::Unreadable
+            } else {
+                ProbeResult::Absent
+            },
+            detail: Some(source.reason.to_string()),
+        });
+    }
+
     // The comparison is a fact about the rows, so it is made once here, and
     // both the finding and the row marker come from that one pass. The panel
     // prints the names; it never compares two declarations itself.
@@ -497,6 +522,21 @@ mod tests {
     use super::*;
     use crate::model::{ProbeResult, Transport};
     use crate::secrets;
+
+    /// An encrypted store is not an empty one: the agent's count must read
+    /// unknown, never zero, even when the store's path is absent on this box.
+    #[test]
+    fn an_opaque_store_makes_the_count_unknown_not_zero() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-opaque-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let readout = read_all(&tables);
+            assert_eq!(readout.own_count("raycast"), None);
+            assert!(readout.unknown.iter().any(|id| id == "raycast"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     fn read_one_json(raw: &str) -> McpReadout {
         let mut out = McpReadout {

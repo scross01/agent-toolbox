@@ -241,8 +241,15 @@ export function AgentPanel({
         )}
       </div>
 
-      <FoldSection label={`MCP servers · ${agentMcp.length}`}>
-        {agentMcp.length === 0 ? (
+      <FoldSection
+        label={`MCP servers · ${agent.mcp_servers == null ? "unknown" : agentMcp.length}`}
+      >
+        {agent.mcp_servers == null ? (
+          <span className="value plain faint">
+            Unknown — this agent stores its MCP configuration where Agent Toolbox
+            cannot read it, or a source could not be read.
+          </span>
+        ) : agentMcp.length === 0 ? (
           <span className="value plain faint">
             None configured in this agent's own files.
           </span>

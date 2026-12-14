@@ -179,7 +179,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | poolside | `~/.config/poolside/settings.yaml` → `mcp_servers` | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
 | qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |
 | qwen | `~/.qwen/settings.json` → `mcpServers` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) |
-| raycast | none readable: MCP servers live in Raycast's encrypted `main.db` (`mcp_servers` table) | — | missing: the app store is encrypted and not read | [docs](https://manual.raycast.com/ai/model-context-protocol) |
+| raycast | none readable: MCP servers live in Raycast's encrypted `main.db` (`mcp_servers` table) | the store path is probed; nothing is read | missing: the app store is encrypted and not read, so the count is unknown, never zero | [docs](https://manual.raycast.com/ai/model-context-protocol) |
 | roocode | VS Code `…/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | same | match; project `.roo/mcp.json` is out of scope | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/mcp.json` → `mcpServers` | same | match | [docs](https://support.atlassian.com/rovo/docs/connect-to-an-mcp-server-in-rovo-dev-cli/) |
 | smallcode | `~/.config/smallcode/mcp.json` | same | match | [repo](https://github.com/Doorman11991/smallcode) |
@@ -269,9 +269,16 @@ reported as unparseable (unknown), never as zero.
 **Raycast's own store.** Raycast keeps its MCP servers in `main.db`'s
 `mcp_servers` table, inside the SEE-encrypted SQLite files under
 `~/Library/Application Support/com.raycast.macos/` (macOS; the Keychain holds
-the key). The scan does not open them, so Raycast's MCP list is unknown rather
-than empty. Its custom model providers and skills live in plain files and are
-read (see `docs/model-providers.md` and `docs/skills.md`).
+the key). The scan does not open them: `OPAQUE_MCP_SOURCES` in
+`registry/mcp_sources.rs` records the store, the agent's MCP count reads `—`
+(unknown, never zero), and a probe names the store without reading it. Nod is
+the only other agent whose MCP count can read unknown: while its app is closed
+the Postgres database cannot be read, and the reader says so. An agent whose
+vendor documents an MCP surface this build has no reader for (Unsloth's table,
+`mcp-config.json` in Raycast's MCP extension) still shows its known count; a
+single count cannot say "at least N", so those gaps are listed here instead.
+Raycast's custom model providers and skills live in plain files and are read
+(see `docs/model-providers.md` and `docs/skills.md`).
 
 ## Reader shapes
 

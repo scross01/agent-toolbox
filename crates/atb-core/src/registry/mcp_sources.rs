@@ -788,3 +788,24 @@ pub const MCP_BUNDLE_SOURCES: &[McpBundleSource] = &[McpBundleSource {
     owners: &["freebuff"],
     label: "Freebuff Desktop",
 }];
+
+/// A store a vendor keeps its MCP servers in that this product cannot read: an
+/// encrypted app database, never opened. The agent's MCP count is unknown, not
+/// zero. The path is evidence for a probe where it is known; nothing reads it,
+/// and the count is unknown on every platform even where the path is not.
+pub struct OpaqueMcpSource {
+    pub agent: &'static str,
+    pub path: crate::platform::ScanPath,
+    pub reason: &'static str,
+}
+
+pub const OPAQUE_MCP_SOURCES: &[OpaqueMcpSource] = &[
+    // Raycast keeps MCP servers in SEE-encrypted SQLite under its support
+    // directory (the Keychain holds the key). Only the macOS path is
+    // verified; Raycast for Windows exists, so its count is unknown too.
+    OpaqueMcpSource {
+        agent: "raycast",
+        path: macos("Library/Application Support/com.raycast.macos/main.db"),
+        reason: "Raycast keeps MCP servers in an encrypted database Agent Toolbox does not read",
+    },
+];

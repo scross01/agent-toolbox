@@ -229,7 +229,9 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // the modules behind them stay private to this one.
 pub use agents::AGENTS;
 pub use hook_sources::HOOK_SOURCES;
-pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES};
+pub use mcp_sources::{
+    MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES, OPAQUE_MCP_SOURCES,
+};
 pub use overlay::Merged;
 pub use plugin_sources::PLUGIN_SOURCES;
 pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
@@ -1671,6 +1673,17 @@ mod tests {
             assert!(
                 declared.contains(path),
                 "shared_readers names {path:?}, which no MCP or skill source declares"
+            );
+        }
+    }
+
+    #[test]
+    fn every_opaque_mcp_source_names_a_registry_agent() {
+        for source in super::OPAQUE_MCP_SOURCES {
+            assert!(
+                agent(source.agent).is_some(),
+                "opaque MCP source names unknown agent {:?}",
+                source.agent
             );
         }
     }
