@@ -316,6 +316,8 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
     // One finding per real SKILL.md: a shared skill is reached through several
     // copies, and the same file must not be reported once per link.
     let mut secret_scanned: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // One read and one hash per real manifest, however many links reach it.
+    let mut manifests = ManifestCache::default();
 
     for source in tables
         .skills()
@@ -457,7 +459,9 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 continue;
             }
             let manifest = resolved.join("SKILL.md");
-            let Ok(text) = fs::read_to_string(&manifest) else {
+            let Some((text, hash)) =
+                manifests.get(&manifest, || fs::read_to_string(&manifest).ok())
+            else {
                 continue;
             };
 
@@ -466,7 +470,6 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
             let front = parse_frontmatter(&text, &dir_name);
-            let hash = copy_hash(&text);
             let bytes = text.len() as u64;
             let lines = text.lines().count() as u64;
 
@@ -709,6 +712,32 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
     out
 }
 
+/// The text and content hash of a resolved `SKILL.md`, keyed by its path: a
+/// hub skill linked into twenty agents is read and hashed once per scan.
+#[derive(Default)]
+struct ManifestCache {
+    entries: std::collections::HashMap<PathBuf, (std::sync::Arc<str>, String)>,
+}
+
+impl ManifestCache {
+    fn get(
+        &mut self,
+        path: &Path,
+        read: impl FnOnce() -> Option<String>,
+    ) -> Option<(std::sync::Arc<str>, String)> {
+        if let Some(found) = self.entries.get(path) {
+            return Some(found.clone());
+        }
+        let text: std::sync::Arc<str> = read()?.into();
+        let hash = copy_hash(&text);
+        self.entries.insert(
+            path.to_path_buf(),
+            (std::sync::Arc::clone(&text), hash.clone()),
+        );
+        Some((text, hash))
+    }
+}
+
 /// The content identity two copies are compared by. Line endings and runs of
 /// whitespace are not a difference a reader would act on, so they are
 /// normalised away: a Windows checkout or a reformatted copy of the same skill
@@ -826,19 +855,22 @@ fn changed_skill(name: &str, source: &crate::model::InstallSource, dir: &Path) -
 pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
     let wanted = paths::expand(path);
     let readout = read_all(&registry::tables());
+    find_copy(&readout, &wanted)
+}
 
+fn find_copy(readout: &SkillsReadout, wanted: &Path) -> Result<(Skill, SkillCopy), String> {
     for skill in &readout.skills {
         if let Some(index) = skill
             .copies
             .iter()
-            .position(|copy| paths::expand(&copy.dir) == wanted)
+            .position(|copy| paths::expand(&copy.dir).as_path() == wanted)
         {
             return Ok((skill.clone(), skill.copies[index].clone()));
         }
     }
 
     // A link is never matched by its target here: the request named one row.
-    let canonical = fs::canonicalize(&wanted).ok();
+    let canonical = fs::canonicalize(wanted).ok();
     for skill in &readout.skills {
         if let Some(index) = skill.copies.iter().position(|copy| {
             !copy.is_symlink
@@ -850,7 +882,7 @@ pub fn copy_at(path: &str) -> Result<(Skill, SkillCopy), String> {
         }
     }
 
-    Err(format!("no skill copy at {}", paths::display(&wanted)))
+    Err(format!("no skill copy at {}", paths::display(wanted)))
 }
 
 /// Whether a path belongs to a vendor's shipped library. By convention that is

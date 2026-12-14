@@ -436,3 +436,27 @@ fn line_endings_and_extra_spaces_do_not_read_as_drift() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+/// The manifest cache reads and hashes one real path once, however many links
+/// reach it.
+#[test]
+fn a_manifest_is_read_and_hashed_once() {
+    let mut cache = ManifestCache::default();
+    let mut reads = 0;
+    let path = Path::new("/home/u/.agents/skills/x/SKILL.md");
+    let first = cache.get(path, || {
+        reads += 1;
+        Some("---\nname: x\n---\n".into())
+    });
+    let second = cache.get(path, || {
+        reads += 1;
+        Some("changed".into())
+    });
+    assert_eq!(reads, 1, "the second read is a cache hit");
+    assert_eq!(first.unwrap().1, second.unwrap().1);
+    let _ = cache.get(Path::new("/home/u/other/SKILL.md"), || {
+        reads += 1;
+        Some("y".into())
+    });
+    assert_eq!(reads, 2, "a different path is a miss");
+}
