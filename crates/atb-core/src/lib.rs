@@ -10,6 +10,7 @@ pub mod detect;
 pub mod edit;
 pub mod extensions;
 pub mod findings;
+pub mod ignore;
 pub mod jsonc;
 pub mod mcp;
 pub mod model;
