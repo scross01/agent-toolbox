@@ -87,17 +87,18 @@ export interface Loaded {
   source: "tauri" | "server" | "static" | "demo" | "empty";
 }
 
-export async function loadSnapshot(): Promise<Loaded> {
+/// `fresh` is the explicit Rescan: it bypasses the shell's snapshot cache.
+export async function loadSnapshot(fresh = false): Promise<Loaded> {
   if (tauri()) {
     try {
-      const snapshot = await invokeShell<Snapshot>("snapshot");
+      const snapshot = await invokeShell<Snapshot>("snapshot", { fresh });
       return { snapshot, source: "tauri" };
     } catch {
       /* fall through to HTTP */
     }
   }
 
-  const served = await getJson<Snapshot>("/api/snapshot");
+  const served = await getJson<Snapshot>(`/api/snapshot${fresh ? "?fresh=1" : ""}`);
   if (served) {
     dropTokenFromUrl();
     return { snapshot: served, source: "server" };

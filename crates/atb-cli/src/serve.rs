@@ -7,7 +7,6 @@
 //! travel as file contents.
 
 use atb_core::edit::{PendingPlans, ShellError};
-use atb_core::scan;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -60,6 +59,7 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
     println!("atb: the API needs this run's token; it is not stored anywhere");
 
     let pending: Arc<PendingPlans> = Arc::new(PendingPlans::new());
+    let cache: Arc<atb_core::cache::SnapshotCache> = Arc::new(Default::default());
     let active = Arc::new(AtomicUsize::new(0));
 
     for stream in listener.incoming() {
@@ -78,13 +78,14 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
         }
         let dir = dir.clone();
         let pending = Arc::clone(&pending);
+        let cache = Arc::clone(&cache);
         let active = Arc::clone(&active);
         let token = token.clone();
         std::thread::spawn(move || {
             // The guard releases the slot even if a handler panics, so one bad
             // request cannot shrink the cap for the life of the process.
             let _slot = Slot(active);
-            let _ = handle(stream, &dir, &pending, port, &token);
+            let _ = handle(stream, &dir, &pending, &cache, port, &token);
         });
     }
     0
@@ -125,6 +126,7 @@ fn handle(
     mut stream: TcpStream,
     dir: &Path,
     pending: &Arc<PendingPlans>,
+    cache: &Arc<atb_core::cache::SnapshotCache>,
     port: u16,
     token: &str,
 ) -> std::io::Result<()> {
@@ -236,7 +238,7 @@ fn handle(
         content_type,
         authorization,
     };
-    let (status, payload) = route(&request, dir, pending, port, token);
+    let (status, payload) = route(&request, dir, pending, cache, port, token);
     respond(&mut stream, status, &payload)
 }
 
@@ -244,6 +246,7 @@ fn route(
     request: &Request,
     dir: &Path,
     pending: &Arc<PendingPlans>,
+    cache: &Arc<atb_core::cache::SnapshotCache>,
     port: u16,
     token: &str,
 ) -> (u16, Response) {
@@ -274,10 +277,20 @@ fn route(
 
     if method == "GET" {
         return match path {
-            "/api/snapshot" | "/snapshot.json" => (
-                200,
-                Response::json(&scan::scan_with_usage(atb_core::usage::fetch())),
-            ),
+            "/api/snapshot" | "/snapshot.json" => {
+                // The explicit Rescan asks for fresh; everything else reads the
+                // cache the app's own writes invalidate.
+                let snapshot = if request
+                    .path
+                    .split_once('?')
+                    .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "fresh=1"))
+                {
+                    cache.fresh()
+                } else {
+                    cache.get()
+                };
+                (200, Response::json(&*snapshot))
+            }
             // The snapshot already carries usage. This route stays for a client
             // that wants only that resource, without a scan.
             "/api/usage" => (200, Response::json(&atb_core::usage::fetch())),
@@ -319,7 +332,11 @@ fn route(
         // A deliberate start, never part of a scan. The core runs the same
         // command the CLI does, so the two shells cannot diverge.
         "/api/usage/start" => match atb_core::usage::start_daemon() {
-            Ok(()) => (200, Response::json(&serde_json::json!({ "started": true }))),
+            Ok(()) => {
+                // The snapshot carries usage: a started daemon changes it.
+                cache.invalidate();
+                (200, Response::json(&serde_json::json!({ "started": true })))
+            }
             Err(error) => (
                 500,
                 Response::error(&atb_core::secrets::redact_text(&error)),
@@ -330,7 +347,10 @@ fn route(
                 return (400, Response::error("body is not a config request"));
             };
             match atb_core::config::save(&request) {
-                Ok(()) => (200, Response::json(&atb_core::config::view())),
+                Ok(()) => {
+                    cache.invalidate();
+                    (200, Response::json(&atb_core::config::view()))
+                }
                 Err(error) => (400, Response::error(&error)),
             }
         }
@@ -341,7 +361,10 @@ fn route(
                 return (400, Response::error("body is not an ignore request"));
             };
             match atb_core::ignore::set(&request) {
-                Ok(entries) => (200, Response::json(&entries)),
+                Ok(entries) => {
+                    cache.invalidate();
+                    (200, Response::json(&entries))
+                }
                 Err(error) => (400, Response::error(&error)),
             }
         }
@@ -417,15 +440,18 @@ fn route(
                 return (400, Response::error("body is not an apply request"));
             };
             match pending.apply(&request.id) {
-                Ok(applied) => (
-                    200,
-                    Response::json(&serde_json::json!({
-                        "applied": true,
-                        "id": applied.id,
-                        "target": applied.target,
-                        "backup": applied.backup,
-                    })),
-                ),
+                Ok(applied) => {
+                    cache.invalidate();
+                    (
+                        200,
+                        Response::json(&serde_json::json!({
+                            "applied": true,
+                            "id": applied.id,
+                            "target": applied.target,
+                            "backup": applied.backup,
+                        })),
+                    )
+                }
                 // A spent id is the client's mistake; a write that failed is ours.
                 Err(error @ ShellError::Message { .. }) => (404, Response::shell_error(&error)),
                 Err(error @ ShellError::Io { .. }) => (500, Response::shell_error(&error)),
@@ -434,7 +460,13 @@ fn route(
         // The journal and the undo the CLI already exposes: read-only until a
         // plan was applied, and undo consumes the entry.
         "/api/journal" => journal_response(&atb_core::write::data_dir()),
-        "/api/undo" => undo_response(body, &atb_core::write::data_dir()),
+        "/api/undo" => {
+            let answer = undo_response(body, &atb_core::write::data_dir());
+            if answer.0 == 200 {
+                cache.invalidate();
+            }
+            answer
+        }
         _ => (404, Response::error("not found")),
     }
 }
@@ -815,8 +847,9 @@ mod tests {
     fn the_route_gate_refuses_before_it_serves() {
         let dir = scratch_ui("route");
         let pending = std::sync::Arc::new(atb_core::edit::PendingPlans::new());
+        let cache = std::sync::Arc::new(atb_core::cache::SnapshotCache::default());
         let status =
-            |request: &super::Request| super::route(request, &dir, &pending, 7901, "tok").0;
+            |request: &super::Request| super::route(request, &dir, &pending, &cache, 7901, "tok").0;
 
         let mut unauth = request("GET", "/api/snapshot", b"");
         unauth.authorization = None;
@@ -863,6 +896,7 @@ mod tests {
         use std::io::{Read, Write};
         let dir = scratch_ui("bounds");
         let pending = std::sync::Arc::new(atb_core::edit::PendingPlans::new());
+        let cache = std::sync::Arc::new(atb_core::cache::SnapshotCache::default());
 
         // The client writes exactly what the server will read (no unread bytes
         // at close), so the response is never discarded by a reset.
@@ -882,7 +916,7 @@ mod tests {
                 response
             });
             let (stream, _) = listener.accept().unwrap();
-            super::handle(stream, &dir, &pending, port, "tok").unwrap();
+            super::handle(stream, &dir, &pending, &cache, port, "tok").unwrap();
             client.join().unwrap()
         };
 

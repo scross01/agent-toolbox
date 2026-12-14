@@ -168,14 +168,14 @@ export default function App() {
     });
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (fresh = false) => {
     const mine = ++scanGeneration.current;
     setScanning(true);
     try {
       // The snapshot already carries usage, read once by the core. Only the
       // per-agent `monitored` flag is added here, from that same answer; asking
       // Agents View again would double every probe on open.
-      const next = await loadSnapshot();
+      const next = await loadSnapshot(fresh);
       if (mine !== scanGeneration.current) return;
       setLoaded(
         next.snapshot.usage
@@ -473,7 +473,7 @@ export default function App() {
         </nav>
         <div className="rail-foot">
           <span>{scanning ? "Scanning…" : "No scan yet"}</span>
-          <button className="iconbtn" onClick={refresh} disabled={scanning}>
+          <button className="iconbtn" onClick={() => void refresh(true)} disabled={scanning}>
             {scanning ? "Scanning…" : "Retry"}
           </button>
         </div>
@@ -508,7 +508,7 @@ export default function App() {
           Agent Toolbox could not read this machine. Run <code>atb serve</code> or open the
           desktop app, then retry.
         </p>
-        <button className="btn primary" onClick={refresh} disabled={scanning}>
+        <button className="btn primary" onClick={() => void refresh(true)} disabled={scanning}>
           {scanning ? "Retrying…" : "Retry"}
         </button>
       </div>,
@@ -523,7 +523,7 @@ export default function App() {
     selection,
     onSelect: select,
     onToggleServer: startToggle,
-    onRescan: refresh,
+    onRescan: () => void refresh(true),
     onNavigate: goTo,
     onOpenHistory: () => setHistoryOpen(true),
     onSetIgnored: (target: IgnoredFinding, ignored: boolean) =>
@@ -653,7 +653,7 @@ export default function App() {
           <button
             className="iconbtn"
             style={{ alignSelf: "flex-start", paddingLeft: 0 }}
-            onClick={refresh}
+            onClick={() => void refresh(true)}
             disabled={scanning}
           >
             {scanning ? "Scanning…" : "Rescan"}
@@ -710,7 +710,7 @@ export default function App() {
           snapshot={snapshot}
           onClose={() => setPalette(false)}
           onNavigate={goTo}
-          onRescan={refresh}
+          onRescan={() => void refresh(true)}
         />
       ) : null}
 

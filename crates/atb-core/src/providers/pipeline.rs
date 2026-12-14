@@ -5,6 +5,14 @@ use super::*;
 
 /// Read every declared provider source from one registry table.
 pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
+    read_all_with(tables, &crate::cache::FileCache::default())
+}
+
+/// The same read, sharing one file cache with the other readers of a scan.
+pub fn read_all_with(
+    tables: &registry::Merged,
+    files: &crate::cache::FileCache,
+) -> ProviderReadout {
     let mut raw: Vec<Raw> = Vec::new();
     let mut findings: Vec<Finding> = Vec::new();
     let mut probes: Vec<Probe> = Vec::new();
@@ -123,7 +131,7 @@ pub fn read_all(tables: &registry::Merged) -> ProviderReadout {
             continue;
         }
 
-        let text = match fs::read_to_string(&path) {
+        let text = match files.read_to_string(&path) {
             Ok(text) => {
                 probes.push(Probe {
                     path: display.clone(),

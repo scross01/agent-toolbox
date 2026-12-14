@@ -263,19 +263,25 @@ struct Claim<'a> {
     category: FindingCategory,
 }
 
+/// The three sinks one source read writes to.
+struct Sinks<'a> {
+    probes: &'a mut Vec<Probe>,
+    findings: &'a mut Vec<Finding>,
+    unknown: &'a mut Vec<String>,
+}
+
 fn read_source(
-    probes: &mut Vec<Probe>,
-    findings: &mut Vec<Finding>,
-    unknown: &mut Vec<String>,
+    sinks: &mut Sinks<'_>,
     label: &str,
     noun: &str,
     path: &Path,
     claim: Claim,
+    files: &crate::cache::FileCache,
 ) -> Option<FileRead> {
     let display = crate::paths::display(path);
-    match fs::read_to_string(path) {
+    match files.read_to_string(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            probes.push(Probe {
+            sinks.probes.push(Probe {
                 path: display,
                 label: label.to_string(),
                 result: ProbeResult::Absent,
@@ -284,27 +290,27 @@ fn read_source(
             None
         }
         Ok(raw) => {
-            let probe_at = probes.len();
-            probes.push(Probe {
+            let probe_at = sinks.probes.len();
+            sinks.probes.push(Probe {
                 path: display.clone(),
                 label: label.to_string(),
                 result: ProbeResult::Found,
                 detail: None,
             });
             Some(FileRead {
-                raw,
+                raw: raw.to_string(),
                 display,
                 probe_at,
             })
         }
         Err(err) => {
-            probes.push(Probe {
+            sinks.probes.push(Probe {
                 path: display.clone(),
                 label: label.to_string(),
                 result: ProbeResult::Unreadable,
                 detail: Some(err.to_string()),
             });
-            findings.push(
+            sinks.findings.push(
                 Finding::new(
                     claim.category,
                     FindingKind::ConfigUnreadable,
@@ -316,7 +322,7 @@ fn read_source(
                 .about(claim.owners.iter().copied())
                 .targeting(FindingTarget::File { path: display }),
             );
-            note_unknown(unknown, claim.owners);
+            note_unknown(sinks.unknown, claim.owners);
             None
         }
     }
@@ -573,6 +579,14 @@ fn push_plugin_maps(
 }
 
 pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
+    read_plugins_with(tables, &crate::cache::FileCache::default())
+}
+
+/// The same read, sharing one file cache with the other readers of a scan.
+pub fn read_plugins_with(
+    tables: &registry::Merged,
+    files: &crate::cache::FileCache,
+) -> PluginReadout {
     let mut out = PluginReadout {
         plugins: Vec::new(),
         findings: Vec::new(),
@@ -597,9 +611,11 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
         }
 
         let Some(file) = read_source(
-            &mut out.probes,
-            &mut out.findings,
-            &mut out.unknown,
+            &mut Sinks {
+                probes: &mut out.probes,
+                findings: &mut out.findings,
+                unknown: &mut out.unknown,
+            },
             source.label,
             "plugins",
             &path,
@@ -607,6 +623,7 @@ pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
                 owners: source.owners,
                 category: FindingCategory::Plugin,
             },
+            files,
         ) else {
             continue;
         };
@@ -1170,11 +1187,14 @@ fn read_hook_file(
     path: &Path,
     syntax: Syntax,
     format: HookFormat,
+    files: &crate::cache::FileCache,
 ) -> bool {
     let Some(file) = read_source(
-        &mut out.probes,
-        &mut out.findings,
-        &mut out.unknown,
+        &mut Sinks {
+            probes: &mut out.probes,
+            findings: &mut out.findings,
+            unknown: &mut out.unknown,
+        },
         source.label,
         "hooks",
         path,
@@ -1182,6 +1202,7 @@ fn read_hook_file(
             owners: source.owners,
             category: FindingCategory::Hook,
         },
+        files,
     ) else {
         return false;
     };
@@ -1213,11 +1234,18 @@ fn read_hook_file(
 /// One Hermes gateway hook manifest: `HOOK.yaml` names the events, and the
 /// handler is code rather than a command. The directory is trusted by
 /// placement, so a valid manifest is an enabled row.
-fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, path: &Path) {
+fn read_event_manifest(
+    out: &mut HookReadout,
+    source: &registry::HookSource,
+    path: &Path,
+    files: &crate::cache::FileCache,
+) {
     let Some(file) = read_source(
-        &mut out.probes,
-        &mut out.findings,
-        &mut out.unknown,
+        &mut Sinks {
+            probes: &mut out.probes,
+            findings: &mut out.findings,
+            unknown: &mut out.unknown,
+        },
         source.label,
         "hooks",
         path,
@@ -1225,6 +1253,7 @@ fn read_event_manifest(out: &mut HookReadout, source: &registry::HookSource, pat
             owners: source.owners,
             category: FindingCategory::Hook,
         },
+        files,
     ) else {
         return;
     };
@@ -1287,6 +1316,7 @@ fn read_hook_directory(
     source: &registry::HookSource,
     path: &Path,
     display: &str,
+    files: &crate::cache::FileCache,
 ) {
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
@@ -1348,7 +1378,14 @@ fn read_hook_directory(
                 if child.extension().and_then(|extension| extension.to_str()) != Some("json") {
                     continue;
                 }
-                read_hook_file(out, source, &child, Syntax::Json, HookFormat::JsonNested);
+                read_hook_file(
+                    out,
+                    source,
+                    &child,
+                    Syntax::Json,
+                    HookFormat::JsonNested,
+                    files,
+                );
             }
             HookFormat::YamlEventDirectory => {
                 if !child.is_dir()
@@ -1357,7 +1394,7 @@ fn read_hook_directory(
                 {
                     continue;
                 }
-                read_event_manifest(out, source, &child.join("HOOK.yaml"));
+                read_event_manifest(out, source, &child.join("HOOK.yaml"), files);
             }
             _ => unreachable!(),
         }
@@ -1365,6 +1402,11 @@ fn read_hook_directory(
 }
 
 pub fn read_hooks(tables: &registry::Merged) -> HookReadout {
+    read_hooks_with(tables, &crate::cache::FileCache::default())
+}
+
+/// The same read, sharing one file cache with the other readers of a scan.
+pub fn read_hooks_with(tables: &registry::Merged, files: &crate::cache::FileCache) -> HookReadout {
     let mut out = HookReadout {
         hooks: Vec::new(),
         findings: Vec::new(),
@@ -1384,7 +1426,7 @@ pub fn read_hooks(tables: &registry::Merged) -> HookReadout {
         match source.format {
             HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => {
                 let display = crate::paths::display(&path);
-                read_hook_directory(&mut out, source, &path, &display);
+                read_hook_directory(&mut out, source, &path, &display, files);
             }
             format => {
                 let syntax = match format {
@@ -1397,7 +1439,7 @@ pub fn read_hooks(tables: &registry::Merged) -> HookReadout {
                     HookFormat::YamlNested => Syntax::Yaml,
                     HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => unreachable!(),
                 };
-                read_hook_file(&mut out, source, &path, syntax, format);
+                read_hook_file(&mut out, source, &path, syntax, format, files);
             }
         }
     }

@@ -36,7 +36,7 @@ use read::*;
 use readers::*;
 
 pub use endpoint::{canonical_endpoint, normalize_endpoint};
-pub use pipeline::read_all;
+pub use pipeline::{read_all, read_all_with};
 
 pub struct ProviderReadout {
     /// Providers grouped by normalised endpoint (or declared name).

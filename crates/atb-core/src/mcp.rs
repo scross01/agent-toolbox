@@ -25,7 +25,6 @@ use crate::model::{
     Finding, FindingCategory, FindingKind, FindingTarget, McpServer, Probe, ProbeResult, Provenance,
 };
 use crate::registry::{self, McpDbKind, McpFormat};
-use std::fs;
 
 pub struct McpReadout {
     pub servers: Vec<McpServer>,
@@ -74,16 +73,29 @@ impl Scope<'_> {
 /// Read every source from one registry table. A scan passes the table it holds,
 /// so a reload on another thread cannot swap a row's truth mid-scan.
 pub fn read_all(tables: &registry::Merged) -> McpReadout {
-    read_with(tables, Scope::All)
+    read_all_with(tables, &crate::cache::FileCache::default())
+}
+
+/// The same read, sharing one file cache with the other readers of a scan.
+pub fn read_all_with(tables: &registry::Merged, files: &crate::cache::FileCache) -> McpReadout {
+    read_with(tables, Scope::All, files)
 }
 
 /// Read only the sources that resolve to `file`: one row's file, not every
 /// agent's MCP configuration.
 pub fn read_one_file(tables: &registry::Merged, file: &std::path::Path) -> McpReadout {
-    read_with(tables, Scope::File(file))
+    read_with(
+        tables,
+        Scope::File(file),
+        &crate::cache::FileCache::default(),
+    )
 }
 
-fn read_with(tables: &registry::Merged, scope: Scope<'_>) -> McpReadout {
+fn read_with(
+    tables: &registry::Merged,
+    scope: Scope<'_>,
+    files: &crate::cache::FileCache,
+) -> McpReadout {
     let mut out = McpReadout {
         servers: Vec::new(),
         findings: Vec::new(),
@@ -103,7 +115,7 @@ fn read_with(tables: &registry::Merged, scope: Scope<'_>) -> McpReadout {
             continue;
         }
         let Some((raw, display, probe_at)) =
-            read_file(&mut out, source.label, &path, source.owners)
+            read_file(&mut out, source.label, &path, source.owners, files)
         else {
             continue;
         };
@@ -178,7 +190,7 @@ fn read_with(tables: &registry::Merged, scope: Scope<'_>) -> McpReadout {
             continue;
         }
         let Some((raw, display, probe_at)) =
-            read_file(&mut out, source.label, &path, source.owners)
+            read_file(&mut out, source.label, &path, source.owners, files)
         else {
             continue;
         };
@@ -429,11 +441,12 @@ fn read_file(
     label: &str,
     path: &std::path::Path,
     owners: &[&str],
+    files: &crate::cache::FileCache,
 ) -> Option<(String, String, usize)> {
     let display = crate::paths::display(path);
     // Read first: a metadata error (a parent the process cannot reach) is not
     // the same fact as a file that is not there, and must not become "absent".
-    match fs::read_to_string(path) {
+    match files.read_to_string(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             out.probes.push(Probe {
                 path: display,
@@ -451,7 +464,7 @@ fn read_file(
                 result: ProbeResult::Found,
                 detail: None,
             });
-            Some((raw, display, probe_at))
+            Some((raw.to_string(), display, probe_at))
         }
         Err(err) => {
             out.probes.push(Probe {

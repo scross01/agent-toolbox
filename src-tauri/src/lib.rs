@@ -6,7 +6,6 @@
 //! neither belongs on the thread that keeps the window responsive.
 
 use atb_core::edit::{PendingPlans, ShellError};
-use atb_core::scan;
 use std::process::Command;
 use std::sync::Arc;
 
@@ -23,10 +22,23 @@ where
 }
 
 #[tauri::command]
-async fn snapshot() -> Result<atb_core::model::Snapshot, ShellError> {
+async fn snapshot(
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
+    fresh: Option<bool>,
+) -> Result<atb_core::model::Snapshot, ShellError> {
     // Usage is read with the scan so the findings the window shows are the same
-    // ones `atb doctor` computes from the same sessions.
-    blocking(|| Ok(scan::scan_with_usage(atb_core::usage::fetch()))).await
+    // ones `atb doctor` computes from the same sessions. A Rescan asks for
+    // fresh; everything else reads the cache the app's writes invalidate.
+    let cache = cache.inner().clone();
+    blocking(move || {
+        let snapshot = if fresh.unwrap_or(false) {
+            cache.fresh()
+        } else {
+            cache.get()
+        };
+        Ok((*snapshot).clone())
+    })
+    .await
 }
 
 /// The usage resource on its own, for a caller that does not need a scan. The
@@ -110,19 +122,19 @@ async fn skill_verify(
 #[tauri::command]
 async fn mcp_apply(
     state: tauri::State<'_, Arc<PendingPlans>>,
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
     request: atb_core::edit::ApplyRequest,
 ) -> Result<serde_json::Value, ShellError> {
     let plans = state.inner().clone();
-    blocking(move || plans.apply(&request.id))
-        .await
-        .map(|applied| {
-            serde_json::json!({
-                "applied": true,
-                "id": applied.id,
-                "target": applied.target,
-                "backup": applied.backup,
-            })
-        })
+    let cache = cache.inner().clone();
+    let applied = blocking(move || plans.apply(&request.id)).await?;
+    cache.invalidate();
+    Ok(serde_json::json!({
+        "applied": true,
+        "id": applied.id,
+        "target": applied.target,
+        "backup": applied.backup,
+    }))
 }
 
 /// Every reversible write this machine has applied, newest last.
@@ -133,15 +145,27 @@ async fn journal() -> Result<Vec<atb_core::write::JournalEntry>, ShellError> {
 
 /// Undo one applied plan by id, or the newest when `id` is None.
 #[tauri::command]
-async fn undo_write(id: Option<String>) -> Result<usize, ShellError> {
-    blocking(move || atb_core::write::undo(id.as_deref()).map_err(ShellError::from_io)).await
+async fn undo_write(
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
+    id: Option<String>,
+) -> Result<usize, ShellError> {
+    let cache = cache.inner().clone();
+    let undone =
+        blocking(move || atb_core::write::undo(id.as_deref()).map_err(ShellError::from_io)).await?;
+    cache.invalidate();
+    Ok(undone)
 }
 
 /// Start the Agents View daemon. A deliberate click, never a scan side effect;
 /// the core owns the command line so this cannot drift from the CLI.
 #[tauri::command]
-async fn start_agents_view() -> Result<(), ShellError> {
-    blocking(|| atb_core::usage::start_daemon().map_err(ShellError::from_message)).await
+async fn start_agents_view(
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
+) -> Result<(), ShellError> {
+    let cache = cache.inner().clone();
+    blocking(|| atb_core::usage::start_daemon().map_err(ShellError::from_message)).await?;
+    cache.invalidate();
+    Ok(())
 }
 
 /// Show a path in the desktop's file manager. The path comes from a scan row,
@@ -205,22 +229,31 @@ async fn config() -> Result<atb_core::config::ConfigView, ShellError> {
 
 #[tauri::command]
 async fn save_config(
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
     request: atb_core::config::SaveConfigRequest,
 ) -> Result<atb_core::config::ConfigView, ShellError> {
-    blocking(move || {
+    let cache = cache.inner().clone();
+    let view = blocking(move || {
         atb_core::config::save(&request).map_err(ShellError::from_message)?;
         Ok(atb_core::config::view())
     })
-    .await
+    .await?;
+    cache.invalidate();
+    Ok(view)
 }
 
 /// Mark one finding ignored or restore it. The store is the user's own file,
 /// written through the backup-and-undo path like any other setting.
 #[tauri::command]
 async fn ignore_finding(
+    cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
     request: atb_core::ignore::IgnoreRequest,
 ) -> Result<Vec<atb_core::model::IgnoredFinding>, ShellError> {
-    blocking(move || atb_core::ignore::set(&request).map_err(ShellError::from_message)).await
+    let cache = cache.inner().clone();
+    let entries =
+        blocking(move || atb_core::ignore::set(&request).map_err(ShellError::from_message)).await?;
+    cache.invalidate();
+    Ok(entries)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -231,6 +264,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .manage(Arc::new(PendingPlans::new()))
+        .manage(Arc::new(atb_core::cache::SnapshotCache::default()))
         .invoke_handler(tauri::generate_handler![
             snapshot,
             usage,

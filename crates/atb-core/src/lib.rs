@@ -4,6 +4,7 @@
 //! commands are thin callers of this crate, so the two surfaces cannot disagree
 //! about what is installed. Nothing in the UI layer parses a config file.
 
+pub mod cache;
 pub mod config;
 pub mod desktop;
 pub mod detect;

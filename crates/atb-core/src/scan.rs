@@ -59,13 +59,16 @@ fn scan_with(
     started: Instant,
 ) -> Snapshot {
     let agents = detect::detect_all(&tables, usage.as_ref());
-    let mcp_readout = mcp::read_all(&tables);
+    // One file cache for this scan: a config several readers declare is read
+    // once. It lives no longer than this call, so an edit is never stale.
+    let files = crate::cache::FileCache::default();
+    let mcp_readout = mcp::read_all_with(&tables, &files);
     let skills_readout = skills::read_all(&tables);
     let builtin_readout = skills::read_builtin();
-    let provider_readout = providers::read_all(&tables);
+    let provider_readout = providers::read_all_with(&tables, &files);
     let extension_readout = ExtensionReadout {
-        plugins: extensions::read_plugins(&tables),
-        hooks: extensions::read_hooks(&tables),
+        plugins: extensions::read_plugins_with(&tables, &files),
+        hooks: extensions::read_hooks_with(&tables, &files),
     };
     // The user's ignore list is read once, before findings are assembled. A
     // store that cannot be read suppresses nothing and becomes a probe.
@@ -342,13 +345,17 @@ fn forget_readers_that_are_absent(
 }
 
 pub fn hostname() -> String {
-    std::process::Command::new("hostname")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "this machine".to_string())
+    static HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        std::process::Command::new("hostname")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "this machine".to_string())
+    })
+    .clone()
 }
 
 /// ISO-8601 UTC, computed without a date dependency.
