@@ -8,49 +8,6 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-/// The userinfo part of a URL is a credential in plain sight
-/// (`mongodb://user:token@host`). Replaced rather than parsed: a URL with no
-/// userinfo is returned unchanged, and only the authority is examined, so an
-/// `@` in a path is left alone.
-fn scrub_url(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_string();
-    };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let mut clean = match rest[..authority_end].rfind('@') {
-        Some(at) if at > 0 => format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..]),
-        _ => url.to_string(),
-    };
-    // A signed URL carries its grant in the query. Keep the parameter names so
-    // the endpoint still reads, and replace every credential-shaped value.
-    if let Some((base, query)) = clean.split_once('?') {
-        let (query, fragment) = query
-            .split_once('#')
-            .map(|(query, fragment)| (query, format!("#{fragment}")))
-            .unwrap_or((query, String::new()));
-        let params: Vec<String> = query
-            .split('&')
-            .map(|pair| {
-                let Some((key, value)) = pair.split_once('=') else {
-                    return pair.to_string();
-                };
-                let key_name = key.to_ascii_lowercase();
-                let credential = secrets::is_secret_key(key)
-                    || key_name.contains("sig")
-                    || key_name.contains("key")
-                    || secrets::looks_secret(value);
-                if credential && !value.is_empty() {
-                    format!("{key}={}", secrets::REDACTED)
-                } else {
-                    pair.to_string()
-                }
-            })
-            .collect();
-        clean = format!("{base}?{}{fragment}", params.join("&"));
-    }
-    clean
-}
-
 /// A flag whose value is a credential by name: `--token`, `--api-key`. The
 /// names come from the same list `secrets` uses, so a new flag there arrives
 /// here too.
@@ -71,7 +28,7 @@ fn scrub_arg(arg: &str) -> String {
     if secrets::looks_secret(arg) {
         return secrets::redact();
     }
-    scrub_url(arg)
+    secrets::redact_url(arg)
 }
 
 /// Every argument, with one rule: a credential flag takes the next argument as
@@ -1149,7 +1106,7 @@ pub(super) fn normalise(
         }
     });
     let args = scrub_argv(&entry.args);
-    let url = entry.url.map(|url| scrub_url(&url));
+    let url = entry.url.map(|url| secrets::redact_url(&url));
 
     // The panel shows the declaration as the file writes it, key order and
     // comments inside it included. A row with no text to quote (a database) or

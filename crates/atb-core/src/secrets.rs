@@ -132,7 +132,12 @@ pub fn looks_secret(value: &str) -> bool {
 }
 
 pub fn is_secret(key: &str, value: &str) -> bool {
-    is_secret_key(key) || looks_secret(value)
+    // A field named exactly `key` carries no qualifier, so its value decides:
+    // only a long opaque token counts, not prose or a path. `cache_key` and
+    // `sort_key` are not in this family.
+    let words = key_words(key);
+    let bare_key = words.len() == 1 && words[0] == "key";
+    is_secret_key(key) || looks_secret(value) || (bare_key && opaque_token(value))
 }
 
 /// A credential found in text, named without its value.
@@ -300,10 +305,13 @@ fn plausible(value: &str) -> bool {
     true
 }
 
-/// A credential by shape alone: an auth scheme or a known token prefix.
+/// A credential by shape alone: an auth scheme, a known token prefix, or a
+/// capability URL whose path is the credential.
 fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
     for scheme in ["Bearer ", "Basic "] {
-        if let Some(at) = line.find(scheme) {
+        let mut search = 0;
+        while let Some(offset) = line[search..].find(scheme) {
+            let at = search + offset;
             let value = take_value(&line[at..]);
             if plausible(value) {
                 return Some(PlaintextSecret {
@@ -312,13 +320,16 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
                     line: 0,
                 });
             }
+            search = at + scheme.len();
         }
     }
     for prefix in SECRET_PREFIXES
         .iter()
         .filter(|prefix| !prefix.ends_with(' '))
     {
-        if let Some(at) = line.find(prefix) {
+        let mut search = 0;
+        while let Some(offset) = line[search..].find(prefix) {
+            let at = search + offset;
             // A prefix only counts at the start of a value, not inside a word.
             // `/` is deliberately absent: `~/models/sk-…/weights` is a path
             // segment, not a credential.
@@ -327,20 +338,51 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
                     line[..at].chars().next_back(),
                     Some(' ' | '"' | '\'' | '=' | ':' | '(' | '[' | ',')
                 );
-            if !starts_value {
-                continue;
+            if starts_value {
+                let value = take_value(&line[at..]);
+                if plausible(value) {
+                    return Some(PlaintextSecret {
+                        field: field.to_string(),
+                        kind: classify(prefix),
+                        line: 0,
+                    });
+                }
             }
-            let value = take_value(&line[at..]);
-            if plausible(value) {
-                return Some(PlaintextSecret {
-                    field: field.to_string(),
-                    kind: classify(prefix),
-                    line: 0,
-                });
-            }
+            search = at + prefix.len();
         }
     }
-    None
+    capability_url(line).map(|kind| PlaintextSecret {
+        field: field.to_string(),
+        kind,
+        line: 0,
+    })
+}
+
+/// A URL whose path itself is the credential (webhook / bot endpoints).
+fn capability_url(line: &str) -> Option<&'static str> {
+    const HOSTS: &[(&str, &str)] = &[
+        ("hooks.slack.com/services/", "slack webhook"),
+        ("discord.com/api/webhooks/", "discord webhook"),
+        ("discordapp.com/api/webhooks/", "discord webhook"),
+        ("webhook.office.com/", "teams webhook"),
+        ("api.telegram.org/bot", "telegram bot token"),
+    ];
+    HOSTS
+        .iter()
+        .find(|(needle, _)| line.contains(needle))
+        .map(|(_, kind)| *kind)
+}
+
+/// A long unbroken token: base64url/hex-ish, with no '/', so a filesystem path
+/// is never mistaken for one.
+fn opaque_token(value: &str) -> bool {
+    let v = value.trim().trim_matches(['"', '\'', ',']);
+    v.len() >= 20
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '='))
+        && v.chars().any(|c| c.is_ascii_digit())
+        && v.chars()
+            .any(|c| c.is_ascii_uppercase() || c.is_ascii_lowercase())
 }
 
 /// Credential-shaped values in a block of text, one per line at most. The
@@ -732,6 +774,26 @@ fn redact_query_pairs(text: &str) -> String {
     out
 }
 
+/// The credential-bearing parts of a URL, replaced: userinfo in the authority
+/// (`scheme://user:token@host`) and credential-shaped query values. A URL with
+/// neither is returned unchanged, and an `@` in the path is left alone.
+pub fn redact_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let mut clean = match rest[..authority_end].rfind('@') {
+        Some(at) if at > 0 => format!("{scheme}://{REDACTED}{}", &rest[at..]),
+        _ => url.to_string(),
+    };
+    // A signed URL carries its grant in the query. The one query rule keeps the
+    // parameter names and replaces credential-shaped values.
+    if clean.contains('?') {
+        clean = redact_query_pairs(&clean);
+    }
+    clean
+}
+
 fn redact_line(line: &str) -> String {
     let line = redact_json_pairs(line);
     let line = redact_query_pairs(&line);
@@ -756,33 +818,41 @@ fn redact_line(line: &str) -> String {
         }
     }
 
-    // 2. A credential by shape anywhere on the line.
+    // 2. A credential by shape anywhere on the line. Every occurrence is
+    //    considered: a decoy earlier in the line must not hide a later token.
     let mut out = line.to_string();
-    for prefix in ["Bearer ", "Basic "] {
-        if let Some(index) = out.find(prefix) {
-            let start = index + prefix.len();
+    for scheme in ["Bearer ", "Basic "] {
+        let mut search = 0;
+        while let Some(offset) = out[search..].find(scheme) {
+            let index = search + offset;
+            let start = index + scheme.len();
             let end = out[start..]
                 .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == '}')
                 .map(|offset| start + offset)
                 .unwrap_or(out.len());
             if end > start {
                 out.replace_range(start..end, REDACTED);
+                search = start + REDACTED.len();
+            } else {
+                search = start;
             }
         }
     }
     for prefix in SECRET_PREFIXES.iter().filter(|p| !p.ends_with(' ')) {
-        // A prefix only counts at the start of a value. Without this, a path
-        // containing "sk-" inside a word lost its tail to redaction.
-        let Some(index) = out.find(prefix).filter(|index| {
-            *index == 0
+        let mut search = 0;
+        while let Some(offset) = out[search..].find(prefix) {
+            let index = search + offset;
+            // A prefix only counts at the start of a value. Without this, a path
+            // containing "sk-" inside a word lost its tail to redaction.
+            let starts_value = index == 0
                 || matches!(
-                    out[..*index].chars().next_back(),
+                    out[..index].chars().next_back(),
                     Some(' ' | '"' | '\'' | '=' | ':' | '(' | '[' | '/' | ',')
-                )
-        }) else {
-            continue;
-        };
-        {
+                );
+            if !starts_value {
+                search = index + prefix.len();
+                continue;
+            }
             let end = out[index..]
                 .find(|c: char| {
                     c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == '}' || c == ']'
@@ -792,6 +862,7 @@ fn redact_line(line: &str) -> String {
             // Keep the prefix when it is part of the visible key so the redaction
             // still reads as a credential; drop the tail entirely.
             out.replace_range(index + prefix.len()..end, REDACTED);
+            search = index + prefix.len() + REDACTED.len();
         }
     }
     out
@@ -858,6 +929,77 @@ mod tests {
         let token = "Authorization: Bearer sk-ant-1234567890abcdef";
         assert!(!redact_text(token).contains("1234567890abcdef"));
         assert!(redact_text(token).contains(REDACTED));
+    }
+
+    /// Every occurrence on a line, not only the first: a second token is still
+    /// a token.
+    #[test]
+    fn two_tokens_on_one_line_are_both_redacted() {
+        let raw = r#"args: ["sk-first0000", "sk-second0000"]"#;
+        let out = redact_text(raw);
+        assert!(!out.contains("sk-first0000"), "{out}");
+        assert!(!out.contains("sk-second0000"), "{out}");
+        assert_eq!(out.matches(REDACTED).count(), 2, "{out}");
+    }
+
+    /// An in-word `sk-` decoy before the real token must not stop the scan.
+    #[test]
+    fn an_in_word_decoy_does_not_hide_a_later_token() {
+        let raw = "/Users/me/task-skill/x sk-live-abcdef";
+        let out = redact_text(raw);
+        assert!(out.contains("/Users/me/task-skill/x"), "{out}");
+        assert!(!out.contains("sk-live-abcdef"), "{out}");
+    }
+
+    /// Detection sees the later token too, not only the decoy.
+    #[test]
+    fn shape_detection_sees_a_second_token() {
+        let hits = find_plaintext("env: /Users/me/task-skill/x sk-live-abcdef");
+        assert!(!hits.is_empty(), "the real token after the decoy is found");
+    }
+
+    /// A webhook path is the credential even when the key name says nothing.
+    #[test]
+    fn capability_urls_are_detected() {
+        let hits = find_plaintext("webhook: https://hooks.slack.com/services/T000/B000/xxxx");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, "slack webhook");
+        assert!(find_plaintext("see: https://example.com/services/x").is_empty());
+        assert!(find_plaintext("bot: https://api.telegram.org/bot123:abc").len() == 1);
+    }
+
+    /// A bare `key` carries no qualifier, so only an opaque value counts.
+    #[test]
+    fn a_bare_key_is_a_credential_only_for_an_opaque_value() {
+        assert!(is_secret("key", "AbC123dEf456gHi789jKl012"));
+        assert!(!is_secret("key", "draft"));
+        assert!(!is_secret("key", "/Users/me/project2/x"));
+    }
+
+    /// The text redactor still treats a path segment as redactable, while the
+    /// detector refuses it: the two sets differ on purpose.
+    #[test]
+    fn a_path_segment_is_redacted_as_text_but_not_detected() {
+        let raw = "~/models/sk-abc123/weights";
+        let out = redact_text(raw);
+        assert!(out.contains("~/models/"), "{out}");
+        assert!(!out.contains("abc123"), "{out}");
+        assert!(find_plaintext(raw).is_empty());
+    }
+
+    /// One URL redactor: authority userinfo and credential query values, with
+    /// an `@` in a path left alone.
+    #[test]
+    fn a_url_keeps_its_shape_and_loses_its_grant() {
+        let out = redact_url("https://user:pass@example.com/mcp?api_key=opaque&mode=fast");
+        assert!(out.starts_with("https://"), "{out}");
+        assert!(!out.contains("user:pass"), "{out}");
+        assert!(!out.contains("opaque"), "{out}");
+        assert!(out.contains("mode=fast"), "{out}");
+        assert_eq!(
+            redact_url("https://example.com/a@b"),
+            "https://example.com/a@b"
+        );
     }
 
     #[test]

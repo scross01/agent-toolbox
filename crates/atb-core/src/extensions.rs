@@ -198,19 +198,6 @@ fn dedupe(rows: Vec<(String, Plugin)>) -> Vec<Plugin> {
     out
 }
 
-/// `scheme://user:pass@host` -> `scheme://⟨redacted⟩@host`; the authority only,
-/// so an `@` in a path is left alone.
-fn redact_url_userinfo(word: &str) -> String {
-    let Some((scheme, rest)) = word.split_once("://") else {
-        return word.to_string();
-    };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    match rest[..authority_end].rfind('@') {
-        Some(at) if at > 0 => format!("{scheme}://{}{}", secrets::REDACTED, &rest[at..]),
-        _ => word.to_string(),
-    }
-}
-
 /// Redact a free-form command. Coarse on purpose, and whitespace-preserving:
 /// when nothing is redacted the text is returned byte-for-byte so a row is
 /// never marked redacted for formatting.
@@ -235,10 +222,10 @@ fn redact_command(command: &str) -> String {
             if secrets::is_secret_key(flag.trim_start_matches('-')) {
                 format!("{flag}={}", secrets::REDACTED)
             } else {
-                redact_url_userinfo(&secrets::redact_text(word))
+                secrets::redact_url(&secrets::redact_text(word))
             }
         } else {
-            let clean = redact_url_userinfo(&secrets::redact_text(word));
+            let clean = secrets::redact_url(&secrets::redact_text(word));
             let name = word.trim_end_matches(':').trim_start_matches('-');
             value_follows = !word.contains('=') && secrets::is_secret_key(name);
             clean
