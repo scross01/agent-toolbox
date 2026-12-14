@@ -436,14 +436,18 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Refuse a malformed token before running anything: a line break would
+    // inject curl config directives.
+    let auth = github_token()
+        .map(|token| curl_auth_line(&token))
+        .transpose()?;
     let mut child = command.spawn().map_err(|error| {
         format!("the GitHub check needs `curl` on PATH, and it could not run: {error}")
     })?;
     {
         let stdin = child.stdin.as_mut().expect("stdin is piped");
-        if let Some(token) = github_token() {
-            let token = token.replace('\\', "\\\\").replace('"', "\\\"");
-            writeln!(stdin, "header = \"Authorization: Bearer {token}\"").ok();
+        if let Some(line) = &auth {
+            stdin.write_all(line.as_bytes()).ok();
         }
     }
     let output = child
@@ -458,6 +462,18 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
         });
     }
     Ok(output.stdout)
+}
+
+/// The curl config line carrying the token, or a refusal that never echoes it.
+/// A line break would end the quoted value and inject config directives.
+fn curl_auth_line(token: &str) -> Result<String, String> {
+    if !crate::secrets::header_value_ok(token) {
+        return Err(
+            "the GitHub token contains a line break; refusing to pass it to curl".to_string(),
+        );
+    }
+    let escaped = token.replace('\\', "\\\\").replace('"', "\\\"");
+    Ok(format!("header = \"Authorization: Bearer {escaped}\"\n"))
 }
 
 /// `GITHUB_TOKEN` or `GH_TOKEN`, as the installer reads them.
@@ -708,6 +724,31 @@ mod tests {
             bytes: bytes.to_vec(),
             symlink: false,
             executable: Some(true),
+        }
+    }
+
+    #[test]
+    fn a_plain_token_makes_one_header_line() {
+        assert_eq!(
+            curl_auth_line("abc"),
+            Ok("header = \"Authorization: Bearer abc\"\n".to_string())
+        );
+    }
+
+    #[test]
+    fn quotes_and_backslashes_are_escaped() {
+        let line = curl_auth_line("a\"b\\c").unwrap();
+        assert!(line.contains("a\\\"b\\\\c"), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
+    }
+
+    /// A line break would end the quoted value and start a new curl directive.
+    #[test]
+    fn a_token_with_a_line_break_is_refused() {
+        for token in ["SENTINELone\nSENTINELtwo", "SENTINELone\rSENTINELtwo"] {
+            let error = curl_auth_line(token).expect_err("a line break is refused");
+            assert!(!error.contains("SENTINELone"), "{error}");
+            assert!(!error.contains("SENTINELtwo"), "{error}");
         }
     }
 

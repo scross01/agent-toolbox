@@ -774,6 +774,12 @@ fn redact_query_pairs(text: &str) -> String {
     out
 }
 
+/// A token value that can be written into an HTTP header (or a curl config
+/// line) as one line: no CR/LF that would end it and start another.
+pub(crate) fn header_value_ok(value: &str) -> bool {
+    !value.contains('\r') && !value.contains('\n')
+}
+
 /// The credential-bearing parts of a URL, replaced: userinfo in the authority
 /// (`scheme://user:token@host`) and credential-shaped query values. A URL with
 /// neither is returned unchanged, and an `@` in the path is left alone.
@@ -1000,6 +1006,13 @@ mod tests {
             redact_url("https://example.com/a@b"),
             "https://example.com/a@b"
         );
+    }
+
+    #[test]
+    fn a_token_with_a_line_break_is_refused() {
+        assert!(header_value_ok("plain-token-123"));
+        assert!(!header_value_ok("token\r\nX-Injected: 1"));
+        assert!(!header_value_ok("token\nX-Injected: 1"));
     }
 
     #[test]

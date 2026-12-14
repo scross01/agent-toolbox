@@ -374,11 +374,6 @@ fn cause_for(error: &HttpErr) -> UsageCause {
     }
 }
 
-/// A token with a line break would end the header line and start another one.
-fn header_value_ok(value: &str) -> bool {
-    !value.contains('\r') && !value.contains('\n')
-}
-
 /// A harness Agents View names that maps to no registry row. Keeping it makes
 /// the gap between the agent rows and the fleet total explainable.
 fn unmapped_entry<'a>(
@@ -775,7 +770,7 @@ fn read_token(dir: &Path) -> Option<String> {
 }
 
 fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, Value), HttpErr> {
-    if token.is_some_and(|value| !header_value_ok(value)) {
+    if token.is_some_and(|value| !crate::secrets::header_value_ok(value)) {
         return Err(HttpErr::other("the token contains a line break"));
     }
     let mut stream = connect(addr)?;
@@ -1013,13 +1008,6 @@ mod tests {
         std::fs::write(dir.join("config.toml"), "auth_token = [\n").unwrap();
         assert_eq!(read_token(&dir), None, "a malformed file is not a panic");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_token_with_a_line_break_is_refused() {
-        assert!(header_value_ok("plain-token-123"));
-        assert!(!header_value_ok("token\r\nX-Injected: 1"));
-        assert!(!header_value_ok("token\nX-Injected: 1"));
     }
 
     #[test]
