@@ -9,6 +9,7 @@ import {
   NO_FILTER,
   filterActive,
   filterFindings,
+  ignoredRows,
   type FindingFilter,
 } from "../findings-filter";
 import { SEVERITY_WORD } from "../format";
@@ -33,6 +34,12 @@ const SEVERITY_FILTERS: Array<{ value: Severity | null; label: string }> = [
   { value: "note", label: "Note" },
 ];
 
+/// The status chips: the ignored rows are their own view, never a severity.
+const STATUS_FILTERS: Array<{ value: boolean; label: string }> = [
+  { value: false, label: "Active" },
+  { value: true, label: "Ignored" },
+];
+
 /// The one filter rule for this page, rendered as controls. Pure so a test can
 /// render an active state without a DOM.
 export function FilterBar({
@@ -52,32 +59,51 @@ export function FilterBar({
         placeholder="Search title, path, agent…"
         aria-label="Search findings"
       />
-      <div className="chiprow" role="group" aria-label="Filter by category">
-        {CATEGORY_FILTERS.map(({ value, label }) => (
+      <div className="chiprow" role="group" aria-label="Filter by status">
+        {STATUS_FILTERS.map(({ value, label }) => (
           <button
             type="button"
             className="chip"
             key={label}
-            aria-pressed={filter.category === value}
-            onClick={() => onChange({ ...filter, category: value })}
+            aria-pressed={filter.ignored === value}
+            onClick={() =>
+              onChange({ ...filter, ignored: value, category: null, severity: null })
+            }
           >
             {label}
           </button>
         ))}
       </div>
-      <div className="chiprow" role="group" aria-label="Filter by severity">
-        {SEVERITY_FILTERS.map(({ value, label }) => (
-          <button
-            type="button"
-            className="chip"
-            key={label}
-            aria-pressed={filter.severity === value}
-            onClick={() => onChange({ ...filter, severity: value })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {filter.ignored ? null : (
+        <>
+          <div className="chiprow" role="group" aria-label="Filter by category">
+            {CATEGORY_FILTERS.map(({ value, label }) => (
+              <button
+                type="button"
+                className="chip"
+                key={label}
+                aria-pressed={filter.category === value}
+                onClick={() => onChange({ ...filter, category: value })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="chiprow" role="group" aria-label="Filter by severity">
+            {SEVERITY_FILTERS.map(({ value, label }) => (
+              <button
+                type="button"
+                className="chip"
+                key={label}
+                aria-pressed={filter.severity === value}
+                onClick={() => onChange({ ...filter, severity: value })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -97,6 +123,7 @@ export function ActiveFilterLine({
 }) {
   if (!filterActive(filter)) return null;
   const words = [
+    filter.ignored ? "Ignored" : null,
     filter.category ? CATEGORY_WORD[filter.category] : null,
     filter.severity ? SEVERITY_WORD[filter.severity] : null,
     filter.query.trim() ? `"${filter.query.trim()}"` : null,
@@ -120,13 +147,39 @@ export function FindingsView({
   onSelect,
   onNavigate,
   onOpenHistory,
+  onSetIgnored,
 }: ViewProps) {
   const [filter, setFilter] = useState(NO_FILTER);
   const container = useRef<HTMLDivElement>(null);
+  // Every store entry with its finding, stale ones included: the Ignored view
+  // is the only place an ignored row is listed, and the only place it can be
+  // un-ignored.
+  const rows = useMemo(() => ignoredRows(snapshot), [snapshot]);
   const filtered = useMemo(
-    () => filterFindings(snapshot.findings, filter),
-    [snapshot.findings, filter],
+    () =>
+      filterFindings(
+        filter.ignored
+          ? rows.flatMap((row) => (row.finding ? [row.finding] : []))
+          : snapshot.findings,
+        filter,
+      ),
+    [snapshot.findings, rows, filter],
   );
+  // A stale entry has no row to render, so the search reads what was saved.
+  const orphans = useMemo(() => {
+    const terms = filter.query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    return rows
+      .filter((row) => !row.finding)
+      .filter((row) => {
+        if (terms.length === 0) return true;
+        const haystack = `${row.entry.title} ${row.entry.file}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      });
+  }, [rows, filter.query]);
   const active = filterActive(filter);
   const selectedId = selection?.kind === "finding" ? selection.id : null;
 
@@ -178,7 +231,9 @@ export function FindingsView({
     }
   };
 
-  if (snapshot.findings.length === 0) {
+  // A store with only stale entries is not an empty page: that entry must stay
+  // reachable so it can be un-ignored.
+  if (snapshot.findings.length === 0 && rows.length === 0) {
     return (
       <div className="canvas-inner">
         <h1 className="page-title">Findings</h1>
@@ -190,12 +245,30 @@ export function FindingsView({
     );
   }
 
+  const list = (findings: typeof filtered) => (
+    <FindingList
+      findings={findings}
+      agents={snapshot.agents}
+      selection={selection}
+      flat={active}
+      showSeverity={active}
+      onSetIgnored={onSetIgnored}
+      onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
+      onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
+      onCompare={(finding) =>
+        openComparedSkill(snapshot.skills, finding, onNavigate, () =>
+          copyText(finding.evidence.file),
+        )
+      }
+    />
+  );
+
   return (
     <div className="canvas-inner" ref={container} onKeyDown={onKeyDown}>
       <div className="page-head">
         <h1 className="page-title">Findings</h1>
         <span className="micro meta">
-          {snapshot.counters.findings} total · unfiltered
+          {snapshot.counters.findings} active · {snapshot.counters.ignored ?? 0} ignored
         </span>
         <button type="button" className="btn" onClick={onOpenHistory}>
           Recent edits
@@ -205,37 +278,73 @@ export function FindingsView({
         <FilterBar filter={filter} onChange={setFilter} />
         <ActiveFilterLine
           filter={filter}
-          shown={filtered.length}
-          total={snapshot.findings.length}
+          shown={filter.ignored ? filtered.length + orphans.length : filtered.length}
+          total={filter.ignored ? rows.length : snapshot.counters.findings}
           onClear={() => setFilter(NO_FILTER)}
         />
-        {filtered.length === 0 ? (
-          <EmptyState
-            title="No findings match"
-            action={
-              <button type="button" className="btn" onClick={() => setFilter(NO_FILTER)}>
-                Clear filters
-              </button>
-            }
-          >
-            Nothing matches the active filter. All {snapshot.findings.length} findings are
-            still counted in the rail and the page head.
-          </EmptyState>
+        {filter.ignored ? (
+          <>
+            {filtered.length ? list(filtered) : null}
+            {orphans.length ? (
+              <div>
+                <div className="section-head">
+                  <span className="title">No longer in this scan</span>
+                </div>
+                {orphans.map(({ entry }) => (
+                  <div className="finding" key={entry.id}>
+                    <span className="titlerow">
+                      <span className="title">{entry.title}</span>
+                    </span>
+                    <span className="path">{entry.file}</span>
+                    <button
+                      type="button"
+                      className="action"
+                      onClick={() => onSetIgnored(entry, false)}
+                    >
+                      Un-ignore
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {filtered.length === 0 && orphans.length === 0 ? (
+              <EmptyState title="Nothing is ignored">
+                No finding is marked ignored, and the store holds no leftover entry.
+              </EmptyState>
+            ) : null}
+          </>
+        ) : filtered.length === 0 ? (
+          !active && rows.length > 0 ? (
+            <EmptyState
+              title="No active findings"
+              action={
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setFilter({ ...NO_FILTER, ignored: true })}
+                >
+                  View ignored
+                </button>
+              }
+            >
+              Every finding is ignored right now. They keep their severity and stay under
+              Ignored.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="No findings match"
+              action={
+                <button type="button" className="btn" onClick={() => setFilter(NO_FILTER)}>
+                  Clear filters
+                </button>
+              }
+            >
+              Nothing matches the active filter. All {snapshot.counters.findings} active
+              findings are still counted in the rail and the page head.
+            </EmptyState>
+          )
         ) : (
-          <FindingList
-            findings={filtered}
-            agents={snapshot.agents}
-            selection={selection}
-            flat={active}
-            showSeverity={active}
-            onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
-            onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
-            onCompare={(finding) =>
-              openComparedSkill(snapshot.skills, finding, onNavigate, () =>
-                copyText(finding.evidence.file),
-              )
-            }
-          />
+          list(filtered)
         )}
       </div>
     </div>

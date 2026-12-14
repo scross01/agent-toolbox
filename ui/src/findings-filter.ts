@@ -1,17 +1,29 @@
-import type { Finding, FindingCategory, Severity } from "./types";
+import type { Finding, FindingCategory, IgnoredFinding, Severity, Snapshot } from "./types";
 
 /// What the Findings page is narrowed to. Every field is presentation only:
 /// it changes which rows are listed, never a counter, badge or exit code.
 export interface FindingFilter {
   query: string;
+  /// `false` lists the active findings, `true` the ignored ones.
+  ignored: boolean;
   category: FindingCategory | null; // null = all
   severity: Severity | null; // null = all
 }
 
-export const NO_FILTER: FindingFilter = { query: "", category: null, severity: null };
+export const NO_FILTER: FindingFilter = {
+  query: "",
+  ignored: false,
+  category: null,
+  severity: null,
+};
 
 export function filterActive(filter: FindingFilter): boolean {
-  return filter.query.trim() !== "" || filter.category !== null || filter.severity !== null;
+  return (
+    filter.query.trim() !== "" ||
+    filter.ignored ||
+    filter.category !== null ||
+    filter.severity !== null
+  );
 }
 
 /// The rows that match every active filter, in the core's order. Never
@@ -23,6 +35,9 @@ export function filterFindings(findings: Finding[], filter: FindingFilter): Find
     .split(/\s+/)
     .filter(Boolean);
   return findings.filter((finding) => {
+    // Status first: an ignore is user intent, and the ignored rows are their
+    // own view rather than a severity or a category.
+    if ((finding.ignored ?? false) !== filter.ignored) return false;
     if (filter.severity !== null && finding.severity !== filter.severity) return false;
     // A merged row belongs to every surface that raised it, not only its
     // primary one.
@@ -46,6 +61,18 @@ export function filterFindings(findings: Finding[], filter: FindingFilter): Find
       .toLowerCase();
     return terms.every((term) => haystack.includes(term));
   });
+}
+
+/// Every ignore entry with the finding it names, or none when the scan no
+/// longer has it. The store keeps stale entries so they can be un-ignored.
+export function ignoredRows(snapshot: Snapshot): Array<{
+  entry: IgnoredFinding;
+  finding?: Finding;
+}> {
+  return (snapshot.ignored_findings ?? []).map((entry) => ({
+    entry,
+    finding: snapshot.findings.find((finding) => finding.id === entry.id),
+  }));
 }
 
 const COMMANDS = new Set([

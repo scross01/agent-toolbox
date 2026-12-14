@@ -56,7 +56,7 @@ describe("FindingsView", () => {
 
   it("keeps the page-head total unfiltered even when a filter is active", () => {
     const html = text(render());
-    expect(html).toContain("4 total · unfiltered");
+    expect(html).toContain("4 active · 0 ignored");
   });
 });
 
@@ -64,13 +64,15 @@ describe("FilterBar", () => {
   it("marks the selected category and severity chips pressed", () => {
     const html = renderToString(
       createElement(FilterBar, {
-        filter: { query: "", category: "mcp", severity: "blocker" },
+        filter: { query: "", ignored: false, category: "mcp", severity: "blocker" },
         onChange: noop,
       }),
     );
     expect(html).toContain('aria-pressed="true"');
-    // One pressed chip in each group; the All chips are unpressed.
-    expect(html.match(/aria-pressed="true"/g)?.length).toBe(2);
+    // One pressed chip in each group (Active, category, severity); the All
+    // chips are unpressed.
+    expect(html.match(/aria-pressed="true"/g)?.length).toBe(3);
+    expect(html).toContain('aria-label="Filter by status"');
     expect(html).toContain('aria-label="Filter by category"');
     expect(html).toContain('aria-label="Filter by severity"');
   });
@@ -80,7 +82,7 @@ describe("ActiveFilterLine", () => {
   it("renders the narrowed count and every active word", () => {
     const html = renderToString(
       createElement(ActiveFilterLine, {
-        filter: { query: "context7", category: "mcp", severity: "blocker" },
+        filter: { query: "context7", ignored: false, category: "mcp", severity: "blocker" },
         shown: 7,
         total: 42,
         onClear: noop,

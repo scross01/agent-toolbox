@@ -125,6 +125,7 @@ export function FindingRow({
   onSelect,
   onAction,
   onCompare,
+  onSetIgnored,
   showSeverityWord,
 }: {
   finding: Finding;
@@ -135,6 +136,9 @@ export function FindingRow({
   /// Open the skill a drift/duplicate finding compares. Absent, the button
   /// says so honestly and copies the path instead.
   onCompare?: () => void;
+  /// Toggle this row's persisted ignore mark. Absent, an ignored row keeps
+  /// whatever action its kind has.
+  onSetIgnored?: (target: IgnoredFinding, ignored: boolean) => void;
   showSeverityWord?: boolean;
 }) {
   const agentNames = (finding.agents ?? [])
@@ -150,19 +154,22 @@ export function FindingRow({
     (finding.kind === "skill_drift" || finding.kind === "skill_duplicate") &&
     Boolean(onCompare);
   const [openError, setOpenError] = useState<string | null>(null);
-  const action = opensFile
-    ? "Open file"
-    : finding.kind === "secret_in_plaintext"
-      ? "Copy path"
-      : finding.kind === "broken_symlink"
-        ? "Copy fix"
-        : finding.kind === "skill_drift" || finding.kind === "skill_duplicate"
-          ? compares
-            ? "Open copies"
-            : "Copy path"
-          : finding.remediation
-            ? "Copy fix"
-            : "Inspect";
+  const canUnignore = Boolean(finding.ignored && onSetIgnored);
+  const action = canUnignore
+    ? "Un-ignore"
+    : opensFile
+      ? "Open file"
+      : finding.kind === "secret_in_plaintext"
+        ? "Copy path"
+        : finding.kind === "broken_symlink"
+          ? "Copy fix"
+          : finding.kind === "skill_drift" || finding.kind === "skill_duplicate"
+            ? compares
+              ? "Open copies"
+              : "Copy path"
+            : finding.remediation
+              ? "Copy fix"
+              : "Inspect";
   // A row that contains an action cannot itself be a button: nested buttons are
   // invalid HTML and fire twice. The row is a keyed div, the action a real one.
   return (
@@ -180,7 +187,7 @@ export function FindingRow({
           onSelect();
         }
       }}
-      aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.title}. ${categoryWord}. ${
+      aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.ignored ? "Ignored. " : ""}${finding.title}. ${categoryWord}. ${
         agentNames ? `${agentNames}. ` : ""
       }${finding.evidence.file}`}
     >
@@ -189,6 +196,14 @@ export function FindingRow({
       </span>
       <span className="titlerow">
         <span className="title">{finding.title}</span>
+        {finding.ignored ? (
+          <span
+            className="stamp off"
+            title="Left out of the active counts and the exit code"
+          >
+            IGNORED
+          </span>
+        ) : null}
         {finding.agents?.length ? (
           <span className="finding-agents" title={agentNames}>
             {finding.agents.slice(0, 6).map((id) => (
@@ -222,6 +237,10 @@ export function FindingRow({
         title={opensFile ? `Open ${finding.evidence.file}` : undefined}
         onClick={(event) => {
           event.stopPropagation();
+          if (canUnignore) {
+            onSetIgnored?.(ignoreTarget(finding), false);
+            return;
+          }
           if (compares) {
             onCompare?.();
             return;
@@ -262,6 +281,7 @@ export function FindingList({
   onSelect,
   onAction,
   onCompare,
+  onSetIgnored,
   showSeverity,
   totals,
   limit,
@@ -273,6 +293,7 @@ export function FindingList({
   onSelect: (finding: Finding) => void;
   onAction: (finding: Finding) => void;
   onCompare?: (finding: Finding) => void;
+  onSetIgnored?: (target: IgnoredFinding, ignored: boolean) => void;
   showSeverity?: boolean;
   /** True group sizes when this list is a truncation of the full set. */
   totals?: Partial<Record<Severity, number>>;
@@ -307,6 +328,7 @@ export function FindingList({
       onSelect={() => onSelect(finding)}
       onAction={() => onAction(finding)}
       onCompare={onCompare ? () => onCompare(finding) : undefined}
+      onSetIgnored={onSetIgnored}
       showSeverityWord={showSeverity}
     />
   );
