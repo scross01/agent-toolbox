@@ -1,0 +1,5 @@
+[toolchain]
+# Keep in step with `rust-version` in Cargo.toml and the refs in
+# .github/workflows/ci.yml and release.yml.
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,28 @@
+# The same gates CI runs, locally. Install once with `pre-commit install`.
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --check
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy -p atb-core -p atb-cli --all-targets -- -D warnings
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: ui-lint
+        name: ui lint
+        entry: npm --prefix ui run lint
+        language: system
+        pass_filenames: false
+        files: ^ui/
+      - id: ui-test
+        name: ui test
+        entry: npm --prefix ui test
+        language: system
+        pass_filenames: false
+        files: ^ui/

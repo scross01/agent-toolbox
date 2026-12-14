@@ -2,6 +2,7 @@
 name = "atb-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "atb — inventory and manage local AI agent harnesses"
 

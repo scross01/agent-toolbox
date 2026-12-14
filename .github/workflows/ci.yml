@@ -9,9 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy -p atb-core -p atb-cli --all-targets -- -D warnings
       - run: cargo test -p atb-core -p atb-cli
@@ -23,9 +24,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo clippy -p atb-desktop --all-targets -- -D warnings
       - run: cargo test -p atb-desktop
 
@@ -40,8 +42,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            package-lock.json
       - run: npm ci
+      - name: Root lockfile (the Tauri CLI)
+        run: npm ci
+        working-directory: .
       - run: npm run lint
       - run: npm test
       - run: npm run build
