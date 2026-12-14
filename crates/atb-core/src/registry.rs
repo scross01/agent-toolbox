@@ -305,17 +305,9 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
 
 /// Every root the registry declares for an agent, CLI and desktop alike: the
 /// directories that hold its own data, which a copy resolving into them belongs
-/// to. One list, so no caller re-derives it from a different source.
-pub fn declared_roots(id: &str) -> Vec<&'static str> {
-    declared_roots_on(id, crate::platform::Os::current())
-}
-
-pub fn declared_roots_on(id: &str, os: crate::platform::Os) -> Vec<&'static str> {
-    declared_roots_of(&tables(), id, os)
-}
-
-/// The same list, read from one table. A scan passes the table it already
-/// holds, so every reader in that scan sees one registry version.
+/// to. One list, so no caller re-derives it from a different source. A scan
+/// passes the table it already holds, so every reader in that scan sees one
+/// registry version.
 pub fn declared_roots_of(tables: &Merged, id: &str, os: crate::platform::Os) -> Vec<&'static str> {
     let mut roots: Vec<&'static str> = tables
         .agents()
@@ -695,7 +687,7 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        agent, declared_roots_on, usage_agent_id, AGENTS, HOOK_SOURCES, PLUGIN_SOURCES,
+        agent, declared_roots_of, usage_agent_id, AGENTS, HOOK_SOURCES, PLUGIN_SOURCES,
         SKILL_SOURCES, USAGE_ALIASES, USAGE_PROVIDER_ROWS,
     };
     use crate::paths;
@@ -729,10 +721,11 @@ mod tests {
                         outside.push(format!("{} names unknown agent `{owner}`", source.raw));
                         continue;
                     }
-                    let roots: Vec<std::path::PathBuf> = declared_roots_on(owner, *os)
-                        .into_iter()
-                        .map(paths::root)
-                        .collect();
+                    let roots: Vec<std::path::PathBuf> =
+                        declared_roots_of(&super::tables(), owner, *os)
+                            .into_iter()
+                            .map(paths::root)
+                            .collect();
                     if !roots.iter().any(|root| path.starts_with(root)) {
                         outside.push(format!(
                             "`{owner}` on {} scans {}, which is outside {:?}",
@@ -761,7 +754,7 @@ mod tests {
     fn paths_do_not_leak_across_platforms() {
         for os in [Os::Linux, Os::Windows] {
             for id in AGENTS.iter().map(|agent| agent.id) {
-                for root in declared_roots_on(id, os) {
+                for root in declared_roots_of(&super::tables(), id, os) {
                     assert!(
                         !root.starts_with("Library/Application Support")
                             && !root.starts_with("~/Library/"),
@@ -779,13 +772,15 @@ mod tests {
             }
         }
 
-        assert!(declared_roots_on("cherry", Os::Macos)
+        assert!(declared_roots_of(&super::tables(), "cherry", Os::Macos)
             .iter()
             .any(|root| root.starts_with("Library/Application Support")));
-        assert!(declared_roots_on("cherry", Os::Linux).contains(&".config/CherryStudio"));
-        assert!(declared_roots_on("cherry", Os::Linux)
+        assert!(declared_roots_of(&super::tables(), "cherry", Os::Linux)
+            .contains(&".config/CherryStudio"));
+        assert!(declared_roots_of(&super::tables(), "cherry", Os::Linux)
             .contains(&".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"));
-        assert!(declared_roots_on("cherry", Os::Windows).contains(&"AppData/Roaming/CherryStudio"));
+        assert!(declared_roots_of(&super::tables(), "cherry", Os::Windows)
+            .contains(&"AppData/Roaming/CherryStudio"));
     }
 
     #[test]
@@ -1002,7 +997,8 @@ mod tests {
             .any(|source| { source.path.raw == jan_flatpak && source.owners.contains(&"jan") }));
         assert!(SKILL_SOURCES.iter().any(|source| source.path.raw
             == "~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills"));
-        assert!(declared_roots_on("jan", Os::Linux).contains(&".var/app/ai.jan.Jan/data/Jan"));
+        assert!(declared_roots_of(&super::tables(), "jan", Os::Linux)
+            .contains(&".var/app/ai.jan.Jan/data/Jan"));
     }
 
     /// Grok Build and MiniMax Code each keep their server list and skill links

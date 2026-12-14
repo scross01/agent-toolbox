@@ -144,22 +144,8 @@ fn collect() -> UsageState {
     // The advertised version describes the daemon record, so the gate only
     // applies when that record is what supplied the address.
     if !from_config {
-        if let Some(daemon) = &daemon {
-            if daemon
-                .api_version
-                .as_deref()
-                .and_then(|v| v.parse::<u32>().ok())
-                .is_none()
-            {
-                return unavailable(
-                    UsageCause::ApiVersionNotUnderstood,
-                    &endpoint,
-                    Some(format!(
-                        "Agents View did not advertise a numeric api_version (got {:?}).",
-                        daemon.api_version
-                    )),
-                );
-            }
+        if let Err((cause, detail)) = api_version_gate(daemon.as_ref()) {
+            return unavailable(cause, &endpoint, Some(detail));
         }
     }
 
@@ -371,6 +357,36 @@ fn cause_for(error: &HttpErr) -> UsageCause {
         UsageCause::Timeout
     } else {
         UsageCause::DaemonNotRunning
+    }
+}
+
+/// The advertised API version against this build's minimum. A newer daemon is
+/// accepted on purpose: Agents View's API is additive-only (PRODUCT.md D2), so
+/// a higher number is not a failure. An old or unreadable one is named.
+fn api_version_gate(daemon: Option<&Daemon>) -> Result<(), (UsageCause, String)> {
+    let Some(daemon) = daemon else {
+        return Ok(());
+    };
+    match daemon
+        .api_version
+        .as_deref()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        Some(version) if version >= crate::AGENTSVIEW_API_MIN => Ok(()),
+        Some(version) => Err((
+            UsageCause::ApiVersionNotUnderstood,
+            format!(
+                "Agents View advertises API version {version}; this build supports {} and later.",
+                crate::AGENTSVIEW_API_MIN
+            ),
+        )),
+        None => Err((
+            UsageCause::ApiVersionNotUnderstood,
+            format!(
+                "Agents View did not advertise a numeric api_version (got {:?}).",
+                daemon.api_version
+            ),
+        )),
     }
 }
 
@@ -613,12 +629,12 @@ fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUsage>, today
             let Some(id) = crate::registry::usage_agent_id(name) else {
                 continue;
             };
-            if let Some(entry) = by_agent.get_mut(id) {
-                if entry.last_used.as_deref().is_none_or(|seen| date > seen) {
-                    entry.last_used = Some(date.to_string());
-                }
-            } else {
-                continue;
+            // The summary may not list this agent (its tokens outlived its
+            // transcripts): the daily rows still carry its activity, so it is
+            // kept with an unknown session count rather than dropped.
+            let entry = by_agent.entry(id.to_string()).or_default();
+            if entry.last_used.as_deref().is_none_or(|seen| date > seen) {
+                entry.last_used = Some(date.to_string());
             }
             let tokens = item.get("outputTokens").and_then(Value::as_u64);
             let cost = item
@@ -645,9 +661,7 @@ fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUsage>, today
         }
     }
     for (id, (slots, present)) in sums {
-        let Some(entry) = by_agent.get_mut(&id) else {
-            continue;
-        };
+        let entry = by_agent.entry(id).or_default();
         let windows = entry.windows.get_or_insert_with(UsageWindows::default);
         if present[0] {
             windows.d7 = Some(slots[0].clone());
@@ -722,11 +736,17 @@ fn absorb_analytics_summary(
 
 fn discover(dir: &PathBuf) -> Option<Daemon> {
     let entries = std::fs::read_dir(dir).ok()?;
+    // A killed daemon can leave its record behind: the newest file wins.
+    let mut candidates: Vec<(std::time::SystemTime, Daemon)> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if !name.starts_with("daemon.") || !name.ends_with(".json") {
             continue;
         }
+        let modified = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
             continue;
         };
@@ -737,10 +757,11 @@ fn discover(dir: &PathBuf) -> Option<Daemon> {
             continue;
         };
         let meta = value.get("metadata");
-        let api_version = meta
-            .and_then(|m| m.get("api_version"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
+        let api_version = meta.and_then(|m| m.get("api_version")).and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        });
         let require_auth = meta
             .and_then(|m| m.get("require_auth"))
             .and_then(|v| v.as_str())
@@ -751,13 +772,17 @@ fn discover(dir: &PathBuf) -> Option<Daemon> {
         if loopback_authority(&format!("http://{addr}")).is_err() {
             continue;
         }
-        return Some(Daemon {
-            addr: addr.to_string(),
-            api_version,
-            require_auth,
-        });
+        candidates.push((
+            modified,
+            Daemon {
+                addr: addr.to_string(),
+                api_version,
+                require_auth,
+            },
+        ));
     }
-    None
+    candidates.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+    candidates.into_iter().next().map(|(_, daemon)| daemon)
 }
 
 /// Read the token at call time. Never logged, never stored. Parsed as TOML, so
@@ -1008,6 +1033,86 @@ mod tests {
         std::fs::write(dir.join("config.toml"), "auth_token = [\n").unwrap();
         assert_eq!(read_token(&dir), None, "a malformed file is not a panic");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The advertised version is compared to the minimum; a newer daemon is
+    /// accepted because the API is additive-only.
+    #[test]
+    fn the_api_version_gate_names_old_and_unreadable_versions() {
+        let daemon = |version: Option<&str>| Daemon {
+            addr: "127.0.0.1:1".into(),
+            api_version: version.map(str::to_string),
+            require_auth: false,
+        };
+        assert!(api_version_gate(None).is_ok());
+        assert!(api_version_gate(Some(&daemon(Some("1")))).is_ok());
+        assert!(
+            api_version_gate(Some(&daemon(Some("999")))).is_ok(),
+            "the API is additive-only"
+        );
+        assert!(matches!(
+            api_version_gate(Some(&daemon(Some("0")))),
+            Err((UsageCause::ApiVersionNotUnderstood, _))
+        ));
+        assert!(matches!(
+            api_version_gate(Some(&daemon(None))),
+            Err((UsageCause::ApiVersionNotUnderstood, _))
+        ));
+    }
+
+    /// A killed daemon can leave its record behind: the newest file wins, not
+    /// whichever `read_dir` happens to list first.
+    #[test]
+    fn the_newest_daemon_record_wins() {
+        let dir = std::env::temp_dir().join(format!("atb-usage-daemon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = |name: &str, addr: &str| {
+            let path = dir.join(name);
+            std::fs::write(
+                &path,
+                format!("{{\"address\":\"{addr}\",\"metadata\":{{}}}}"),
+            )
+            .unwrap();
+            path
+        };
+        let old = record("daemon.old.json", "127.0.0.1:1111");
+        record("daemon.new.json", "127.0.0.1:2222");
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+
+        let found = discover(&dir).expect("one record");
+        assert_eq!(found.addr, "127.0.0.1:2222");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Daily rows carry activity for an agent the summary did not list: keep it
+    /// with an unknown session count rather than dropping the tokens.
+    #[test]
+    fn a_daily_agent_the_summary_did_not_list_keeps_its_activity() {
+        let mut by_agent = std::collections::BTreeMap::new();
+        let body = serde_json::json!({
+            "daily": [{
+                "date": "2026-12-14",
+                "agentBreakdowns": [{
+                    "agent": "kilo",
+                    "outputTokens": 10,
+                    "cost": { "microdollars": 5000 }
+                }]
+            }]
+        });
+        absorb_daily(&body, &mut by_agent, "2026-12-14");
+
+        let entry = by_agent.get("kilo").expect("kept");
+        assert_eq!(entry.sessions, None, "a session count was never given");
+        assert_eq!(entry.last_used.as_deref(), Some("2026-12-14"));
+        let windows = entry.windows.as_ref().expect("windows");
+        assert_eq!(windows.d7.as_ref().unwrap().tokens, Some(10));
     }
 
     #[test]
