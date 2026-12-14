@@ -70,7 +70,7 @@ pub fn strip_trailing_commas(src: &str) -> String {
         }
         if b[i] == b',' {
             let mut j = i + 1;
-            while j < b.len() && (b[j] as char).is_whitespace() {
+            while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\r' | b'\n') {
                 j += 1;
             }
             if j < b.len() && (b[j] == b'}' || b[j] == b']') {
@@ -101,8 +101,13 @@ fn string_end(b: &[u8], start: usize) -> Option<usize> {
 }
 
 fn skip_ws_comments(b: &[u8], mut i: usize) -> usize {
+    // A UTF-8 BOM is not JSON, but editors write it; skip it only at offset 0
+    // so every other offset stays on its original byte.
+    if i == 0 && b.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        i = 3;
+    }
     loop {
-        while i < b.len() && (b[i] as char).is_whitespace() {
+        while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
             i += 1;
         }
         if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
@@ -203,7 +208,7 @@ fn value_bounds(b: &[u8], i: usize) -> Option<(usize, usize)> {
             }
             // The trailing space before the delimiter belongs to the layout,
             // not the scalar: a splice must leave it in place.
-            while j > i && (b[j - 1] as char).is_whitespace() {
+            while j > i && matches!(b[j - 1], b' ' | b'\t' | b'\r' | b'\n') {
                 j -= 1;
             }
             Some((i, j))
@@ -248,7 +253,7 @@ pub fn upsert_nested_member(
         out.push_str(&src[..ms]);
         out.push_str(&text);
         out.push_str(&src[me..]);
-        reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+        reparse_jsonc(&out)?;
         return Ok(out);
     }
 
@@ -296,7 +301,7 @@ pub fn upsert_nested_member(
     out.push_str(&src[..splice]);
     out.push_str(&insertion);
     out.push_str(&src[splice..]);
-    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+    reparse_jsonc(&out)?;
     Ok(out)
 }
 
@@ -342,7 +347,7 @@ pub fn remove_nested_member(src: &str, key: &str, name: &str) -> Result<String, 
     let mut out = String::with_capacity(src.len());
     out.push_str(&src[..splice_start]);
     out.push_str(&src[splice_end..]);
-    reparse(&strip_comments(&strip_trailing_commas(&out)))?;
+    reparse_jsonc(&out)?;
     Ok(out)
 }
 
@@ -430,14 +435,27 @@ fn leading_ws(src: &str, line_start: usize) -> String {
         .collect()
 }
 
+/// A leading BOM is not JSON syntax, but editors write it. Stripped for
+/// validation only, never from a spliced source (offsets are original bytes).
+fn without_bom(src: &str) -> &str {
+    src.strip_prefix('\u{feff}').unwrap_or(src)
+}
+
 fn reparse(text: &str) -> Result<(), EditError> {
-    serde_json::from_str::<serde_json::Value>(text)
+    serde_json::from_str::<serde_json::Value>(without_bom(text))
         .map(|_| ())
         .map_err(|e| EditError::Malformed(e.to_string()))
 }
 
+/// Validate an edited JSONC document. The BOM goes first: the byte-wise comment
+/// pass would otherwise mangle it into three characters.
+fn reparse_jsonc(text: &str) -> Result<(), EditError> {
+    reparse(&strip_trailing_commas(&strip_comments(without_bom(text))))
+}
+
 pub fn parse_jsonc(src: &str) -> Result<serde_json::Value, String> {
-    serde_json::from_str(&strip_comments(&strip_trailing_commas(src))).map_err(|e| e.to_string())
+    serde_json::from_str(&strip_trailing_commas(&strip_comments(without_bom(src))))
+        .map_err(|e| e.to_string())
 }
 
 /// Follow a dotted key into a parsed document. A missing key is `Ok(None)` —
@@ -525,6 +543,43 @@ pub fn value_span_at(src: &str, offset: usize) -> Option<std::ops::Range<usize>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A trailing comma followed by a comment is valid JSONC: the comment is
+    /// removed first, then the comma before the closing bracket.
+    #[test]
+    fn a_trailing_comma_before_a_comment_parses() {
+        assert_eq!(
+            parse_jsonc("{\"a\": 1, // note\n}").unwrap(),
+            serde_json::json!({ "a": 1 })
+        );
+        assert_eq!(
+            parse_jsonc("[1, /* note */ ]").unwrap(),
+            serde_json::json!([1])
+        );
+    }
+
+    /// A BOM is not JSON syntax, but editors write it; the parse ignores it and
+    /// an edit keeps it (offsets stay on the original bytes).
+    #[test]
+    fn a_bom_before_a_config_is_ignored() {
+        assert_eq!(
+            parse_jsonc("\u{feff}{\"a\": 1}").unwrap(),
+            serde_json::json!({ "a": 1 })
+        );
+        let edited = upsert_nested_member("\u{feff}{\"mcp\": {\"s\": {}}}", "mcp", "s", "url", "1")
+            .expect("a BOM file is editable");
+        assert!(edited.starts_with('\u{feff}'), "{edited}");
+        assert!(edited.contains("\"url\": 1"), "{edited}");
+    }
+
+    /// Trimming only ASCII whitespace keeps every offset on a character
+    /// boundary: a value ending in a multi-byte space is never sliced in half.
+    #[test]
+    fn a_value_ending_in_multibyte_space_is_not_split() {
+        // The assertion is that this returns (Ok or a refusal) instead of
+        // panicking on a byte inside a multi-byte character.
+        let _ = remove_nested_member("{\"mcp\": {\"s\": {\"url\": 1\u{a0}}}}", "mcp", "s");
+    }
 
     #[test]
     fn a_dotted_key_walks_objects() {
