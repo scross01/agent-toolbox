@@ -1,0 +1,614 @@
+//! Plugin sources: what each agent's configuration declares or installs.
+
+use super::*;
+
+/// A plugin declaration before it is attributed to an owner.
+struct PluginSpec {
+    raw_key: String,
+    name: String,
+    marketplace: Option<String>,
+    enabled: Option<bool>,
+    redacted: Vec<String>,
+    source: Provenance,
+}
+
+/// A suffix that is a version, not a marketplace: `1.2.0`, `v2`, `2024.1`.
+/// There is no syntax that tells them apart, so the numeric shape decides.
+fn looks_like_version(suffix: &str) -> bool {
+    let rest = suffix.strip_prefix('v').unwrap_or(suffix);
+    rest.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn plugin_spec(raw_name: &str, enabled: Option<bool>, source: Provenance) -> PluginSpec {
+    // A local path is displayed by its file name, like a directory child, so
+    // the same plugin declared twice dedupes and reads the same way.
+    let (name, marketplace) = if is_path_spec(raw_name) {
+        (plugin_key(raw_name), None)
+    } else {
+        let (name, suffix) = split_marketplace(raw_name);
+        // `beta@market` names a marketplace; `opencode-vibeguard@1.2.0` names
+        // a version, which is not a marketplace and is not identity.
+        (name, suffix.filter(|suffix| !looks_like_version(suffix)))
+    };
+    let mut redacted = Vec::new();
+    let clean_name = redact_command(&name);
+    if clean_name != name {
+        redacted.push("name".to_string());
+    }
+    let clean_marketplace = marketplace.map(|marketplace| {
+        let clean = redact_command(&marketplace);
+        if clean != marketplace {
+            redacted.push("marketplace".to_string());
+        }
+        clean
+    });
+    PluginSpec {
+        // `plugin_key` strips a version but keeps a marketplace, so two
+        // marketplaces of one plugin stay two rows.
+        raw_key: plugin_key(raw_name),
+        name: clean_name,
+        marketplace: clean_marketplace,
+        enabled,
+        redacted,
+        source,
+    }
+}
+
+/// The value under a dotted key, or the document itself for an empty key.
+fn plugin_value<'a>(document: &'a Value, key: &str) -> Result<Option<&'a Value>, ()> {
+    if key.is_empty() {
+        return Ok(Some(document));
+    }
+    jsonc::dotted_get(document, key).map_err(|_| ())
+}
+
+/// A plugin name in an array entry: a bare string, or a table with `name` or
+/// `package` (Vibe and some JSON arrays use a table).
+fn array_plugin_name(entry: &Value) -> Option<&str> {
+    match entry {
+        Value::String(spec) => Some(spec.as_str()),
+        Value::Object(map) => map
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| map.get("package").and_then(Value::as_str)),
+        _ => None,
+    }
+}
+
+fn push_plugin_arrays(
+    document: &Value,
+    keys: &[&str],
+    enabled: Option<bool>,
+    skip: &std::collections::HashSet<String>,
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let keys: Vec<&str> = if keys.is_empty() {
+        vec![""]
+    } else {
+        keys.to_vec()
+    };
+    for key in keys {
+        let value = match plugin_value(document, key) {
+            Ok(value) => value,
+            Err(()) => {
+                bad_keys.push(key.to_string());
+                continue;
+            }
+        };
+        let Some(value) = value else { continue };
+        let Some(entries) = value.as_array() else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        for entry in entries {
+            let Some(name) = array_plugin_name(entry) else {
+                bad_keys.push(key.to_string());
+                continue;
+            };
+            if name.starts_with('-') || skip.contains(name) {
+                continue;
+            }
+            specs.push(plugin_spec(name, enabled, provenance.clone()));
+        }
+    }
+}
+
+fn push_plugin_maps(
+    document: &Value,
+    keys: &[&str],
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let keys: Vec<&str> = if keys.is_empty() {
+        vec![""]
+    } else {
+        keys.to_vec()
+    };
+    for key in keys {
+        let value = match plugin_value(document, key) {
+            Ok(value) => value,
+            Err(()) => {
+                bad_keys.push(key.to_string());
+                continue;
+            }
+        };
+        let Some(value) = value else { continue };
+        let Some(entries) = value.as_object() else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        // Codex's `plugins._default.enabled` sets the state of every entry
+        // that does not name one; `_default` is not a plugin of its own.
+        let default_enabled = entries.get("_default").and_then(|entry| match entry {
+            Value::Bool(enabled) => Some(*enabled),
+            Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+            _ => None,
+        });
+        for (name, entry) in entries {
+            if name == "_default" {
+                continue;
+            }
+            let enabled = match entry {
+                Value::Bool(enabled) => Some(*enabled),
+                Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+                _ => None,
+            }
+            .or(default_enabled);
+            specs.push(plugin_spec(name, enabled, provenance.clone()));
+        }
+    }
+}
+
+pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
+    read_plugins_with(tables, &crate::cache::FileCache::default())
+}
+
+/// The same read, sharing one file cache with the other readers of a scan.
+pub fn read_plugins_with(
+    tables: &registry::Merged,
+    files: &crate::cache::FileCache,
+) -> PluginReadout {
+    let mut out = PluginReadout {
+        plugins: Vec::new(),
+        findings: Vec::new(),
+        probes: Vec::new(),
+        unknown: Vec::new(),
+    };
+    let mut rows: Vec<(String, Plugin)> = Vec::new();
+
+    for source in tables
+        .plugins()
+        .iter()
+        .filter(|source| source.path.applies_here())
+    {
+        let Some(path) = crate::platform::resolve(&source.path) else {
+            continue;
+        };
+        let display = crate::paths::display(&path);
+
+        if source.format == PluginFormat::Directory {
+            read_plugin_directory(&mut out, &mut rows, source, &path, &display);
+            continue;
+        }
+
+        let Some(file) = read_source(
+            &mut Sinks {
+                probes: &mut out.probes,
+                findings: &mut out.findings,
+                unknown: &mut out.unknown,
+            },
+            source.label,
+            "plugins",
+            &path,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
+            files,
+        ) else {
+            continue;
+        };
+
+        let syntax = match source.format {
+            PluginFormat::JsonArray | PluginFormat::JsonMap => Syntax::Json,
+            PluginFormat::TomlTable | PluginFormat::TomlArray | PluginFormat::TomlAllowList => {
+                Syntax::Toml
+            }
+            PluginFormat::YamlMap | PluginFormat::YamlAllowList => Syntax::Yaml,
+            PluginFormat::Directory => unreachable!(),
+        };
+        let document = match parse_document(&file.raw, syntax) {
+            Ok(document) => document,
+            Err(_) => {
+                unparseable(
+                    &mut out.findings,
+                    &mut out.unknown,
+                    source.label,
+                    "plugins",
+                    &file.display,
+                    Claim {
+                        owners: source.owners,
+                        category: FindingCategory::Plugin,
+                    },
+                );
+                continue;
+            }
+        };
+
+        let mut specs: Vec<PluginSpec> = Vec::new();
+        let mut bad_keys: Vec<String> = Vec::new();
+        let provenance = provenance(&file.display, &path);
+
+        match source.format {
+            PluginFormat::JsonArray | PluginFormat::TomlArray => push_plugin_arrays(
+                &document,
+                source.keys,
+                None,
+                &Default::default(),
+                &provenance,
+                &mut specs,
+                &mut bad_keys,
+            ),
+            PluginFormat::YamlAllowList | PluginFormat::TomlAllowList => {
+                // The deny-list wins, and is read first so a disabled name
+                // keeps its false state even if it is also in the allow-list.
+                let mut disabled = std::collections::HashSet::new();
+                for key in source.disabled_keys {
+                    let value = match plugin_value(&document, key) {
+                        Ok(value) => value,
+                        Err(()) => {
+                            bad_keys.push((*key).to_string());
+                            continue;
+                        }
+                    };
+                    let Some(value) = value else { continue };
+                    let Some(entries) = value.as_array() else {
+                        bad_keys.push((*key).to_string());
+                        continue;
+                    };
+                    push_plugin_arrays(
+                        &document,
+                        &[*key],
+                        Some(false),
+                        &Default::default(),
+                        &provenance,
+                        &mut specs,
+                        &mut bad_keys,
+                    );
+                    for entry in entries {
+                        if let Some(name) = array_plugin_name(entry) {
+                            disabled.insert(name.to_string());
+                        }
+                    }
+                }
+                push_plugin_arrays(
+                    &document,
+                    source.keys,
+                    Some(true),
+                    &disabled,
+                    &provenance,
+                    &mut specs,
+                    &mut bad_keys,
+                );
+            }
+            PluginFormat::JsonMap | PluginFormat::TomlTable | PluginFormat::YamlMap => {
+                push_plugin_maps(
+                    &document,
+                    source.keys,
+                    &provenance,
+                    &mut specs,
+                    &mut bad_keys,
+                );
+            }
+            PluginFormat::Directory => unreachable!(),
+        }
+
+        if let Some(default_enabled) = source.default_enabled {
+            for spec in &mut specs {
+                if spec.enabled.is_none() {
+                    spec.enabled = Some(default_enabled);
+                }
+            }
+        }
+
+        if !bad_keys.is_empty() {
+            bad_keys.sort_unstable();
+            bad_keys.dedup();
+            unrecognised(
+                &mut out.probes,
+                &mut out.findings,
+                &mut out.unknown,
+                file.probe_at,
+                &SourceContext {
+                    label: source.label,
+                    noun: "plugins",
+                    display: &file.display,
+                    claim: Claim {
+                        owners: source.owners,
+                        category: FindingCategory::Plugin,
+                    },
+                },
+                Some(&bad_keys.join(", ")),
+            );
+        }
+
+        let (entries, fields) = redacted_fields(&specs);
+        publish_plugins(&mut rows, specs, source.owners);
+        if entries > 0 {
+            secret_finding(
+                &mut out.findings,
+                source.label,
+                "plugin entries",
+                &file.display,
+                Claim {
+                    owners: source.owners,
+                    category: FindingCategory::Plugin,
+                },
+                entries,
+                &fields,
+            );
+        }
+    }
+
+    out.plugins = dedupe(rows);
+    out
+}
+
+/// How many declarations in this source had a field redacted, and which
+/// fields. Counted before owner expansion, so a multi-owner source reports its
+/// entries once.
+fn redacted_fields(specs: &[PluginSpec]) -> (usize, Vec<String>) {
+    let mut entries = 0;
+    let mut fields: Vec<String> = Vec::new();
+    for spec in specs {
+        if spec.redacted.is_empty() {
+            continue;
+        }
+        entries += 1;
+        for field in &spec.redacted {
+            if !fields.contains(field) {
+                fields.push(field.clone());
+            }
+        }
+    }
+    (entries, fields)
+}
+
+fn publish_plugins(rows: &mut Vec<(String, Plugin)>, specs: Vec<PluginSpec>, owners: &[&str]) {
+    for spec in specs {
+        for owner in owners {
+            rows.push((
+                spec.raw_key.clone(),
+                Plugin {
+                    name: spec.name.clone(),
+                    agent: (*owner).to_string(),
+                    marketplace: spec.marketplace.clone(),
+                    enabled: spec.enabled,
+                    source: spec.source.clone(),
+                    redacted: spec.redacted.clone(),
+                },
+            ));
+        }
+    }
+}
+
+fn read_plugin_directory(
+    out: &mut PluginReadout,
+    rows: &mut Vec<(String, Plugin)>,
+    source: &registry::PluginSource,
+    path: &Path,
+    display: &str,
+) {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            return;
+        }
+        Err(err) => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Unreadable,
+                detail: Some(err.to_string()),
+            });
+            out.findings.push(
+                Finding::new(
+                    FindingCategory::Plugin,
+                    FindingKind::ConfigUnreadable,
+                    format!("{} plugins config cannot be read", source.label),
+                    format!("{display}: {err}. Its plugins are unknown, not zero."),
+                    Provenance::new(display.to_string(), None),
+                    None,
+                )
+                .about(source.owners.iter().copied())
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                }),
+            );
+            note_unknown(&mut out.unknown, source.owners);
+            return;
+        }
+    };
+
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Found,
+        detail: None,
+    });
+
+    let mut children: Vec<(std::ffi::OsString, std::path::PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| (entry.file_name(), entry.path()))
+        .collect();
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut specs = Vec::new();
+    for (name, child) in children {
+        let name = name.to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "node_modules" || source.ignore.contains(&name.as_str())
+        {
+            continue;
+        }
+        let metadata = match child.metadata() {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        let plugin_name = if let Some(manifest) = source.manifest {
+            // A manifest keeps reserved sub-categories, caches and stray
+            // directories out of the plugin inventory.
+            if !metadata.is_dir() || !child.join(manifest).is_file() {
+                continue;
+            }
+            name.clone()
+        } else {
+            match metadata {
+                metadata if metadata.is_dir() => name.clone(),
+                metadata if metadata.is_file() => {
+                    let accepted = matches!(
+                        child.extension().and_then(|extension| extension.to_str()),
+                        Some("js" | "ts" | "mjs" | "cjs")
+                    );
+                    if !accepted {
+                        continue;
+                    }
+                    child
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| name.clone())
+                }
+                _ => continue,
+            }
+        };
+        let child_display = crate::paths::display(&child);
+        specs.push(plugin_spec(
+            &plugin_name,
+            source.default_enabled,
+            provenance(&child_display, &child),
+        ));
+    }
+
+    let (entries, fields) = redacted_fields(&specs);
+    publish_plugins(rows, specs, source.owners);
+    if entries > 0 {
+        secret_finding(
+            &mut out.findings,
+            source.label,
+            "plugin entries",
+            display,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
+            entries,
+            &fields,
+        );
+    }
+}
+
+/// `name@marketplace` -> (name, Some(marketplace)). A scoped package keeps its
+/// leading `@`: `@acme/plugin` has no marketplace because the head is empty.
+pub(super) fn split_marketplace(key: &str) -> (String, Option<String>) {
+    match key.rsplit_once('@') {
+        Some((name, marketplace)) if !name.is_empty() && !marketplace.is_empty() => {
+            (name.to_string(), Some(marketplace.to_string()))
+        }
+        _ => (key.to_string(), None),
+    }
+}
+
+/// Identity of a plugin for dedupe: the package without its version, or a
+/// local path's file name without its extension.
+/// A local plugin spec rather than a package name: a path or a `file:` URL.
+pub(super) fn is_path_spec(spec: &str) -> bool {
+    spec.starts_with("./")
+        || spec.starts_with("../")
+        || spec.starts_with('/')
+        || spec.starts_with("file:")
+}
+
+pub(super) fn plugin_key(spec: &str) -> String {
+    let spec = spec.trim();
+    if is_path_spec(spec) {
+        let raw = spec.strip_prefix("file://").unwrap_or(spec);
+        let path = std::path::Path::new(raw);
+        return path
+            .file_stem()
+            .or_else(|| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| raw.to_string());
+    }
+    // A version suffix is not identity; a marketplace suffix is.
+    match spec.rsplit_once('@') {
+        Some((head, suffix)) if !head.is_empty() && looks_like_version(suffix) => head.to_string(),
+        _ => spec.to_string(),
+    }
+}
+
+/// Dedupe rows by the raw identity kept beside them (`plugin_key` of the
+/// unredacted name), then drop the keys. Redaction can collapse two names to
+/// the same display text, so identity is never the redacted name.
+pub(super) fn dedupe(rows: Vec<(String, Plugin)>) -> Vec<Plugin> {
+    let mut out: Vec<Plugin> = Vec::new();
+    let mut at: std::collections::BTreeMap<(String, String), usize> = Default::default();
+    for (raw_key, row) in rows {
+        let key = (row.agent.clone(), raw_key);
+        match at.get(&key) {
+            Some(&index) => {
+                if out[index].enabled.is_none() {
+                    out[index].enabled = row.enabled;
+                }
+            }
+            None => {
+                at.insert(key, out.len());
+                out.push(row);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.agent.cmp(&b.agent).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
+pub(super) fn redact_command(command: &str) -> String {
+    let mut out = String::with_capacity(command.len());
+    let mut value_follows = false;
+    for chunk in command.split_inclusive(char::is_whitespace) {
+        let word = chunk.trim_end();
+        let space = &chunk[word.len()..];
+        if word.is_empty() {
+            // A run of spaces is not a word: it must not consume the
+            // "value follows" state, or `--token  abc` prints `abc`.
+            out.push_str(chunk);
+            continue;
+        }
+        let clean = if value_follows {
+            // Keep the state through a scheme word so the token after
+            // `Bearer` is redacted too.
+            value_follows = matches!(word, "Bearer" | "Basic" | "Token");
+            secrets::REDACTED.to_string()
+        } else if let Some((flag, _)) = word.split_once('=') {
+            if secrets::is_secret_key(flag.trim_start_matches('-')) {
+                format!("{flag}={}", secrets::REDACTED)
+            } else {
+                secrets::redact_url(&secrets::redact_text(word))
+            }
+        } else {
+            let clean = secrets::redact_url(&secrets::redact_text(word));
+            let name = word.trim_end_matches(':').trim_start_matches('-');
+            value_follows = !word.contains('=') && secrets::is_secret_key(name);
+            clean
+        };
+        out.push_str(&clean);
+        out.push_str(space);
+    }
+    out
+}
