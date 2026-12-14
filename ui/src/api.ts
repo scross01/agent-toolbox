@@ -245,6 +245,9 @@ export async function verifySkill(path: string): Promise<InstallVerification> {
   return postJson<InstallVerification>("/api/skills/verify", { path });
 }
 
+/// The contract is `atb_core::write::AppliedView`: the same four keys on the
+/// server and the desktop shell. Types are not generated, so a core change
+/// must be mirrored here.
 export interface Applied {
   applied: boolean;
   id: string;

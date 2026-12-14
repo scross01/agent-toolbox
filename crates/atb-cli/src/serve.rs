@@ -442,12 +442,10 @@ fn route(
             match pending.apply(&request.id) {
                 Ok(applied) => {
                     cache.invalidate();
-                    json_checked(&serde_json::json!({
-                        "applied": true,
-                        "id": applied.id,
-                        "target": applied.target,
-                        "backup": applied.backup,
-                    }))
+                    json_checked(&atb_core::write::AppliedView {
+                        applied: true,
+                        write: applied,
+                    })
                 }
                 // A spent id is the client's mistake; a write that failed is ours.
                 Err(error @ ShellError::Message { .. }) => (404, Response::shell_error(&error)),

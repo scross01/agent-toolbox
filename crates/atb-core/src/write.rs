@@ -185,6 +185,16 @@ pub struct Applied {
     pub backup: String,
 }
 
+/// The answer to an apply, identical on the local server and the desktop
+/// shell: the flag the UI reads plus the write it produced. The CLI keeps its
+/// richer envelope (it also prints previews and errors).
+#[derive(Debug, Serialize)]
+pub struct AppliedView {
+    pub applied: bool,
+    #[serde(flatten)]
+    pub write: Applied,
+}
+
 /// Write a plan, but only when every path it touches is inside `$HOME`. The
 /// shells call this one; `apply_in` exists for tests with a scratch folder.
 pub fn apply(plan: &Plan) -> io::Result<Applied> {
@@ -1023,6 +1033,29 @@ mod tests {
         assert_eq!(value["id"], "journal-3");
         assert_eq!(value["target"], "/home/u/.claude.json");
         assert_eq!(value["backup"], "/home/u/.agent-toolbox/backups/3");
+    }
+
+    /// The server and the desktop shell answer with one shape: the flag plus
+    /// the write, exactly four keys.
+    #[test]
+    fn an_applied_view_names_the_flag_and_the_write() {
+        let view = AppliedView {
+            applied: true,
+            write: Applied {
+                id: "journal-3".into(),
+                target: "/home/u/.claude.json".into(),
+                backup: "/home/u/.agent-toolbox/backups/3".into(),
+            },
+        };
+        let value = serde_json::to_value(&view).unwrap();
+        let keys: Vec<&str> = value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["applied", "id", "target", "backup"]);
+        assert_eq!(value["applied"], true);
     }
 
     fn scratch(name: &str) -> PathBuf {

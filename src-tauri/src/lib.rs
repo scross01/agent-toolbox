@@ -120,17 +120,15 @@ async fn mcp_apply(
     state: tauri::State<'_, Arc<PendingPlans>>,
     cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
     request: atb_core::edit::ApplyRequest,
-) -> Result<serde_json::Value, ShellError> {
+) -> Result<atb_core::write::AppliedView, ShellError> {
     let plans = state.inner().clone();
     let cache = cache.inner().clone();
     let applied = blocking(move || plans.apply(&request.id)).await?;
     cache.invalidate();
-    Ok(serde_json::json!({
-        "applied": true,
-        "id": applied.id,
-        "target": applied.target,
-        "backup": applied.backup,
-    }))
+    Ok(atb_core::write::AppliedView {
+        applied: true,
+        write: applied,
+    })
 }
 
 /// Every reversible write this machine has applied, newest last.
