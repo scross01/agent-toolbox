@@ -7,10 +7,11 @@ import {
   planMcpToggle,
   planSkillDelete,
   planSkillUnlink,
+  setFindingIgnored,
   undoWrite,
   type Loaded,
 } from "./api";
-import type { McpServer, Plan, Selection, Snapshot, View } from "./types";
+import type { IgnoredFinding, McpServer, Plan, Selection, Snapshot, View } from "./types";
 import { Toast, type ToastState } from "./toast";
 import { HistorySheet } from "./history-sheet";
 import {
@@ -344,6 +345,23 @@ export default function App() {
     [refresh],
   );
 
+  /// The one place an ignore is written. The core owns the store; a rescan
+  /// then updates every count, badge and list from the same snapshot.
+  const setIgnored = useCallback(
+    async (target: IgnoredFinding, ignored: boolean) => {
+      try {
+        await setFindingIgnored({ ...target, ignored });
+        await refresh();
+      } catch (error) {
+        setToast({
+          text: error instanceof Error ? error.message : String(error),
+          error: true,
+        });
+      }
+    },
+    [refresh],
+  );
+
   const counts = useMemo(() => {
     if (!loaded) return null;
     const c = loaded.snapshot.counters;
@@ -356,6 +374,7 @@ export default function App() {
       providers: c.model_providers,
       skills: c.skills,
       findings: c.findings,
+      ignored: c.ignored ?? 0,
       blockers: c.blockers,
       usage: loaded.snapshot.usage?.total_sessions ?? null,
     };
@@ -507,6 +526,8 @@ export default function App() {
     onRescan: refresh,
     onNavigate: goTo,
     onOpenHistory: () => setHistoryOpen(true),
+    onSetIgnored: (target: IgnoredFinding, ignored: boolean) =>
+      void setIgnored(target, ignored),
   };
 
   return (
@@ -606,6 +627,11 @@ export default function App() {
                 key={item.view}
                 className={`rail-item ${view === item.view ? "active" : ""}`}
                 aria-current={view === item.view ? "page" : undefined}
+                title={
+                  item.view === "findings" && counts?.ignored
+                    ? `${counts.findings} active, ${counts.ignored} ignored`
+                    : undefined
+                }
                 onClick={() => goTo(item.view)}
               >
                 {item.label}
@@ -674,6 +700,7 @@ export default function App() {
             onSkillUnlink={startSkillUnlink}
             onSelect={select}
             onNavigate={followFromPanel}
+            onSetIgnored={setIgnored}
           />
         </Boundary>
       ) : null}

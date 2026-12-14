@@ -41,6 +41,7 @@ function render(findingRow: Finding, snapshot = demoSnapshot()) {
       onDeleteServer: noop,
       onSkillDelete: noop,
       onSkillUnlink: noop,
+      onSetIgnored: noop,
     }),
   );
 }

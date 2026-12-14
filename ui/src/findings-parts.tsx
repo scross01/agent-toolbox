@@ -8,6 +8,7 @@ import type {
   Finding,
   FindingCategory,
   FindingTarget,
+  IgnoredFinding,
   Selection,
   Severity,
   Skill,
@@ -109,6 +110,12 @@ export function openComparedSkill(
     return;
   }
   onNavigate("skills", { kind: "skill", name: skill.name });
+}
+
+/// The ignore entry for one finding: the id that survives a rescan, plus the
+/// title and file the Ignored view can show when the finding is gone.
+export function ignoreTarget(finding: Finding): IgnoredFinding {
+  return { id: finding.id, title: finding.title, file: finding.evidence.file };
 }
 
 export function FindingRow({

@@ -39,6 +39,7 @@ function render(snapshot = demoSnapshot(), selection: Selection = null) {
       onRescan: noop,
       onNavigate: noop,
       onOpenHistory: noop,
+      onSetIgnored: noop,
     }),
   );
 }

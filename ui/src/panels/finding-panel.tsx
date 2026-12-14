@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "../format";
-import { CATEGORY_WORD, selectionForTarget, targetKey } from "../findings-parts";
+import { CATEGORY_WORD, ignoreTarget, selectionForTarget, targetKey } from "../findings-parts";
 import { isCommand } from "../findings-filter";
 import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
 import { CopyPath, MonoBlock, copyText } from "../mono";
-import type { Finding, McpServer, Selection, Severity, Snapshot, View } from "../types";
+import type {
+  Finding,
+  IgnoredFinding,
+  McpServer,
+  Selection,
+  Severity,
+  Snapshot,
+  View,
+} from "../types";
 import { REVEAL_LABEL, desktopInvoke, openOnDisk } from "./desktop";
 
 /// One generic sentence per rank. The finding's detail names the specific
@@ -27,6 +35,7 @@ export function FindingPanel({
   onDeleteServer,
   onSkillDelete,
   onSkillUnlink,
+  onSetIgnored,
 }: {
   snapshot: Snapshot;
   finding: Finding;
@@ -36,6 +45,7 @@ export function FindingPanel({
   onDeleteServer: (server: McpServer) => void;
   onSkillDelete: (path: string) => void;
   onSkillUnlink: (path: string) => void;
+  onSetIgnored: (target: IgnoredFinding, ignored: boolean) => void;
 }) {
   const [openError, setOpenError] = useState<string | null>(null);
   const open = (action: "reveal" | "edit", path: string) => {
@@ -238,6 +248,24 @@ export function FindingPanel({
       <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: "var(--font-body)", lineHeight: "19px" }}>
         {RANK_LINE[finding.severity]}.
       </p>
+      {finding.ignored ? (
+        <>
+          <Lamp tone="faint" glyph="○">
+            Ignored
+          </Lamp>
+          <p
+            style={{
+              margin: 0,
+              color: "var(--ink-muted)",
+              fontSize: "var(--font-body)",
+              lineHeight: "19px",
+            }}
+          >
+            Left out of the active counts and the exit code. It stays here until you un-ignore
+            it.
+          </p>
+        </>
+      ) : null}
       <div className="field">
         <span className="micro">Category</span>
         <span className="value">
@@ -317,6 +345,23 @@ export function FindingPanel({
           }
         </div>
       ) : null}
+      <div className="field">
+        <span className="micro">Ignore</span>
+        <span className="pathrow">
+          <span className="value plain" style={{ flex: 1, minWidth: 0 }}>
+            {finding.ignored
+              ? "This finding is ignored: it keeps its severity but leaves the active counts."
+              : "Keep this finding, but leave it out of the active counts and the exit code."}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onSetIgnored(ignoreTarget(finding), !finding.ignored)}
+          >
+            {finding.ignored ? "Un-ignore finding" : "Ignore finding"}
+          </button>
+        </span>
+      </div>
       {finding.remediation ? (
         <div className="field">
           <span className="micro">Remediation</span>
@@ -350,7 +395,10 @@ export function FindingPanel({
                 onClick={() => onSelect({ kind: "finding", id: other.id })}
               >
                 <span>{other.title}</span>
-                <span className="path">{other.evidence.file}</span>
+                <span className="path">
+                  {other.evidence.file}
+                  {other.ignored ? " · ignored" : ""}
+                </span>
               </button>
             ))}
           </div>

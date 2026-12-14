@@ -1,6 +1,14 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { moveIndex } from "./navigation";
-import type { Agent, McpServer, ModelProvider, Selection, Snapshot, View } from "./types";
+import type {
+  Agent,
+  IgnoredFinding,
+  McpServer,
+  ModelProvider,
+  Selection,
+  Snapshot,
+  View,
+} from "./types";
 
 /// One sort order for every inventory table: unknown (`null`/`undefined`) after
 /// every known value in either direction, strings locale-compare, numbers
@@ -108,6 +116,9 @@ export interface ViewProps {
   onNavigate: (view: View, selection?: Selection) => void;
   /// Open the journal sheet: what this app changed and can still undo.
   onOpenHistory: () => void;
+  /// Mark one finding ignored or restore it. The core persists it; the app
+  /// rescans so every surface reads the same answer.
+  onSetIgnored: (target: IgnoredFinding, ignored: boolean) => void;
 }
 
 /// The search field both inventory tables carry; one object so the two cannot

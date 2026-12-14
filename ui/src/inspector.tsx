@@ -9,7 +9,7 @@ import { ProviderPanel } from "./panels/provider-panel";
 import { ProvenancePanel } from "./panels/provenance-panel";
 import { ServerPanel } from "./panels/server-panel";
 import { BuiltInSkillPanel, SkillPanel } from "./panels/skill-panel";
-import type { McpServer, Selection, Snapshot, View } from "./types";
+import type { IgnoredFinding, McpServer, Selection, Snapshot, View } from "./types";
 import { agentName, providerKey } from "./view-shared";
 
 /// The evidence plane. It resolves the selection once, then hands each kind of
@@ -24,6 +24,7 @@ export function Inspector({
   onSkillUnlink,
   onSelect,
   onNavigate,
+  onSetIgnored,
 }: {
   snapshot: Snapshot;
   selection: Selection;
@@ -34,6 +35,7 @@ export function Inspector({
   onSkillUnlink: (path: string) => void;
   onSelect: (selection: Selection) => void;
   onNavigate: (view: View, selection?: Selection) => void;
+  onSetIgnored: (target: IgnoredFinding, ignored: boolean) => void;
 }) {
   // Which copy's SKILL.md the viewer holds, if any. Declared before the early
   // return below so the hook order never changes.
@@ -199,6 +201,7 @@ export function Inspector({
             onDeleteServer={onDeleteServer}
             onSkillDelete={onSkillDelete}
             onSkillUnlink={onSkillUnlink}
+            onSetIgnored={onSetIgnored}
           />
         ) : null}
       </div>
