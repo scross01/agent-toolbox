@@ -99,3 +99,13 @@ The invariants skill has the full list and the reasoning. The short version:
 - The demo fixture in `ui/src/` is typed against `Skill`/`Agent`, so
   `npm --prefix ui run build` fails if it drifts from the core model; keep it
   compiling rather than casting around it.
+
+## Dependency notes
+
+- `atb-core` links the synchronous `postgres` client for Nod's local profile,
+  which pulls `tokio` into both shipped binaries. `cargo tree -p atb-core -i tokio`
+  shows it comes only through postgres. If binary size ever matters, put both
+  Nod consumers behind one default-on `nod` feature rather than gating one.
+- The scheduled audit workflow (`.github/workflows/audit.yml`) runs
+  `cargo-deny check advisories` and `npm audit`; an accepted advisory is listed
+  in `deny.toml` with a reason.

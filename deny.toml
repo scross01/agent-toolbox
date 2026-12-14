@@ -1,0 +1,4 @@
+# Advisory policy for the scheduled audit workflow. An accepted advisory is
+# listed under `ignore` with an id and a one-line reason.
+[advisories]
+ignore = []
