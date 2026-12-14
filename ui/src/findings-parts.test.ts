@@ -100,18 +100,30 @@ describe("FindingRow compare and inspect actions", () => {
 });
 
 describe("FindingRow ignore action", () => {
+  it("offers Ignore beside the kind action on an active finding", async () => {
+    const html = await renderRow(DRIFT, false, true);
+    expect(html).toContain(">Copy path<");
+    expect(html).toContain(">Ignore<");
+    expect(html).not.toContain(">Un-ignore<");
+  });
+
   it("stamps an ignored finding and offers Un-ignore through the callback", async () => {
     const html = await renderRow({ ...DRIFT, ignored: true }, false, true);
     expect(html).toContain("IGNORED");
     expect(html).toContain("Ignored. ");
-    expect(html).toContain("Un-ignore");
+    expect(html).toContain(">Un-ignore<");
+    // The toggle sits beside the kind action, it does not replace it.
+    expect(html).toContain(">Copy path<");
   });
 
-  it("keeps the kind's action when no ignore callback is given", async () => {
-    const html = await renderRow({ ...DRIFT, ignored: true }, false);
-    expect(html).toContain("IGNORED");
-    expect(html).toContain("Copy path");
-    expect(html).not.toContain("Un-ignore");
+  it("shows no ignore toggle without the callback", async () => {
+    const active = await renderRow(DRIFT, false);
+    expect(active).not.toContain(">Ignore<");
+
+    const ignored = await renderRow({ ...DRIFT, ignored: true }, false);
+    expect(ignored).toContain("IGNORED");
+    expect(ignored).toContain(">Copy path<");
+    expect(ignored).not.toContain(">Un-ignore<");
   });
 });
 

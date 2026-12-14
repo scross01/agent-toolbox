@@ -267,6 +267,23 @@ export function FindingPanel({
         </>
       ) : null}
       <div className="field">
+        <span className="micro">Ignore</span>
+        <span className="pathrow">
+          <span className="value plain" style={{ flex: 1, minWidth: 0 }}>
+            {finding.ignored
+              ? "This finding is ignored: it keeps its severity but leaves the active counts."
+              : "Keep this finding, but leave it out of the active counts and the exit code."}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onSetIgnored(ignoreTarget(finding), !finding.ignored)}
+          >
+            {finding.ignored ? "Un-ignore finding" : "Ignore finding"}
+          </button>
+        </span>
+      </div>
+      <div className="field">
         <span className="micro">Category</span>
         <span className="value">
           {CATEGORY_WORD[finding.category]}
@@ -345,23 +362,6 @@ export function FindingPanel({
           }
         </div>
       ) : null}
-      <div className="field">
-        <span className="micro">Ignore</span>
-        <span className="pathrow">
-          <span className="value plain" style={{ flex: 1, minWidth: 0 }}>
-            {finding.ignored
-              ? "This finding is ignored: it keeps its severity but leaves the active counts."
-              : "Keep this finding, but leave it out of the active counts and the exit code."}
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onSetIgnored(ignoreTarget(finding), !finding.ignored)}
-          >
-            {finding.ignored ? "Un-ignore finding" : "Ignore finding"}
-          </button>
-        </span>
-      </div>
       {finding.remediation ? (
         <div className="field">
           <span className="micro">Remediation</span>

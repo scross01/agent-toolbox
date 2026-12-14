@@ -154,22 +154,19 @@ export function FindingRow({
     (finding.kind === "skill_drift" || finding.kind === "skill_duplicate") &&
     Boolean(onCompare);
   const [openError, setOpenError] = useState<string | null>(null);
-  const canUnignore = Boolean(finding.ignored && onSetIgnored);
-  const action = canUnignore
-    ? "Un-ignore"
-    : opensFile
-      ? "Open file"
-      : finding.kind === "secret_in_plaintext"
-        ? "Copy path"
-        : finding.kind === "broken_symlink"
-          ? "Copy fix"
-          : finding.kind === "skill_drift" || finding.kind === "skill_duplicate"
-            ? compares
-              ? "Open copies"
-              : "Copy path"
-            : finding.remediation
-              ? "Copy fix"
-              : "Inspect";
+  const action = opensFile
+    ? "Open file"
+    : finding.kind === "secret_in_plaintext"
+      ? "Copy path"
+      : finding.kind === "broken_symlink"
+        ? "Copy fix"
+        : finding.kind === "skill_drift" || finding.kind === "skill_duplicate"
+          ? compares
+            ? "Open copies"
+            : "Copy path"
+          : finding.remediation
+            ? "Copy fix"
+            : "Inspect";
   // A row that contains an action cannot itself be a button: nested buttons are
   // invalid HTML and fire twice. The row is a keyed div, the action a real one.
   return (
@@ -231,38 +228,58 @@ export function FindingRow({
         {finding.evidence.file}
         {finding.evidence.line ? `:${finding.evidence.line}` : ""}
       </span>
-      <button
-        type="button"
-        className="action"
-        title={opensFile ? `Open ${finding.evidence.file}` : undefined}
-        onClick={(event) => {
-          event.stopPropagation();
-          if (canUnignore) {
-            onSetIgnored?.(ignoreTarget(finding), false);
-            return;
-          }
-          if (compares) {
-            onCompare?.();
-            return;
-          }
-          if (action === "Inspect") {
-            onSelect();
-            return;
-          }
-          if (!opensFile) {
-            onAction();
-            return;
-          }
-          setOpenError(null);
-          void openOnDisk("edit", finding.evidence.path ?? finding.evidence.file).catch(
-            (error) => {
-              setOpenError(error instanceof Error ? error.message : String(error));
-            },
-          );
-        }}
-      >
-        {action}
-      </button>
+      <div className="finding-actions">
+        <button
+          type="button"
+          className="action"
+          title={opensFile ? `Open ${finding.evidence.file}` : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (compares) {
+              onCompare?.();
+              return;
+            }
+            if (action === "Inspect") {
+              onSelect();
+              return;
+            }
+            if (!opensFile) {
+              onAction();
+              return;
+            }
+            setOpenError(null);
+            void openOnDisk("edit", finding.evidence.path ?? finding.evidence.file).catch(
+              (error) => {
+                setOpenError(error instanceof Error ? error.message : String(error));
+              },
+            );
+          }}
+        >
+          {action}
+        </button>
+        {onSetIgnored ? (
+          <button
+            type="button"
+            className="action"
+            title={
+              finding.ignored
+                ? "Restore this finding to the active counts and the exit code"
+                : "Keep this finding, but leave it out of the active counts and the exit code"
+            }
+            aria-label={
+              finding.ignored
+                ? `Un-ignore ${finding.title}`
+                : `Ignore ${finding.title}`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              onSetIgnored(ignoreTarget(finding), !finding.ignored);
+            }}
+          >
+            {finding.ignored ? "Un-ignore" : "Ignore"}
+          </button>
+        ) : null}
+      </div>
       {openError ? (
         <span className="open-error" role="alert">
           {openError}

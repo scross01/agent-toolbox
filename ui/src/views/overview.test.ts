@@ -86,4 +86,9 @@ describe("Overview mark grids", () => {
     expect(html).not.toContain("Cursor has no recorded sessions");
     expect(html).toContain("ignored · open Findings");
   });
+
+  it("offers the Ignore action on its active findings", () => {
+    const html = render();
+    expect(html).toContain(">Ignore<");
+  });
 });

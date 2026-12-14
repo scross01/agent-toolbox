@@ -116,7 +116,14 @@ function ProviderGrid({
   );
 }
 
-export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }: ViewProps) {
+export function Overview({
+  snapshot,
+  selection,
+  onSelect,
+  onRescan,
+  onNavigate,
+  onSetIgnored,
+}: ViewProps) {
   const totals = {
     blocker: snapshot.counters.blockers,
     attention: snapshot.counters.attention,
@@ -193,6 +200,7 @@ export function Overview({ snapshot, selection, onSelect, onRescan, onNavigate }
             agents={snapshot.agents}
             totals={totals}
             selection={selection}
+            onSetIgnored={onSetIgnored}
             onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
             onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}
             onCompare={(finding) =>

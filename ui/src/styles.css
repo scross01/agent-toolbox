@@ -702,6 +702,16 @@ h3.title {
   white-space: nowrap;
 }
 
+/* The row's action cell: the kind action and the ignore toggle share the one
+   grid column, so a second button never pushes the row into another row. */
+.finding .finding-actions {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  display: flex;
+  gap: 4px;
+}
+
 .finding .action:hover {
   color: var(--ink);
   border-color: var(--rule-strong);
