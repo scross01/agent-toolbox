@@ -5,7 +5,7 @@
 //! findings come from the same answer.
 
 use crate::detect;
-use crate::extensions::{self, ExtensionReadout, HookReadout, PluginReadout};
+use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
@@ -93,36 +93,83 @@ fn scan_with(
     scope: ReadScope,
 ) -> Snapshot {
     let agents = detect::detect_all(&tables, usage.as_ref());
-    // One file cache for this scan: a config several readers declare is read
-    // once. It lives no longer than this call, so an edit is never stale.
-    let files = crate::cache::FileCache::default();
-    let mcp_readout = if scope.has(ReadScope::MCP) {
-        mcp::read_all_with(&tables, &files)
-    } else {
-        McpReadout::default()
-    };
-    let (skills_readout, builtin_readout) = if scope.has(ReadScope::SKILLS) {
-        skills::read_skills(&tables)
-    } else {
-        (SkillsReadout::default(), skills::BuiltInReadout::default())
-    };
-    let provider_readout = if scope.has(ReadScope::PROVIDERS) {
-        providers::read_all_with(&tables, &files)
-    } else {
-        ProviderReadout::default()
-    };
-    let extension_readout = ExtensionReadout {
-        plugins: if scope.has(ReadScope::PLUGINS) {
-            extensions::read_plugins_with(&tables, &files)
-        } else {
-            PluginReadout::default()
-        },
-        hooks: if scope.has(ReadScope::HOOKS) {
-            extensions::read_hooks_with(&tables, &files)
-        } else {
-            HookReadout::default()
-        },
-    };
+    // A test may have chosen a home for this thread (the scan seam is
+    // thread-local) and a spawned reader does not inherit it; carry it across.
+    #[cfg(test)]
+    let home = crate::paths::home_opt();
+    #[cfg(test)]
+    let home = home.as_deref();
+    #[cfg(not(test))]
+    let home: Option<&std::path::Path> = None;
+    // The readers touch mostly disjoint files, so they run concurrently: each
+    // gets its own file cache (the cross-reader dedupe is the documented cost)
+    // and a reader the scope did not ask for is not spawned at all.
+    let (mcp_readout, (skills_readout, builtin_readout), provider_readout, extension_readout) =
+        std::thread::scope(|threads| {
+            let mcp = scope.has(ReadScope::MCP).then(|| {
+                threads.spawn(|| {
+                    in_home(home, || {
+                        timed("mcp", || {
+                            mcp::read_all_with(&tables, &crate::cache::FileCache::default())
+                        })
+                    })
+                })
+            });
+            let skills = scope.has(ReadScope::SKILLS).then(|| {
+                threads.spawn(|| in_home(home, || timed("skills", || skills::read_skills(&tables))))
+            });
+            let providers = scope.has(ReadScope::PROVIDERS).then(|| {
+                threads.spawn(|| {
+                    in_home(home, || {
+                        timed("providers", || {
+                            providers::read_all_with(&tables, &crate::cache::FileCache::default())
+                        })
+                    })
+                })
+            });
+            let plugins = scope.has(ReadScope::PLUGINS).then(|| {
+                threads.spawn(|| {
+                    in_home(home, || {
+                        timed("plugins", || {
+                            extensions::read_plugins_with(
+                                &tables,
+                                &crate::cache::FileCache::default(),
+                            )
+                        })
+                    })
+                })
+            });
+            let hooks = scope.has(ReadScope::HOOKS).then(|| {
+                threads.spawn(|| {
+                    in_home(home, || {
+                        timed("hooks", || {
+                            extensions::read_hooks_with(
+                                &tables,
+                                &crate::cache::FileCache::default(),
+                            )
+                        })
+                    })
+                })
+            });
+            (
+                mcp.map(|handle| handle.join().expect("the mcp reader"))
+                    .unwrap_or_default(),
+                skills
+                    .map(|handle| handle.join().expect("the skills reader"))
+                    .unwrap_or_default(),
+                providers
+                    .map(|handle| handle.join().expect("the providers reader"))
+                    .unwrap_or_default(),
+                ExtensionReadout {
+                    plugins: plugins
+                        .map(|handle| handle.join().expect("the plugins reader"))
+                        .unwrap_or_default(),
+                    hooks: hooks
+                        .map(|handle| handle.join().expect("the hooks reader"))
+                        .unwrap_or_default(),
+                },
+            )
+        });
     // The user's ignore list is read once, before findings are assembled. A
     // store that cannot be read suppresses nothing and becomes a probe.
     let ignores = match crate::ignore::load() {
@@ -152,6 +199,31 @@ fn scan_with(
         usage,
         started,
     )
+}
+
+/// One reader, with its wall time printed when `ATB_SCAN_TRACE` is set. A
+/// diagnostic for the measurement, not product output.
+fn timed<T>(label: &str, read: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let value = read();
+    if std::env::var_os("ATB_SCAN_TRACE").is_some() {
+        eprintln!("scan {label}: {} ms", started.elapsed().as_millis());
+    }
+    value
+}
+
+/// Run one reader against the home this thread was given. In a test build the
+/// whole-scan seam hands a scratch home to the scanning thread only, so a
+/// spawned reader re-enters it here; a shipped build has no seam and reads the
+/// process environment as usual.
+fn in_home<T>(home: Option<&std::path::Path>, read: impl FnOnce() -> T) -> T {
+    #[cfg(test)]
+    if let Some(home) = home {
+        return crate::paths::with_home(home, read);
+    }
+    #[cfg(not(test))]
+    let _ = home;
+    read()
 }
 
 /// The user's ignore list, read from disk before findings are assembled.
@@ -672,6 +744,69 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Scheduling must not change the answer: a concurrent scan serialises to
+    /// the same snapshot fields as the same readers run one after another.
+    #[test]
+    fn concurrent_readers_produce_the_same_snapshot() {
+        let root = fixture_home("concurrent");
+        std::fs::write(
+            root.join(".claude/settings.json"),
+            r#"{"enabledPlugins":{"fixture-plugin@marketplace":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo fixture"}]}]}}"#,
+        )
+        .expect("the fixture settings");
+        std::fs::create_dir_all(root.join(".codex")).expect("the codex directory");
+        std::fs::write(
+            root.join(".codex/config.toml"),
+            "model_provider = \"corp\"\nmodel = \"corp-1\"\n\n[model_providers.corp]\nname = \"Corp\"\nbase_url = \"https://llm.corp.example/v1/\"\nwire_api = \"chat\"\n",
+        )
+        .expect("the fixture provider config");
+
+        // The pre-099 shape: every reader on this thread, sharing one cache.
+        let sequential = crate::paths::with_home(&root, || {
+            let tables = crate::registry::tables_in(&crate::config::dir());
+            let files = crate::cache::FileCache::default();
+            let agents = detect::detect_all(&tables, None);
+            let (skills, builtin) = skills::read_skills(&tables);
+            assemble(
+                agents,
+                Readouts {
+                    mcp: mcp::read_all_with(&tables, &files),
+                    skills,
+                    builtin,
+                    providers: providers::read_all_with(&tables, &files),
+                    extensions: ExtensionReadout {
+                        plugins: extensions::read_plugins_with(&tables, &files),
+                        hooks: extensions::read_hooks_with(&tables, &files),
+                    },
+                },
+                Ignores {
+                    entries: Vec::new(),
+                    problem: None,
+                },
+                tables.problems().to_vec(),
+                None,
+                Instant::now(),
+            )
+        });
+
+        let concurrent = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        // The pure data, not the clock: duration_ms and generated_at differ.
+        let fields = |snap: &Snapshot| {
+            serde_json::json!({
+                "mcp": snap.mcp,
+                "skills": snap.skills,
+                "built_in_skills": snap.built_in_skills,
+                "providers": snap.providers,
+                "plugins": snap.plugins,
+                "hooks": snap.hooks,
+                "findings": snap.findings,
+            })
+        };
+        assert_eq!(fields(&concurrent), fields(&sequential));
     }
 
     #[test]
