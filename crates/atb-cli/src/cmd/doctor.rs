@@ -1,10 +1,11 @@
-//! Findings grouped by severity, in text or JSON, and the ignore toggle.
+//! Findings grouped by severity, in text, JSON or SARIF, and the ignore toggle.
 //!
 //! Severity is read from the core snapshot; this file only groups and prints.
 //! An ignore is user intent persisted by the core: the row keeps its severity
 //! and stays in `--json`, while the counters and the exit code leave it out.
 
 use crate::out::*;
+use crate::sarif;
 use atb_core::edit;
 use atb_core::ignore::{self, IgnoreRequest};
 use atb_core::model::{Finding, Severity, Snapshot};
@@ -15,6 +16,7 @@ pub(crate) fn run(
     ignored: bool,
     ignore: Option<String>,
     unignore: Option<String>,
+    sarif: bool,
     json: bool,
     p: &Paint,
 ) -> i32 {
@@ -28,6 +30,13 @@ pub(crate) fn run(
     }
     if let Some(id) = unignore {
         return unignore_one(&id, json, p);
+    }
+
+    // `--json` is global, so both formats can be asked for at once. SARIF wins:
+    // it is the more specific flag, and the one a CI pipeline names explicitly.
+    if sarif {
+        emit_json(&sarif::report(&snap));
+        return snap.exit_code();
     }
 
     if json {

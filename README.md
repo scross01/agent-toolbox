@@ -148,7 +148,7 @@ cargo run -p atb-cli -- skills            # dev run; CLI args go after --
 | `atb plugins` | lists plugins each agent declares or installs | `--agent` |
 | `atb hooks` | lists the hooks each agent has configured | `--agent` |
 | `atb providers` | lists model providers by normalised endpoint | `--agent` |
-| `atb doctor` | reports findings grouped by severity | `--ignored`, `--ignore <ID>`, `--unignore <ID>` |
+| `atb doctor` | reports findings grouped by severity | `--ignored`, `--ignore <ID>`, `--unignore <ID>`, `--sarif` |
 | `atb usage` | shows Agents View usage, read from its HTTP API | `--start-daemon` |
 | `atb config` | shows or changes the user's own settings | `--agentsview-url <URL>`, `--clear`, `--agentsview-token <TOKEN>`, `--clear-token` |
 | `atb snapshot` | writes the snapshot JSON (with usage) | `-o, --out <PATH>` |
@@ -177,6 +177,8 @@ Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only g
 ### Findings and CI
 
 `atb doctor` exits `2` when any active finding is a blocker, `1` when one is attention, and `0` otherwise (a scan that could not complete exits `3`). The rail badge, the Findings page and `--json` all show the same set. A finding can be marked ignored: `atb doctor --ignore <ID>` (or Ignore in the app) keeps it in `--json` with its ignored flag but takes it out of the active counters, the badge and the exit code. `atb doctor --ignored` lists the ignored set, and `--unignore <ID>` restores one. Ids come from `atb doctor --json`.
+
+`atb doctor --sarif` prints the same findings as a SARIF 2.1.0 report for code scanning: one rule per finding kind and one result per active finding, at `error` for a blocker, `warning` for attention and `note` for a note. Ignored findings stay out of the results, as they stay out of the exit code, and are counted in the run's properties. `--sarif` wins over the global `--json`. Upload it with `github/codeql-action/upload-sarif` or your CI's equivalent.
 
 One agent can declare the same server twice: Kilo lists `brave-search` in `~/.config/kilo/kilo.json` and again in its editor's settings. The server name alone then names two rows, so add `--file <PATH>` — the path its `file` column shows — and the plan edits that file. Without `--file`, a name with two rows is refused and both paths are printed; the tool never picks one for you.
 

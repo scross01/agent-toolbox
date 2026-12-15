@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 mod cmd;
 mod out;
+mod sarif;
 mod serve;
 
 #[derive(Parser)]
@@ -114,6 +115,9 @@ enum Command {
         /// Remove one finding's ignored mark
         #[arg(long, value_name = "ID")]
         unignore: Option<String>,
+        /// Emit a SARIF 2.1.0 report for CI code scanning; wins over --json
+        #[arg(long)]
+        sarif: bool,
     },
     /// Show Agents View usage, read from its HTTP API
     ///
@@ -234,7 +238,8 @@ fn main() {
             ignored,
             ignore,
             unignore,
-        } => cmd::doctor::run(ignored, ignore, unignore, cli.json, &paint),
+            sarif,
+        } => cmd::doctor::run(ignored, ignore, unignore, sarif, cli.json, &paint),
         Command::Usage { start_daemon } => cmd::usage::run(start_daemon, cli.json, &paint),
         Command::Config {
             agentsview_url,
@@ -255,4 +260,17 @@ fn main() {
         Command::Journal => cmd::misc::journal(cli.json),
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--json` is global, so a caller can ask for both formats. `--sarif` is
+    /// accepted rather than a clap conflict; `doctor::run` gives it precedence.
+    #[test]
+    fn doctor_accepts_sarif_alongside_json() {
+        let cli = Cli::try_parse_from(["atb", "doctor", "--sarif", "--json"]).expect("parses");
+        assert!(matches!(cli.command, Command::Doctor { sarif: true, .. }));
+    }
 }
