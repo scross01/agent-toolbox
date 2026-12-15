@@ -1,4 +1,7 @@
-# The same gates CI runs, locally. Install once with `pre-commit install`.
+# The gates CI runs for the code you changed, locally. Install once with
+# `pre-commit install`. The desktop hooks need the Tauri prerequisites listed
+# in README.md (on Linux: WebKitGTK and GTK dev packages, plus PKG_CONFIG_PATH
+# when Homebrew's pkg-config is first on PATH).
 repos:
   - repo: local
     hooks:
@@ -11,6 +14,24 @@ repos:
       - id: cargo-clippy
         name: cargo clippy
         entry: cargo clippy -p atb-core -p atb-cli --all-targets -- -D warnings
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: cargo-test
+        name: cargo test (core + cli)
+        entry: cargo test -p atb-core -p atb-cli
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: cargo-clippy-desktop
+        name: cargo clippy (desktop)
+        entry: cargo clippy -p atb-desktop --all-targets -- -D warnings
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: cargo-test-desktop
+        name: cargo test (desktop)
+        entry: cargo test -p atb-desktop
         language: system
         pass_filenames: false
         types: [rust]
