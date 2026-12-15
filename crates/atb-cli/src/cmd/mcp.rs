@@ -217,17 +217,20 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
             Some(vendor) => {
                 // `mcp add` takes the server definition as its second argument,
                 // and a row's values are redacted here. Enabling must not write
-                // `⟨redacted⟩` into a config, so it stays a native edit.
+                // `⟨redacted⟩` into a config, and a flag that asked for the
+                // vendor must not silently become a native edit.
                 eprintln!(
-                    "atb: {} cannot change a server by name without its definition; editing the config instead",
+                    "atb: `--delegate` cannot hand this change to {}; re-run without it to edit the config natively",
                     sanitized(vendor)
                 );
+                return 3;
             }
             None => {
                 eprintln!(
-                    "atb: {} has no vendor CLI for MCP; falling back to a native edit",
+                    "atb: {} has no vendor MCP CLI, so `--delegate` has nothing to run; re-run without it to edit the config natively",
                     sanitized(agent_id)
                 );
+                return 3;
             }
         }
     }

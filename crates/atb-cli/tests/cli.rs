@@ -99,3 +99,36 @@ fn scan_no_longer_writes_a_snapshot_file() {
     );
     assert!(!std::path::Path::new("/tmp/atb-should-not-exist.json").exists());
 }
+
+/// `--delegate` names the vendor path: when the vendor cannot run the verb the
+/// command refuses, instead of silently editing the file itself.
+#[test]
+fn delegate_refuses_a_verb_the_vendor_cannot_run() {
+    let home = scratch_home("delegate");
+    std::fs::write(
+        home.join(".claude.json"),
+        r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+    )
+    .unwrap();
+
+    let delegated = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args(["mcp", "--agent", "claude", "--disable", "s", "--delegate"])
+        .output()
+        .unwrap();
+    assert_eq!(delegated.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&delegated.stderr);
+    assert!(stderr.contains("--delegate"), "{stderr}");
+    assert!(stderr.contains("natively"), "{stderr}");
+
+    // Without the flag the same disable still previews a native edit.
+    let native = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args(["mcp", "--agent", "claude", "--disable", "s"])
+        .output()
+        .unwrap();
+    assert_eq!(native.status.code(), Some(0));
+    let _ = std::fs::remove_dir_all(&home);
+}

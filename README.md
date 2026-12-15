@@ -172,7 +172,7 @@ reads the fragment into memory, sends it as a bearer header on its own
 requests, and clears it from the address bar after the first load. The token is
 never stored, and a fragment is never sent to the server.
 
-Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`. `--delegate` hands an explicit delete to the vendor's own MCP CLI when it has one; a disable stays a native edit, because the vendor command needs the server definition.
+Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only get a diff), are journaled, and are undone with `atb undo --id <id>`. `--delegate` hands an explicit delete to the vendor's own MCP CLI when it has one; any other verb is refused with it (the vendor command needs the server definition), so a disable is a native edit without the flag.
 
 ### Findings and CI
 
