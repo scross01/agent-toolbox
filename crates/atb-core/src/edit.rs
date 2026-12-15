@@ -794,6 +794,7 @@ mod tests {
             app: None,
             source: crate::model::Provenance::new(file, Some(1)),
             snippet: format!("{{ \"{name}\": {{ \"command\": \"x\" }} }}"),
+            normalised: None,
             redacted: Vec::new(),
             read_only: false,
             writable: true,

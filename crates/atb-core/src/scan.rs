@@ -486,6 +486,7 @@ mod tests {
             app: None,
             source: Provenance::new("~/.agents/mcp.json", None),
             snippet: "{\n  \"shared-server\": {}\n}".into(),
+            normalised: None,
             redacted: Vec::new(),
             read_only: false,
             writable: false,

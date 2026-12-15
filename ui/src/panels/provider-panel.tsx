@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { CopyPath, Dash, MonoBlock } from "../mono";
+import { CopyPath, Dash, SnippetForms } from "../mono";
 import { AUTH_DETAIL } from "../provider-auth";
 import type { ModelProvider, Selection, Snapshot, View } from "../types";
 import { agentName as agentNameIn } from "../view-shared";
@@ -114,14 +114,11 @@ export function ProviderPanel({
             </span>
           </div>
 
-          <div className="field">
-            <span className="micro">
-              {decl.source.line
-                ? "Native snippet · values redacted"
-                : "Normalised form · values redacted"}
-            </span>
-            <MonoBlock text={decl.snippet} lines={decl.source.line ?? undefined} />
-          </div>
+          <SnippetForms
+            snippet={decl.snippet}
+            normalised={decl.normalised}
+            line={decl.source.line ?? undefined}
+          />
 
           {desktopAvailable ? (
             <div className="actions">

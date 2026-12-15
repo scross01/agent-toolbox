@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AgentMark } from "../agent-mark";
 import { TRANSPORT_WORD } from "../format";
 import { Lamp } from "../lamps";
-import { CopyPath, MonoBlock, RedactionChip } from "../mono";
+import { CopyPath, RedactionChip, SnippetForms } from "../mono";
 import type { McpServer } from "../types";
 import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./desktop";
 
@@ -93,14 +93,11 @@ export function ServerPanel({
       ) : null}
       {/* The core read this text from the file and redacted it; the panel
           does not rebuild a declaration from the fields above. */}
-      <div className="field">
-        <span className="micro">
-          {server.source.line
-            ? "Native snippet · values redacted"
-            : "Normalised form · values redacted"}
-        </span>
-        <MonoBlock text={server.snippet} lines={server.source.line ?? undefined} />
-      </div>
+      <SnippetForms
+        snippet={server.snippet}
+        normalised={server.normalised}
+        line={server.source.line ?? undefined}
+      />
       <div className="actions">
         {desktopAvailable ? (
           <>

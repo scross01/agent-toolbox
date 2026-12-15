@@ -3,6 +3,7 @@
 
 use crate::jsonc;
 use crate::model::{McpServer, Provenance, Transport};
+use crate::registry::McpFormat;
 use crate::secrets;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -1058,6 +1059,7 @@ pub(super) fn normalise(
     readers: &[&str],
     display: &str,
     raw: &str,
+    format: Option<McpFormat>,
 ) -> McpServer {
     let mut redacted = Vec::new();
     let mut env = BTreeMap::new();
@@ -1130,20 +1132,22 @@ pub(super) fn normalise(
     // The panel shows the declaration as the file writes it, key order and
     // comments inside it included. A row with no text to quote (a database) or
     // no way to find it gets the normalised shape instead, from the values
-    // already redacted above.
-    let snippet = span
-        .and_then(|span| snippet_of(raw, span))
-        .unwrap_or_else(|| {
-            normalised_text(
-                name,
-                command.as_deref(),
-                &args,
-                &env,
-                url.as_deref(),
-                &headers,
-                entry.enabled,
-            )
-        });
+    // already redacted above. When the native text is there, the normalised
+    // form travels beside it so the panel can show both.
+    let understood = normalised_value(
+        name,
+        command.as_deref(),
+        &args,
+        &env,
+        url.as_deref(),
+        &headers,
+        entry.enabled,
+    );
+    let native = span.and_then(|span| snippet_of(raw, span));
+    let snippet = native
+        .clone()
+        .unwrap_or_else(|| render_normalised(&understood, format));
+    let normalised = native.map(|_| render_normalised(&understood, format));
 
     McpServer {
         name: name.to_string(),
@@ -1173,6 +1177,7 @@ pub(super) fn normalise(
         // An unknown line is reported as unknown rather than as a wrong one.
         source: Provenance::new(display.to_string(), line),
         snippet,
+        normalised,
         redacted,
     }
 }
@@ -1198,9 +1203,11 @@ fn snippet_of(raw: &str, span: Range<usize>) -> Option<String> {
     Some(snippet)
 }
 
-/// The shape a JSON file would hold for this row. Used only where there is no
-/// file text to quote, so the panel still shows the same fields in one place.
-fn normalised_text(
+/// The shape this build understood for one row, from the values already
+/// redacted: the same fields the columns carry, under the server's name. One
+/// builder for every reader, so two agents' declarations of one server compare
+/// field for field however their files spell them.
+fn normalised_value(
     name: &str,
     command: Option<&str>,
     args: &[String],
@@ -1208,7 +1215,7 @@ fn normalised_text(
     url: Option<&str>,
     headers: &BTreeMap<String, String>,
     enabled: bool,
-) -> String {
+) -> Value {
     let mut body = Map::new();
     if let Some(command) = command {
         body.insert("command".into(), Value::String(command.to_string()));
@@ -1230,7 +1237,60 @@ fn normalised_text(
     }
     let mut root = Map::new();
     root.insert(name.to_string(), Value::Object(body));
-    serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
+    Value::Object(root)
+}
+
+/// The normalised value in the source's own syntax family, so the native and
+/// the normalised block read as the same kind of document. A format this build
+/// cannot write falls back to JSON, which always renders the value faithfully.
+fn render_normalised(value: &Value, format: Option<McpFormat>) -> String {
+    match format {
+        Some(McpFormat::Toml) => toml_text(value).unwrap_or_else(|| json_text(value)),
+        Some(McpFormat::Yaml | McpFormat::YamlList) => {
+            serde_yaml_ng::to_string(value).unwrap_or_else(|_| json_text(value))
+        }
+        _ => json_text(value),
+    }
+}
+
+fn json_text(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+/// A JSON-shaped normalised value as TOML, under the server's name like the
+/// JSON and YAML renderings. Scalars and arrays go in the named table first;
+/// `env` and `headers` are its child tables, which `toml_edit` writes after.
+fn toml_text(value: &Value) -> Option<String> {
+    let (name, body) = value.as_object()?.iter().next()?;
+    let body = body.as_object()?;
+    let mut table = toml_edit::Table::new();
+    for key in ["command", "args", "url", "enabled"] {
+        match body.get(key) {
+            Some(Value::String(text)) => table[key] = toml_edit::value(text.clone()),
+            Some(Value::Bool(flag)) => table[key] = toml_edit::value(*flag),
+            Some(Value::Array(items)) => {
+                let mut array = toml_edit::Array::new();
+                for item in items {
+                    array.push(item.as_str()?);
+                }
+                table[key] = toml_edit::value(array);
+            }
+            _ => {}
+        }
+    }
+    for key in ["env", "headers"] {
+        let Some(map) = body.get(key).and_then(Value::as_object) else {
+            continue;
+        };
+        let mut child = toml_edit::Table::new();
+        for (name, item) in map {
+            child[name] = toml_edit::value(item.as_str()?);
+        }
+        table[key] = toml_edit::Item::Table(child);
+    }
+    let mut doc = toml_edit::DocumentMut::new();
+    doc[name] = toml_edit::Item::Table(table);
+    Some(doc.to_string())
 }
 
 #[cfg(test)]
@@ -1268,7 +1328,15 @@ mod tests {
         entry
             .env
             .insert("GITHUB_TOKEN".into(), "ghp_abcdefghijklmnop".into());
-        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        let server = normalise(
+            "demo",
+            entry,
+            &["claude"],
+            &[],
+            "~/.claude.json",
+            "{}",
+            None,
+        );
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN (github_token)"]);
         assert!(!serde_json::to_string(&server)
             .unwrap()
@@ -1278,7 +1346,15 @@ mod tests {
         entry
             .env
             .insert("GITHUB_TOKEN".into(), "${GITHUB_TOKEN}".into());
-        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        let server = normalise(
+            "demo",
+            entry,
+            &["claude"],
+            &[],
+            "~/.claude.json",
+            "{}",
+            None,
+        );
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN"]);
     }
 

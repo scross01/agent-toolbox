@@ -226,6 +226,7 @@ fn two_agents_one_endpoint_group_together() {
             source: Provenance::new("~/.x", None),
             redacted: Vec::new(),
             snippet: String::new(),
+            normalised: None,
         },
     };
     let mut findings = Vec::new();
@@ -246,6 +247,44 @@ fn two_agents_one_endpoint_group_together() {
         providers[0].endpoint.as_deref(),
         Some("https://llm.example.com")
     );
+}
+
+/// Every declaration carries the normalised shape beside its snippet, and a
+/// redacted credential field is named, never valued.
+#[test]
+fn a_declaration_carries_its_normalised_form() {
+    let decl = ProviderDeclaration {
+        agent: "codex".into(),
+        name: "Contract Gateway".into(),
+        endpoint: Some("https://api.example.invalid".into()),
+        auth: ProviderAuth::EnvKey,
+        auth_ref: Some("CONTRACT_API_KEY".into()),
+        active: true,
+        configured: true,
+        enabled: None,
+        from_database: false,
+        source: Provenance::new("~/.codex/config.toml", Some(2)),
+        redacted: vec!["apiKey".into()],
+        snippet: "api_key = \"⟨redacted⟩\"".into(),
+        normalised: None,
+    };
+    let mut findings = Vec::new();
+    let decls = dedupe(
+        vec![Raw {
+            inline_secret: None,
+            decl,
+        }],
+        &mut findings,
+    );
+    let normalised = decls[0].normalised.as_deref().expect("the normalised form");
+    let parsed: serde_json::Value = serde_json::from_str(normalised).expect("valid JSON");
+    assert_eq!(
+        parsed["Contract Gateway"]["endpoint"],
+        "https://api.example.invalid"
+    );
+    assert_eq!(parsed["Contract Gateway"]["auth"], "env_key");
+    assert_eq!(parsed["Contract Gateway"]["auth_ref"], "CONTRACT_API_KEY");
+    assert_eq!(parsed["Contract Gateway"]["redacted"][0], "apiKey");
 }
 
 #[test]

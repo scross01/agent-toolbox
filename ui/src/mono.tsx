@@ -153,3 +153,35 @@ export function MonoBlock({ text, lines }: { text: string; lines?: boolean | num
     </div>
   );
 }
+
+/// The two forms of one declaration, as the core sent them: the text the file
+/// writes, and the normalised shape beside it when there is one. With a single
+/// form the label says which one it is; the panel never derives either.
+export function SnippetForms({
+  snippet,
+  normalised,
+  line,
+}: {
+  snippet: string;
+  normalised?: string;
+  line?: number;
+}) {
+  return (
+    <>
+      <div className="field">
+        <span className="micro">
+          {normalised || line
+            ? "Native snippet · values redacted"
+            : "Normalised form · values redacted"}
+        </span>
+        <MonoBlock text={snippet} lines={line} />
+      </div>
+      {normalised ? (
+        <div className="field">
+          <span className="micro">Normalised form · values redacted</span>
+          <MonoBlock text={normalised} />
+        </div>
+      ) : null}
+    </>
+  );
+}

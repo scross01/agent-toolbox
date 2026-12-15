@@ -108,8 +108,42 @@ pub(in crate::providers) fn plain_decl(
             source,
             redacted,
             snippet,
+            // Stamped by `dedupe`, once every reader's fields are merged.
+            normalised: None,
         },
     }
+}
+
+/// The declaration's normalised fields as JSON: what this build understood,
+/// independent of the vendor's spelling. The provider's name is the wrapper
+/// key; a credential field is named through `redacted`, never valued.
+pub(in crate::providers) fn normalised_declaration(decl: &ProviderDeclaration) -> String {
+    let mut body = Map::new();
+    if let Some(endpoint) = &decl.endpoint {
+        body.insert("endpoint".into(), Value::String(endpoint.clone()));
+    }
+    body.insert("auth".into(), serde_json::json!(decl.auth));
+    if let Some(auth_ref) = &decl.auth_ref {
+        body.insert("auth_ref".into(), Value::String(auth_ref.clone()));
+    }
+    if decl.active {
+        body.insert("active".into(), Value::Bool(true));
+    }
+    if let Some(enabled) = decl.enabled {
+        body.insert("enabled".into(), Value::Bool(enabled));
+    }
+    if !decl.configured {
+        body.insert("configured".into(), Value::Bool(false));
+    }
+    if decl.from_database {
+        body.insert("from_database".into(), Value::Bool(true));
+    }
+    if !decl.redacted.is_empty() {
+        body.insert("redacted".into(), serde_json::json!(decl.redacted));
+    }
+    let mut root = Map::new();
+    root.insert(decl.name.clone(), Value::Object(body));
+    serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
 }
 
 pub(in crate::providers) fn str_field<'a>(

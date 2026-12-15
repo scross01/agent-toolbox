@@ -514,8 +514,15 @@ fn publish(
         Origin::File { format, key } => format.writable_under(key),
         Origin::Database | Origin::Bundle => false,
     };
+    // The normalised form is written in the source's own syntax family. A
+    // database row has no file text to sit beside, so it carries none.
+    let syntax = match origin {
+        Origin::File { format, .. } => Some(format),
+        Origin::Bundle => Some(McpFormat::Json),
+        Origin::Database => None,
+    };
     for (name, entry) in parsed {
-        let mut base = normalise(&name, entry, owners, readers, display, raw);
+        let mut base = normalise(&name, entry, owners, readers, display, raw, syntax);
         base.read_only = read_only;
         base.writable = writable && !read_only;
         base.managed = matches!(origin, Origin::Bundle);
@@ -1162,6 +1169,90 @@ mod tests {
             "{}",
             row.snippet
         );
+        // One form only: the snippet already is the normalised shape, and two
+        // identical blocks would say nothing more.
+        assert!(row.normalised.is_none());
+    }
+
+    /// A file row keeps the file's own text and carries the normalised shape
+    /// beside it, so the panel can show both.
+    #[test]
+    fn a_file_row_carries_the_native_and_the_normalised_form() {
+        let out = read_one_json(r#"{"mcpServers":{"s":{"command":"npx","args":["-y","pkg"]}}}"#);
+        let row = &out.servers[0];
+        assert!(row.snippet.starts_with("\"s\":"), "{}", row.snippet);
+        assert!(row.snippet.contains("npx"), "{}", row.snippet);
+        let normalised = row.normalised.as_deref().expect("the second form");
+        let parsed: serde_json::Value = serde_json::from_str(normalised).expect("valid JSON");
+        assert_eq!(parsed["s"]["command"], "npx");
+        assert_eq!(parsed["s"]["args"][0], "-y");
+    }
+
+    /// The normalised form speaks the file's own language: a TOML source
+    /// yields TOML, so the two blocks read as the same document.
+    #[test]
+    fn a_toml_row_normalises_in_toml() {
+        let raw = "[mcp_servers.s]\ncommand = \"run\"\nargs = [\"-y\", \"pkg\"]\n\n[mcp_servers.s.env]\nDEBUG = \"1\"\n";
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read_toml(raw, "mcp_servers").unwrap().rows,
+            &["codex"],
+            &[],
+            "~/.codex/config.toml",
+            raw,
+            Origin::File {
+                format: McpFormat::Toml,
+                key: "mcp_servers",
+            },
+        );
+        let normalised = out.servers[0]
+            .normalised
+            .as_deref()
+            .expect("the second form");
+        let doc: toml_edit::DocumentMut = normalised.parse().expect("valid TOML");
+        assert_eq!(doc["s"]["command"].as_str(), Some("run"));
+        assert_eq!(doc["s"]["env"]["DEBUG"].as_str(), Some("1"));
+    }
+
+    /// A YAML source yields YAML.
+    #[test]
+    fn a_yaml_row_normalises_in_yaml() {
+        let raw = "mcp_servers:\n  s:\n    command: run\n    env:\n      DEBUG: \"1\"\n";
+        let mut out = empty_readout();
+        publish(
+            &mut out,
+            read_yaml(raw, "mcp_servers").unwrap().rows,
+            &["hermes"],
+            &[],
+            "~/.hermes/config.yaml",
+            raw,
+            Origin::File {
+                format: McpFormat::Yaml,
+                key: "mcp_servers",
+            },
+        );
+        let normalised = out.servers[0]
+            .normalised
+            .as_deref()
+            .expect("the second form");
+        let parsed: serde_json::Value = serde_yaml_ng::from_str(normalised).expect("valid YAML");
+        assert_eq!(parsed["s"]["command"], "run");
+        assert_eq!(parsed["s"]["env"]["DEBUG"], "1");
+    }
+
+    /// The normalised form marks the same fields the row redacted, and never
+    /// carries the value.
+    #[test]
+    fn the_normalised_form_marks_the_same_redacted_fields() {
+        let raw = r#"{"mcpServers":{"s":{"command":"run","env":{"GITHUB_TOKEN":"ghp_abcdefghijklmnop"}}}}"#;
+        let out = read_one_json(raw);
+        let row = &out.servers[0];
+        let normalised = row.normalised.as_deref().expect("the second form");
+        assert!(!normalised.contains("ghp_abcdefghijklmnop"), "{normalised}");
+        let parsed: serde_json::Value = serde_json::from_str(normalised).expect("valid JSON");
+        assert_eq!(parsed["s"]["env"]["GITHUB_TOKEN"], secrets::REDACTED);
+        assert_eq!(row.redacted, vec!["env.GITHUB_TOKEN (github_token)"]);
     }
 
     #[test]

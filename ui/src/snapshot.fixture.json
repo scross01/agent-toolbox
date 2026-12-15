@@ -96,7 +96,8 @@
         "env (CONTRACT_KEY)"
       ],
       "app": "Contract App",
-      "snippet": "{\n  \"contract-server\": {}\n}"
+      "snippet": "{\n  \"contract-server\": {}\n}",
+      "normalised": "{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}"
     }
   ],
   "providers": [
@@ -123,7 +124,8 @@
           "redacted": [
             "apiKey"
           ],
-          "snippet": "[model_providers.contract]\nbase_url = \"https://api.example.invalid/v1\""
+          "snippet": "[model_providers.contract]\nbase_url = \"https://api.example.invalid/v1\"",
+          "normalised": "{\n  \"Contract Gateway\": {\n    \"endpoint\": \"https://api.example.invalid\",\n    \"auth\": \"env_key\",\n    \"redacted\": [\n      \"apiKey\"\n    ]\n  }\n}"
         }
       ]
     }

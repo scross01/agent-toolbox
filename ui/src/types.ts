@@ -111,6 +111,13 @@ export interface McpServer {
    * text; it never rebuilds a declaration from the fields beside it.
    */
   snippet: string;
+  /**
+   * The same declaration as the core understands it, in the source's own
+   * syntax family, with the same fields marked redacted. Absent when `snippet`
+   * already is the normalised form, so the panel never shows the same text
+   * twice.
+   */
+  normalised?: string;
 }
 
 export type ProviderAuth = "oauth" | "api_key" | "env_key" | "command" | "none" | "unknown";
@@ -141,6 +148,12 @@ export interface ProviderDeclaration {
   redacted?: string[];
   /** The declaration as the file shows it, redacted by the core. */
   snippet: string;
+  /**
+   * The declaration's normalised fields as JSON: what the core understood,
+   * independent of the vendor's spelling. Credential fields are named in
+   * `redacted`, never valued. Absent in an older snapshot.
+   */
+  normalised?: string;
 }
 
 /**

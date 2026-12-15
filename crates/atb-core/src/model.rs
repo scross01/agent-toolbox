@@ -325,6 +325,12 @@ pub struct McpServer {
     /// so it holds the normalised form here instead. The panel renders this
     /// verbatim; it never rebuilds a declaration from the normalised fields.
     pub snippet: String,
+    /// The same declaration as this build understands it, in the source's own
+    /// syntax family (TOML, YAML or JSON), with the same fields marked
+    /// redacted. Absent when `snippet` already is the normalised form, so the
+    /// panel never shows the same text twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalised: Option<String>,
 }
 
 /// How a model provider is authenticated, as the agent's own configuration
@@ -409,6 +415,11 @@ pub struct ProviderDeclaration {
     /// The declaration as the file shows it, with credential-shaped text
     /// replaced. The panel renders this verbatim.
     pub snippet: String,
+    /// The declaration's normalised fields as JSON: what this build
+    /// understood, independent of the vendor's spelling. Credential fields
+    /// are named in `redacted`, never valued. Absent in an older snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalised: Option<String>,
 }
 
 /// Every agent configured with one model provider. The normalised endpoint is

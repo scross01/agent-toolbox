@@ -93,6 +93,7 @@ fn shape() -> Snapshot {
             // other, not all three.
             managed: true,
             snippet: "{\n  \"contract-server\": {}\n}".into(),
+            normalised: Some("{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}".into()),
         }],
         providers: vec![ModelProvider {
             key: "https://api.example.invalid".into(),
@@ -115,6 +116,10 @@ fn shape() -> Snapshot {
                 snippet:
                     "[model_providers.contract]\nbase_url = \"https://api.example.invalid/v1\""
                         .into(),
+                normalised: Some(
+                    "{\n  \"Contract Gateway\": {\n    \"endpoint\": \"https://api.example.invalid\",\n    \"auth\": \"env_key\",\n    \"redacted\": [\n      \"apiKey\"\n    ]\n  }\n}"
+                        .into(),
+                ),
             }],
         }],
         built_in_skills: vec![BuiltInSkill {

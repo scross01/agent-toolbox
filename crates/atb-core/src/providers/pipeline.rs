@@ -300,6 +300,11 @@ pub(in crate::providers) fn dedupe(
             out.push(decl);
         }
     }
+    // After merging, so the normalised form is the final declaration: every
+    // field, redacted field and endpoint the row actually carries.
+    for decl in &mut out {
+        decl.normalised = Some(normalised_declaration(decl));
+    }
     out
 }
 
