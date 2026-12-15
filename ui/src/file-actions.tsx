@@ -42,7 +42,7 @@ export function FileActions({ file, onShow }: { file: string; onShow: () => void
             onClick={() => void open("edit")}
             title={`Open ${file}/SKILL.md`}
           >
-            Edit in file
+            Open file
           </button>
         </>
       ) : null}

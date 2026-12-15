@@ -116,7 +116,7 @@ export function ServerPanel({
                 title={`Open ${server.source.file}`}
                 onClick={() => open("edit")}
               >
-                Edit in file
+                Open file
               </button>
             )}
           </>

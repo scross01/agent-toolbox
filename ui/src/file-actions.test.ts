@@ -32,13 +32,13 @@ describe("FileActions", () => {
     const html = await renderWithShell(true);
     expect(html).toContain("Show");
     expect(html).toContain(REVEAL);
-    expect(html).toContain("Edit in file");
+    expect(html).toContain("Open file");
   });
 
   it("shows only Show in the browser build, where no invoke exists", async () => {
     const html = await renderWithShell(false);
     expect(html).toContain("Show");
-    expect(html).not.toContain("Edit in file");
+    expect(html).not.toContain("Open file");
     expect(html).not.toContain("Reveal in Finder");
     expect(html).not.toContain("Show in folder");
     expect(html).not.toContain("Show in Explorer");

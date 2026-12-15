@@ -306,7 +306,7 @@ export function FindingPanel({
               title={`Open ${finding.evidence.file}`}
               onClick={() => open("edit", finding.evidence.path ?? finding.evidence.file)}
             >
-              Edit in file
+              Open file
             </button>
           </div>
         ) : null}
