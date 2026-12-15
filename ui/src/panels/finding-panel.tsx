@@ -75,7 +75,7 @@ export function FindingPanel({
           className="btn"
           onClick={() => onNavigate("skills", selection)}
         >
-          Open skill
+          View details
         </button>
       ) : null;
     switch (target.kind) {
@@ -103,7 +103,7 @@ export function FindingPanel({
                   })
                 }
               >
-                Open server
+                View details
               </button>
             ) : null}
             {server && !server.read_only && !server.managed && server.writable ? (
@@ -120,7 +120,7 @@ export function FindingPanel({
                   className="btn danger"
                   onClick={() => onDeleteServer(server)}
                 >
-                  Remove server
+                  Remove
                 </button>
               </>
             ) : (
@@ -287,7 +287,11 @@ export function FindingPanel({
             text={`${finding.evidence.file}${finding.evidence.line ? `:${finding.evidence.line}` : ""}`}
             label="evidence path"
           />
-          {desktopAvailable ? (
+        </span>
+        {/* The file actions sit on their own line under the path: they act on
+            the file, not on the path text. */}
+        {desktopAvailable ? (
+          <div className="actions">
             <button
               type="button"
               className="btn"
@@ -296,8 +300,16 @@ export function FindingPanel({
             >
               {REVEAL_LABEL}
             </button>
-          ) : null}
-        </span>
+            <button
+              type="button"
+              className="btn"
+              title={`Open ${finding.evidence.file}`}
+              onClick={() => open("edit", finding.evidence.path ?? finding.evidence.file)}
+            >
+              Edit in file
+            </button>
+          </div>
+        ) : null}
       </div>
       {finding.agents?.length ? (
         <div className="field">

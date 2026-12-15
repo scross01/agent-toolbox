@@ -54,10 +54,11 @@ const context7 = {
 };
 
 describe("FindingPanel write actions", () => {
-  it("offers Disable and Remove server for an enabled writable server", () => {
+  it("offers Disable and Remove for an enabled writable server", () => {
     const html = render(finding({ target: context7 }));
+    expect(html).toContain("View details");
     expect(html).toContain("Disable");
-    expect(html).toContain("Remove server");
+    expect(html).toContain(">Remove<");
     expect(html).not.toContain(">Enable<");
   });
 
