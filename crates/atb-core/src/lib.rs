@@ -24,6 +24,7 @@ pub mod scan;
 pub mod secrets;
 pub mod skills;
 pub mod source;
+pub mod time;
 pub mod usage;
 pub mod write;
 
@@ -39,7 +40,7 @@ mod tests {
 
     #[test]
     fn iso_format_shape() {
-        let s = scan::iso_now();
+        let s = time::iso_now();
         assert_eq!(s.len(), 20, "{s}");
         assert!(s.ends_with('Z'));
     }
@@ -60,7 +61,7 @@ mod tests {
     fn exit_code_follows_worst_not_sort_order() {
         let mut snap = Snapshot {
             schema: 1,
-            generated_at: scan::iso_now(),
+            generated_at: time::iso_now(),
             host: "test".into(),
             duration_ms: 0,
             counters: Counters {

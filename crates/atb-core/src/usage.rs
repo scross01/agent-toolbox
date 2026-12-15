@@ -239,7 +239,7 @@ fn collect() -> UsageState {
     ) {
         Ok((200, body)) => {
             total_tokens = absorb_usage_summary(&body, &mut by_agent, &mut unmapped, agents_read);
-            let today = crate::scan::iso_now();
+            let today = crate::time::iso_now();
             absorb_daily(&body, &mut by_agent, &today);
         }
         // Daemons older than the usage endpoint still expose the analytics

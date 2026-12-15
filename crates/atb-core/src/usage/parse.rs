@@ -166,9 +166,9 @@ pub(super) fn absorb_daily(body: &Value, by_agent: &mut BTreeMap<String, AgentUs
     // needs, and a short or malformed value is refused rather than sliced.
     let today = today.get(..10).unwrap_or(today);
     let (Some(d7), Some(d30), Some(d365)) = (
-        crate::scan::date_minus_days(today, 6),
-        crate::scan::date_minus_days(today, 29),
-        crate::scan::date_minus_days(today, 364),
+        crate::time::date_minus_days(today, 6),
+        crate::time::date_minus_days(today, 29),
+        crate::time::date_minus_days(today, 364),
     ) else {
         // A malformed date must not widen a window; no windows is the honest
         // answer.

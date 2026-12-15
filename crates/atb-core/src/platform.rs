@@ -20,36 +20,8 @@
 //! them to it.
 
 use crate::paths;
+pub use crate::paths::Os;
 use std::path::PathBuf;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Os {
-    Macos,
-    Linux,
-    Windows,
-}
-
-impl Os {
-    /// The platform this build is running on. Tests that exercise another
-    /// platform's path list pass an `Os` explicitly instead.
-    pub fn current() -> Os {
-        if cfg!(target_os = "macos") {
-            Os::Macos
-        } else if cfg!(target_os = "windows") {
-            Os::Windows
-        } else {
-            Os::Linux
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Os::Macos => "macOS",
-            Os::Linux => "Linux",
-            Os::Windows => "Windows",
-        }
-    }
-}
 
 pub static ALL: [Os; 3] = [Os::Macos, Os::Linux, Os::Windows];
 pub static UNIX: [Os; 2] = [Os::Macos, Os::Linux];
