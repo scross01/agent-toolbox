@@ -141,6 +141,25 @@ export function AgentTable({
         <tbody>
           {rows.map((agent) => {
             const isSelected = selection?.kind === "agent" && selection.id === agent.id;
+            // A not-found agent has no configuration to count: the cell reads
+            // as a dash, where a zero would claim the sources were read and
+            // held nothing. Installed and config-only rows keep real zeros.
+            const notFound = agent.state === "not_found";
+            const count = (
+              value: number | null | undefined,
+              title: string,
+              suffix?: number,
+            ) => (
+              <CountCell
+                count={notFound ? null : value}
+                title={
+                  notFound
+                    ? "Not found: this agent is not installed, so there is nothing to count"
+                    : title
+                }
+                suffix={notFound ? undefined : suffix}
+              />
+            );
             return (
               <tr
                 key={agent.id}
@@ -172,33 +191,26 @@ export function AgentTable({
                 <td>
                   <SurfaceChips agent={agent} />
                 </td>
-                <CountCell
-                  count={agent.model_providers}
-                  title={
-                    agent.model_providers === null || agent.model_providers === undefined
-                      ? "Unknown: this agent's model-provider configuration cannot be queried from a local file"
-                      : "Model providers this agent declares itself; see the Providers view"
-                  }
-                />
-                <CountCell
-                  count={agent.skills}
-                  title={`${agent.skills_shared} read in from shared directories`}
-                  suffix={agent.skills_shared}
-                />
-                <CountCell
-                  count={agent.mcp_servers}
-                  title={
-                    agent.mcp_servers === null
-                      ? "Unknown: this agent's MCP configuration could not be read, or it is stored in an app database Agent Toolbox does not open"
-                      : `${agent.mcp_shared} read in from other agents`
-                  }
-                  suffix={agent.mcp_shared}
-                />
-                <CountCell
-                  count={agent.plugins}
-                  title={countTitle(agent.plugins, "a plugin source")}
-                />
-                <CountCell count={agent.hooks} title={countTitle(agent.hooks, "a hook source")} />
+                {count(
+                  agent.model_providers,
+                  agent.model_providers === null || agent.model_providers === undefined
+                    ? "Unknown: this agent's model-provider configuration cannot be queried from a local file"
+                    : "Model providers this agent declares itself; see the Providers view",
+                )}
+                {count(
+                  agent.skills,
+                  `${agent.skills_shared} read in from shared directories`,
+                  agent.skills_shared,
+                )}
+                {count(
+                  agent.mcp_servers,
+                  agent.mcp_servers === null
+                    ? "Unknown: this agent's MCP configuration could not be read, or it is stored in an app database Agent Toolbox does not open"
+                    : `${agent.mcp_shared} read in from other agents`,
+                  agent.mcp_shared,
+                )}
+                {count(agent.plugins, countTitle(agent.plugins, "a plugin source"))}
+                {count(agent.hooks, countTitle(agent.hooks, "a hook source"))}
                 <td className="mono" title={agent.binary ?? undefined}>
                   {agent.binary ? shortBinary(agent.binary) : <Dash />}
                 </td>

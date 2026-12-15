@@ -112,3 +112,47 @@ describe("agent table Sessions column", () => {
     expect(rowFor("Unwatched Agent")).toContain('aria-label="Not monitored by Agents View"');
   });
 });
+
+describe("agent table counts for a not-found agent", () => {
+  // The first demo agent with the counts and marks overridden: a not-found row
+  // has no configuration, so every count must read as a dash.
+  const row = (over: Partial<ReturnType<typeof demoSnapshot>["agents"][number]>) => {
+    const agent = {
+      ...demoSnapshot().agents[0],
+      binary: "/usr/local/bin/agent",
+      surfaces: [{ surface: "cli" as const, state: "installed" as const, roots: [] }],
+      ...over,
+    };
+    return renderToString(
+      createElement(AgentTable, {
+        agents: [agent],
+        selection: null,
+        onSelect: () => {},
+        usage: undefined,
+      }),
+    );
+  };
+  const zeroed = {
+    mcp_servers: 0,
+    model_providers: 0,
+    skills: 0,
+    plugins: 0,
+    hooks: 0,
+    mcp_shared: 0,
+    skills_shared: 0,
+  };
+
+  it("dashes every count for a not-found agent", () => {
+    const html = row({ ...zeroed, state: "not_found" });
+    // Providers, Skills, MCP, Plugins, Hooks: five dashes, no zero.
+    expect(html.match(/class="dash"/g)?.length).toBe(5);
+    expect(html).not.toContain(">0<");
+    expect(html).toContain("Not found: this agent is not installed");
+  });
+
+  it("keeps real zeros for an installed agent", () => {
+    const html = row({ ...zeroed, state: "installed" });
+    expect(html).not.toContain('class="dash"');
+    expect(html.match(/>0</g)?.length).toBe(5);
+  });
+});
