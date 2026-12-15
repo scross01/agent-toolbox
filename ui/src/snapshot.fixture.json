@@ -97,7 +97,12 @@
       ],
       "app": "Contract App",
       "snippet": "{\n  \"contract-server\": {}\n}",
-      "normalised": "{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}"
+      "normalised": {
+        "json": "{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}",
+        "toml": "[contract-server]\ncommand = \"contract-runner\"\n",
+        "toml_array": "[[mcp_servers]]\nname = \"contract-server\"\ncommand = \"contract-runner\"\n",
+        "yaml": "contract-server:\n  command: contract-runner\n"
+      }
     }
   ],
   "providers": [

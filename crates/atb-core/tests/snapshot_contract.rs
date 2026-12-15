@@ -93,7 +93,16 @@ fn shape() -> Snapshot {
             // other, not all three.
             managed: true,
             snippet: "{\n  \"contract-server\": {}\n}".into(),
-            normalised: Some("{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}".into()),
+            normalised: Some(atb_core::model::NormalisedForms {
+                json: "{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}"
+                    .into(),
+                toml: Some("[contract-server]\ncommand = \"contract-runner\"\n".into()),
+                toml_array: Some(
+                    "[[mcp_servers]]\nname = \"contract-server\"\ncommand = \"contract-runner\"\n"
+                        .into(),
+                ),
+                yaml: Some("contract-server:\n  command: contract-runner\n".into()),
+            }),
         }],
         providers: vec![ModelProvider {
             key: "https://api.example.invalid".into(),

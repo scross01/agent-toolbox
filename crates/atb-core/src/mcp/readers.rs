@@ -2,8 +2,7 @@
 //! entry into the row the rest of the crate sees.
 
 use crate::jsonc;
-use crate::model::{McpServer, Provenance, Transport};
-use crate::registry::McpFormat;
+use crate::model::{McpServer, NormalisedForms, Provenance, Transport};
 use crate::secrets;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -1110,7 +1109,6 @@ pub(super) fn normalise(
     readers: &[&str],
     display: &str,
     raw: &str,
-    format: Option<McpFormat>,
 ) -> McpServer {
     let mut redacted = Vec::new();
     let mut env = BTreeMap::new();
@@ -1197,10 +1195,9 @@ pub(super) fn normalise(
         entry.enabled,
     );
     let native = span.and_then(|span| snippet_of(raw, span));
-    let snippet = native
-        .clone()
-        .unwrap_or_else(|| render_normalised(&understood, format));
-    let normalised = native.map(|_| render_normalised(&understood, format));
+    let forms = normalised_forms(&understood);
+    let snippet = native.clone().unwrap_or_else(|| forms.json.clone());
+    let normalised = native.map(|_| forms);
 
     McpServer {
         name: name.to_string(),
@@ -1293,16 +1290,16 @@ fn normalised_value(
     Value::Object(root)
 }
 
-/// The normalised value in the source's own syntax family, so the native and
-/// the normalised block read as the same kind of document. A format this build
-/// cannot write falls back to JSON, which always renders the value faithfully.
-fn render_normalised(value: &Value, format: Option<McpFormat>) -> String {
-    match format {
-        Some(McpFormat::Toml) => toml_text(value).unwrap_or_else(|| json_text(value)),
-        Some(McpFormat::Yaml | McpFormat::YamlList) => {
-            serde_yaml_ng::to_string(value).unwrap_or_else(|_| json_text(value))
-        }
-        _ => json_text(value),
+/// The normalised declaration in every syntax family the inspector offers.
+/// Built from one value, so the families can differ in spelling but never in
+/// content; a family this build cannot write is absent and the panel falls
+/// back to JSON.
+fn normalised_forms(value: &Value) -> NormalisedForms {
+    NormalisedForms {
+        json: json_text(value),
+        toml: toml_text(value),
+        toml_array: toml_array_text(value),
+        yaml: serde_yaml_ng::to_string(value).ok(),
     }
 }
 
@@ -1310,12 +1307,9 @@ fn json_text(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-/// A JSON-shaped normalised value as TOML, under the server's name like the
-/// JSON and YAML renderings. Scalars and arrays go in the named table first;
-/// `env` and `headers` are its child tables, which `toml_edit` writes after.
-fn toml_text(value: &Value) -> Option<String> {
-    let (name, body) = value.as_object()?.iter().next()?;
-    let body = body.as_object()?;
+/// The scalar and array fields of one server, plus `env`/`headers` as child
+/// tables: the part both TOML renderings share.
+fn toml_table(body: &Map<String, Value>) -> Option<toml_edit::Table> {
     let mut table = toml_edit::Table::new();
     for key in ["command", "args", "url", "enabled"] {
         match body.get(key) {
@@ -1341,8 +1335,31 @@ fn toml_text(value: &Value) -> Option<String> {
         }
         table[key] = toml_edit::Item::Table(child);
     }
+    Some(table)
+}
+
+/// The normalised value as TOML under the server's name (`[server]`).
+fn toml_text(value: &Value) -> Option<String> {
+    let (name, body) = value.as_object()?.iter().next()?;
     let mut doc = toml_edit::DocumentMut::new();
-    doc[name] = toml_edit::Item::Table(table);
+    doc[name] = toml_edit::Item::Table(toml_table(body.as_object()?)?);
+    Some(doc.to_string())
+}
+
+/// The same value as TOML's array of tables (`[[mcp_servers]]` carrying
+/// `name`), the shape Mistral Vibe writes.
+fn toml_array_text(value: &Value) -> Option<String> {
+    let (name, body) = value.as_object()?.iter().next()?;
+    let body = toml_table(body.as_object()?)?;
+    let mut named = toml_edit::Table::new();
+    named["name"] = toml_edit::value(name.clone());
+    for (key, item) in body.iter() {
+        named[key] = item.clone();
+    }
+    let mut tables = toml_edit::ArrayOfTables::new();
+    tables.push(named);
+    let mut doc = toml_edit::DocumentMut::new();
+    doc["mcp_servers"] = toml_edit::Item::ArrayOfTables(tables);
     Some(doc.to_string())
 }
 
@@ -1381,15 +1398,7 @@ mod tests {
         entry
             .env
             .insert("GITHUB_TOKEN".into(), "ghp_abcdefghijklmnop".into());
-        let server = normalise(
-            "demo",
-            entry,
-            &["claude"],
-            &[],
-            "~/.claude.json",
-            "{}",
-            None,
-        );
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN (github_token)"]);
         assert!(!serde_json::to_string(&server)
             .unwrap()
@@ -1399,15 +1408,7 @@ mod tests {
         entry
             .env
             .insert("GITHUB_TOKEN".into(), "${GITHUB_TOKEN}".into());
-        let server = normalise(
-            "demo",
-            entry,
-            &["claude"],
-            &[],
-            "~/.claude.json",
-            "{}",
-            None,
-        );
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN"]);
     }
 

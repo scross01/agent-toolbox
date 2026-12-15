@@ -514,15 +514,8 @@ fn publish(
         Origin::File { format, key } => format.writable_under(key),
         Origin::Database | Origin::Bundle => false,
     };
-    // The normalised form is written in the source's own syntax family. A
-    // database row has no file text to sit beside, so it carries none.
-    let syntax = match origin {
-        Origin::File { format, .. } => Some(format),
-        Origin::Bundle => Some(McpFormat::Json),
-        Origin::Database => None,
-    };
     for (name, entry) in parsed {
-        let mut base = normalise(&name, entry, owners, readers, display, raw, syntax);
+        let mut base = normalise(&name, entry, owners, readers, display, raw);
         base.read_only = read_only;
         base.writable = writable && !read_only;
         base.managed = matches!(origin, Origin::Bundle);
@@ -1203,16 +1196,17 @@ mod tests {
         let row = &out.servers[0];
         assert!(row.snippet.starts_with("\"s\":"), "{}", row.snippet);
         assert!(row.snippet.contains("npx"), "{}", row.snippet);
-        let normalised = row.normalised.as_deref().expect("the second form");
+        let normalised = &row.normalised.as_ref().expect("the second form").json;
         let parsed: serde_json::Value = serde_json::from_str(normalised).expect("valid JSON");
         assert_eq!(parsed["s"]["command"], "npx");
         assert_eq!(parsed["s"]["args"][0], "-y");
     }
 
-    /// The normalised form speaks the file's own language: a TOML source
-    /// yields TOML, so the two blocks read as the same document.
+    /// One normalised value, four faithful spellings: the JSON default, TOML
+    /// as a table and as an array of tables, and YAML, all saying the same
+    /// thing about the server.
     #[test]
-    fn a_toml_row_normalises_in_toml() {
+    fn every_normalised_family_holds_the_same_declaration() {
         let raw = "[mcp_servers.s]\ncommand = \"run\"\nargs = [\"-y\", \"pkg\"]\n\n[mcp_servers.s.env]\nDEBUG = \"1\"\n";
         let mut out = empty_readout();
         publish(
@@ -1227,39 +1221,39 @@ mod tests {
                 key: "mcp_servers",
             },
         );
-        let normalised = out.servers[0]
-            .normalised
-            .as_deref()
-            .expect("the second form");
-        let doc: toml_edit::DocumentMut = normalised.parse().expect("valid TOML");
-        assert_eq!(doc["s"]["command"].as_str(), Some("run"));
-        assert_eq!(doc["s"]["env"]["DEBUG"].as_str(), Some("1"));
-    }
+        let forms = out.servers[0].normalised.as_ref().expect("the forms");
 
-    /// A YAML source yields YAML.
-    #[test]
-    fn a_yaml_row_normalises_in_yaml() {
-        let raw = "mcp_servers:\n  s:\n    command: run\n    env:\n      DEBUG: \"1\"\n";
-        let mut out = empty_readout();
-        publish(
-            &mut out,
-            read_yaml(raw, "mcp_servers").unwrap().rows,
-            &["hermes"],
-            &[],
-            "~/.hermes/config.yaml",
-            raw,
-            Origin::File {
-                format: McpFormat::Yaml,
-                key: "mcp_servers",
-            },
-        );
-        let normalised = out.servers[0]
-            .normalised
+        let json: serde_json::Value = serde_json::from_str(&forms.json).expect("valid JSON");
+        assert_eq!(json["s"]["command"], "run");
+        assert_eq!(json["s"]["env"]["DEBUG"], "1");
+
+        let yaml: serde_json::Value =
+            serde_yaml_ng::from_str(forms.yaml.as_deref().expect("YAML")).expect("valid YAML");
+        assert_eq!(yaml, json, "YAML says the same thing as JSON");
+
+        let toml: toml_edit::DocumentMut = forms
+            .toml
             .as_deref()
-            .expect("the second form");
-        let parsed: serde_json::Value = serde_yaml_ng::from_str(normalised).expect("valid YAML");
-        assert_eq!(parsed["s"]["command"], "run");
-        assert_eq!(parsed["s"]["env"]["DEBUG"], "1");
+            .expect("TOML")
+            .parse()
+            .expect("valid TOML");
+        assert_eq!(toml["s"]["command"].as_str(), Some("run"));
+        assert_eq!(toml["s"]["env"]["DEBUG"].as_str(), Some("1"));
+
+        let array: toml_edit::DocumentMut = forms
+            .toml_array
+            .as_deref()
+            .expect("TOML array")
+            .parse()
+            .expect("valid TOML");
+        let table = array["mcp_servers"]
+            .as_array_of_tables()
+            .expect("an array of tables")
+            .get(0)
+            .expect("one table");
+        assert_eq!(table["name"].as_str(), Some("s"));
+        assert_eq!(table["command"].as_str(), Some("run"));
+        assert_eq!(table["env"]["DEBUG"].as_str(), Some("1"));
     }
 
     /// The normalised form marks the same fields the row redacted, and never
@@ -1269,7 +1263,7 @@ mod tests {
         let raw = r#"{"mcpServers":{"s":{"command":"run","env":{"GITHUB_TOKEN":"ghp_abcdefghijklmnop"}}}}"#;
         let out = read_one_json(raw);
         let row = &out.servers[0];
-        let normalised = row.normalised.as_deref().expect("the second form");
+        let normalised = &row.normalised.as_ref().expect("the second form").json;
         assert!(!normalised.contains("ghp_abcdefghijklmnop"), "{normalised}");
         let parsed: serde_json::Value = serde_json::from_str(normalised).expect("valid JSON");
         assert_eq!(parsed["s"]["env"]["GITHUB_TOKEN"], secrets::REDACTED);

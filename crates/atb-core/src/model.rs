@@ -325,12 +325,31 @@ pub struct McpServer {
     /// so it holds the normalised form here instead. The panel renders this
     /// verbatim; it never rebuilds a declaration from the normalised fields.
     pub snippet: String,
-    /// The same declaration as this build understands it, in the source's own
-    /// syntax family (TOML, YAML or JSON), with the same fields marked
-    /// redacted. Absent when `snippet` already is the normalised form, so the
+    /// The same declaration as this build understands it, in every syntax
+    /// family the inspector can show, with the same fields marked redacted.
+    /// `json` is always present; a family this build cannot render is absent.
+    /// Absent as a whole when `snippet` already is the normalised form, so the
     /// panel never shows the same text twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub normalised: Option<String>,
+    pub normalised: Option<NormalisedForms>,
+}
+
+/// One normalised MCP declaration rendered in each syntax family the inspector
+/// offers. The value is the same in all of them: only the spelling changes, so
+/// a reader can compare it with the native snippet in a syntax they know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NormalisedForms {
+    /// Pretty JSON. Always present: it renders every shape faithfully.
+    pub json: String,
+    /// TOML as a named table (`[server]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toml: Option<String>,
+    /// TOML as an array of tables (`[[mcp_servers]]`, Vibe's shape).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toml_array: Option<String>,
+    /// YAML.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yaml: Option<String>,
 }
 
 /// How a model provider is authenticated, as the agent's own configuration
