@@ -209,6 +209,27 @@ fn endpoints_normalise_to_one_identifier() {
     );
 }
 
+/// Loopback is the exact host, not a prefix: a lookalike domain is remote.
+#[test]
+fn loopback_is_the_exact_host() {
+    for yes in [
+        "http://127.0.0.1:1234",
+        "http://localhost",
+        "http://[::1]:8080/v1",
+        "https://LocalHost:9000",
+    ] {
+        assert!(is_loopback(yes), "{yes}");
+    }
+    for no in [
+        "http://127.0.0.1.example.com:1234",
+        "http://localhost.internal",
+        "https://api.openai.com",
+        "http://10.0.0.1:1234",
+    ] {
+        assert!(!is_loopback(no), "{no}");
+    }
+}
+
 #[test]
 fn two_agents_one_endpoint_group_together() {
     let make = |agent: &str, endpoint: &str| Raw {

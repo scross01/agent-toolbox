@@ -678,6 +678,27 @@ mod tests {
         assert!(unmapped.is_empty(), "a mapped name is not unmapped");
     }
 
+    /// The analytics fallback (old daemon) must not call a registry harness
+    /// unmapped just because its row does not exist yet.
+    #[test]
+    fn a_known_harness_in_the_fallback_keeps_its_row() {
+        let body = serde_json::json!({
+            "agents": [{ "name": "codex", "output_tokens": 5, "cost_usd": 0.25 }]
+        });
+        let mut by_agent = BTreeMap::new();
+        let mut unmapped = BTreeMap::new();
+        absorb_analytics_summary(&body, &mut by_agent, &mut unmapped);
+
+        let codex = by_agent.get("codex").expect("the registry row exists");
+        assert_eq!(codex.tokens, Some(5));
+        assert_eq!(codex.cost_usd, Some(0.25));
+        assert_eq!(
+            codex.sessions, None,
+            "no session count is invented from the summary"
+        );
+        assert!(unmapped.is_empty(), "{unmapped:?}");
+    }
+
     /// One day without a figure makes the whole window's figure unknown, not
     /// smaller; presence is still recorded.
     #[test]

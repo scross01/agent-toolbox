@@ -176,9 +176,22 @@ pub(in crate::providers) fn endpoint_for(name: &str, declared: Option<&str>) -> 
 }
 
 pub(in crate::providers) fn is_loopback(endpoint: &str) -> bool {
-    endpoint.contains("://127.0.0.1")
-        || endpoint.contains("://localhost")
-        || endpoint.contains("://[::1]")
+    let Some((_, rest)) = endpoint.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Userinfo never identifies the host.
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, _port) = match hostport.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
+            (host, Some(port))
+        }
+        _ => (hostport, None),
+    };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "[::1]" | "::1"
+    )
 }
 
 /// A provider name with separators removed and case folded, so `llama.cpp`,

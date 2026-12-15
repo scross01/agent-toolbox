@@ -321,8 +321,10 @@ pub(super) fn absorb_analytics_summary(
             .get("cost_usd")
             .or_else(|| item.get("cost"))
             .and_then(Value::as_f64);
-        let Some(entry) = crate::registry::usage_agent_id(name).and_then(|id| by_agent.get_mut(id))
+        let Some(entry) = crate::registry::usage_agent_id(name)
+            .map(|id| by_agent.entry(id.to_string()).or_default())
         else {
+            // A name that maps to no registry id is the only unmapped case.
             let unknown = unmapped_entry(unmapped, name);
             unknown.sessions += item
                 .get("sessions")
