@@ -801,6 +801,27 @@ mod tests {
         );
     }
 
+    /// A header credential is a credential even though `-H` names no secret:
+    /// the scheme wraps the value, the rest of the command line survives, and
+    /// the row names the argument it hid.
+    #[test]
+    fn a_header_credential_argument_is_redacted_and_named() {
+        let raw = r#"{"mcpServers":{"s":{"command":"run","args":["-H","Authorization: Bearer abc123DEF456","--mode","fast"]}}}"#;
+        let out = read_one_json(raw);
+        let joined = out.servers[0].args.join(" ");
+        assert!(!joined.contains("abc123DEF456"), "{joined}");
+        assert!(joined.contains(secrets::REDACTED), "{joined}");
+        assert!(joined.contains("--mode fast"), "{joined}");
+        assert_eq!(out.servers[0].redacted, vec!["args[1]".to_string()]);
+
+        let inline = r#"{"mcpServers":{"s":{"command":"run","args":["--header=Authorization: Bearer abc123DEF456"]}}}"#;
+        let out = read_one_json(inline);
+        let joined = out.servers[0].args.join(" ");
+        assert!(!joined.contains("abc123DEF456"), "{joined}");
+        assert!(joined.contains(secrets::REDACTED), "{joined}");
+        assert_eq!(out.servers[0].redacted, vec!["args[0]".to_string()]);
+    }
+
     #[test]
     fn benign_urls_and_arguments_pass_through_unchanged() {
         let raw = r#"{"mcpServers":{"s":{"url":"https://example.com/mcp","command":"npx","args":["-y","@upstash/context7-mcp"]}}}"#;

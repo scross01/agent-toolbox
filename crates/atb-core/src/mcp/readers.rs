@@ -19,7 +19,9 @@ fn is_credential_flag(arg: &str) -> bool {
 }
 
 /// One argument: a credential flag's inline value (`--api-key=…`), a value with
-/// a secret's shape, or a URL with userinfo. Anything else is returned as it is.
+/// a secret's shape, or a URL with userinfo. Anything else runs through the
+/// text redactor, which covers a header credential (`-H "Authorization:
+/// Bearer …"`) without a second rule.
 fn scrub_arg(arg: &str) -> String {
     if let Some((flag, _)) = arg.split_once('=') {
         if is_credential_flag(flag) {
@@ -29,24 +31,30 @@ fn scrub_arg(arg: &str) -> String {
     if secrets::looks_secret(arg) {
         return secrets::redact();
     }
-    secrets::redact_url(arg)
+    secrets::redact_text(&secrets::redact_url(arg))
 }
 
-/// Every argument, with one rule: a credential flag takes the next argument as
-/// its value, so that one is replaced whatever it looks like.
-fn scrub_argv(args: &[String]) -> Vec<String> {
+/// Every argument, with two rules: a credential flag takes the next argument as
+/// its value, so that one is replaced whatever it looks like; and every
+/// argument the scrubber changed is named in the returned labels.
+fn scrub_argv(args: &[String]) -> (Vec<String>, Vec<String>) {
     let mut out = Vec::with_capacity(args.len());
+    let mut labels = Vec::new();
     let mut value_follows = false;
-    for arg in args {
+    for (index, arg) in args.iter().enumerate() {
         if value_follows {
             out.push(secrets::redact());
             value_follows = false;
             continue;
         }
-        out.push(scrub_arg(arg));
+        let scrubbed = scrub_arg(arg);
+        if scrubbed != *arg {
+            labels.push(format!("args[{index}]"));
+        }
+        out.push(scrubbed);
         value_follows = is_credential_flag(arg) && !arg.contains('=');
     }
-    out
+    (out, labels)
 }
 
 /// Read servers out of an application's SQLite database. Opened read-only so a
@@ -1126,7 +1134,9 @@ pub(super) fn normalise(
             command
         }
     });
-    let args = scrub_argv(&entry.args);
+    let (args, arg_redactions) = scrub_argv(&entry.args);
+    // `redacted` reads env, then headers, then argv.
+    redacted.extend(arg_redactions);
     let url = entry.url.map(|url| secrets::redact_url(&url));
 
     // The panel shows the declaration as the file writes it, key order and

@@ -312,7 +312,8 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
         let mut search = 0;
         while let Some(offset) = line[search..].find(scheme) {
             let at = search + offset;
-            let value = take_value(&line[at..]);
+            // The scheme is a wrapper: the value is what follows it.
+            let value = take_value(&line[at + scheme.len()..]);
             if plausible(value) {
                 return Some(PlaintextSecret {
                     field: field.to_string(),
@@ -1076,6 +1077,25 @@ mod tests {
             "GITHUB_TOKEN: ghp_xxxxxxxxxxxxxxxxxxxx",
             "API_KEY: sk-your-key-here",
             "Authorization: Bearer <token>",
+        ] {
+            assert!(find_plaintext(text).is_empty(), "{text}");
+        }
+    }
+
+    /// An auth scheme wraps a real credential as often as a placeholder: the
+    /// value after the scheme decides, not the scheme itself.
+    #[test]
+    fn an_auth_scheme_credential_is_detected_but_a_placeholder_is_not() {
+        for text in [
+            "Authorization: Bearer abc123DEF456ghi789",
+            "Authorization: Basic dXNlcjpwYXNz",
+        ] {
+            assert!(!find_plaintext(text).is_empty(), "{text}");
+        }
+        for text in [
+            "Authorization: Bearer <token>",
+            "Authorization: Bearer ${TOKEN}",
+            "Authorization: Basic ${USER_PASS}",
         ] {
             assert!(find_plaintext(text).is_empty(), "{text}");
         }
