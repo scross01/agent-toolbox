@@ -25,7 +25,7 @@ pub(super) const EXCLUDED_DIRS: [&str; 3] = [".git", "__pycache__", "__pypackage
 
 pub(super) fn folder_hash(root: &Path) -> io::Result<String> {
     let root_real = fs::canonicalize(root)?;
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
     let mut ancestors: HashSet<PathBuf> = HashSet::new();
     collect(root, "", &root_real, &mut ancestors, &mut files)?;
 
@@ -33,7 +33,8 @@ pub(super) fn folder_hash(root: &Path) -> io::Result<String> {
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
 
     let mut hash = Sha256::new();
-    for (path, content) in files {
+    for (path, full) in files {
+        let content = read_content(&full)?;
         hash.update(path.as_bytes());
         hash.update([0u8]);
         hash.update(content.len().to_string().as_bytes());
@@ -51,7 +52,7 @@ fn collect(
     prefix: &str,
     root_real: &Path,
     ancestors: &mut HashSet<PathBuf>,
-    out: &mut Vec<(String, Vec<u8>)>,
+    out: &mut Vec<(String, PathBuf)>,
 ) -> io::Result<()> {
     let dir_real = fs::canonicalize(dir)?;
     if !ancestors.insert(dir_real.clone()) {
@@ -81,7 +82,7 @@ fn collect(
                 }
                 collect(&full, &format!("{path}/"), root_real, ancestors, out)?;
             } else {
-                out.push((path, fs::read(&full)?));
+                out.push((path, full));
             }
         } else if meta.is_dir() {
             if EXCLUDED_DIRS.contains(&name.as_str()) {
@@ -89,12 +90,17 @@ fn collect(
             }
             collect(&full, &format!("{path}/"), root_real, ancestors, out)?;
         } else if meta.is_file() {
-            out.push((path, normalize(fs::read(&full)?)));
+            out.push((path, full));
         }
     }
 
     ancestors.remove(&dir_real);
     Ok(())
+}
+
+/// A file as the installer sees it: CRLF normalised for text.
+fn read_content(path: &Path) -> io::Result<Vec<u8>> {
+    Ok(normalize(fs::read(path)?))
 }
 
 /// CRLF becomes LF in a text file, so a Windows checkout hashes like a Unix

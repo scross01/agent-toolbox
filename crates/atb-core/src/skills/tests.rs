@@ -552,3 +552,52 @@ fn a_sheet_never_reads_another_agent() {
     });
     let _ = fs::remove_dir_all(&home);
 }
+
+/// `copy_at` names the row the path names: an exact match wins over a link's
+/// target, a canonical path still finds the real directory the scan reports in
+/// its written form, and an unknown path is refused rather than panicking.
+#[test]
+fn copy_at_prefers_the_named_row_and_a_canonical_path_still_finds_it() {
+    let home = std::env::temp_dir().join(format!("atb-skills-copy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".agents/skills/foo"), "foo");
+    write_skill(&home.join(".claude/skills/foo"), "foo");
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(home.join(".codex/skills")).unwrap();
+        std::os::unix::fs::symlink("../../.agents/skills/foo", home.join(".codex/skills/foo"))
+            .unwrap();
+    }
+
+    crate::paths::with_home(&home, || {
+        let (_, hub) =
+            copy_at(&paths::display(&home.join(".agents/skills/foo"))).expect("the hub is a copy");
+        assert_eq!(hub.dir, "~/.agents/skills/foo");
+        assert!(!hub.is_symlink, "the hub copy is a real directory");
+
+        // A link is a row of its own: naming it must not answer with the hub
+        // directory it points at.
+        #[cfg(unix)]
+        {
+            let (_, link) = copy_at(&paths::display(&home.join(".codex/skills/foo")))
+                .expect("the link is a copy");
+            assert_eq!(link.dir, "~/.codex/skills/foo");
+            assert!(link.is_symlink, "the link row is matched, not its target");
+        }
+
+        // A panel can hold the resolved path while the scan reports the written
+        // one: /var and /private/var on macOS are the real case.
+        let real = fs::canonicalize(home.join(".claude/skills/foo")).unwrap();
+        let (_, found) = copy_at(&real.to_string_lossy()).expect("the canonical path finds it");
+        assert_eq!(found.dir, "~/.claude/skills/foo");
+        assert!(!found.is_symlink);
+
+        let missing = copy_at(&paths::display(&home.join("not/a/skill")))
+            .expect_err("an unknown path is an error");
+        assert!(
+            missing.to_string().starts_with("no skill copy at"),
+            "{missing}"
+        );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
