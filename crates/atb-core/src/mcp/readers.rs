@@ -17,25 +17,28 @@ fn is_credential_flag(arg: &str) -> bool {
     secrets::is_secret_key(name)
 }
 
-/// One argument: a credential flag's inline value (`--api-key=…`), a value with
-/// a secret's shape, or a URL with userinfo. Anything else runs through the
-/// text redactor, which covers a header credential (`-H "Authorization:
-/// Bearer …"`) without a second rule.
-fn scrub_arg(arg: &str) -> String {
+/// One argument and whether it carries a real credential: a credential flag's
+/// inline value (`--api-key=…`), a value with a secret's shape, a URL with a
+/// credential, or an auth scheme. Anything else runs through the text
+/// redactor, which covers a header credential (`-H "Authorization: Bearer …"`)
+/// without a second rule; a shortened display alone is not a credential.
+fn scrub_arg(arg: &str) -> (String, bool) {
     if let Some((flag, _)) = arg.split_once('=') {
         if is_credential_flag(flag) {
-            return format!("{flag}={}", secrets::REDACTED);
+            return (format!("{flag}={}", secrets::REDACTED), true);
         }
     }
     if secrets::looks_secret(arg) {
-        return secrets::redact();
+        return (secrets::redact(), true);
     }
-    secrets::redact_text(&secrets::redact_url(arg))
+    let url_redacted = secrets::redact_url(arg);
+    let credential = url_redacted != arg || arg.contains("Bearer ") || arg.contains("Basic ");
+    (secrets::redact_text(&url_redacted), credential)
 }
 
 /// Every argument, with two rules: a credential flag takes the next argument as
 /// its value, so that one is replaced whatever it looks like; and every
-/// argument the scrubber changed is named in the returned labels.
+/// argument that carries a credential is named in the returned labels.
 fn scrub_argv(args: &[String]) -> (Vec<String>, Vec<String>) {
     let mut out = Vec::with_capacity(args.len());
     let mut labels = Vec::new();
@@ -43,17 +46,40 @@ fn scrub_argv(args: &[String]) -> (Vec<String>, Vec<String>) {
     for (index, arg) in args.iter().enumerate() {
         if value_follows {
             out.push(secrets::redact());
+            // A reference is not a credential, so it earns no finding; a
+            // literal taken as the flag's value otherwise gets none at all.
+            if !secrets::is_reference(arg) {
+                labels.push(format!("args[{index}]"));
+            }
             value_follows = false;
             continue;
         }
-        let scrubbed = scrub_arg(arg);
-        if scrubbed != *arg {
+        let (scrubbed, credential) = scrub_arg(arg);
+        if credential {
             labels.push(format!("args[{index}]"));
         }
         out.push(scrubbed);
         value_follows = is_credential_flag(arg) && !arg.contains('=');
     }
     (out, labels)
+}
+
+/// A map value that is not a credential by key name or shape may still be a
+/// URL carrying one. Redact it and name the reason in the same label format as
+/// the other redactions, so env and headers cannot drift apart.
+fn redact_map_value(
+    prefix: &str,
+    key: String,
+    value: String,
+    redacted: &mut Vec<String>,
+) -> (String, String) {
+    let clean = secrets::redact_url(&value);
+    if clean != value {
+        redacted.push(format!("{prefix}.{key} (url credential)"));
+        (key, clean)
+    } else {
+        (key, value)
+    }
 }
 
 /// Read servers out of an application's SQLite database. Opened read-only so a
@@ -1125,6 +1151,7 @@ pub(super) fn normalise(
             redacted.push(label);
             env.insert(k, secrets::redact());
         } else {
+            let (k, v) = redact_map_value("env", k, v, &mut redacted);
             env.insert(k, v);
         }
     }
@@ -1139,6 +1166,7 @@ pub(super) fn normalise(
             redacted.push(label);
             headers.insert(k, secrets::redact());
         } else {
+            let (k, v) = redact_map_value("headers", k, v, &mut redacted);
             headers.insert(k, v);
         }
     }
@@ -1410,6 +1438,41 @@ mod tests {
             .insert("GITHUB_TOKEN".into(), "${GITHUB_TOKEN}".into());
         let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN"]);
+    }
+
+    /// A URL credential under an innocuous key is still redacted, and named.
+    #[test]
+    fn a_url_credential_under_an_innocuous_key_is_redacted() {
+        let mut entry = Entry::new();
+        entry.env.insert(
+            "DATABASE_URL".into(),
+            "postgres://user:hunter2@db.example/app".into(),
+        );
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        assert_eq!(server.redacted, vec!["env.DATABASE_URL (url credential)"]);
+        assert!(!serde_json::to_string(&server).unwrap().contains("hunter2"));
+    }
+
+    /// A token *limit* is not a token: the value is still hidden in the display,
+    /// but it earns no finding.
+    #[test]
+    fn a_benign_argv_number_is_not_a_credential() {
+        let mut entry = Entry::new();
+        entry.args = vec!["--max-tokens=8192".into()];
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        assert!(server.redacted.is_empty(), "{:?}", server.redacted);
+    }
+
+    #[test]
+    fn a_real_argv_credential_is_labelled() {
+        let mut entry = Entry::new();
+        entry.args = vec!["--api-key".into(), "sk-live-12345678".into()];
+        let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
+        assert!(
+            server.redacted.contains(&"args[1]".to_string()),
+            "{:?}",
+            server.redacted
+        );
     }
 
     #[test]

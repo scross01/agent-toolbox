@@ -299,7 +299,7 @@ fn plausible(value: &str) -> bool {
     if value.starts_with('/') || value.starts_with("~/") || value.starts_with("./") {
         return false;
     }
-    if value.starts_with("http") && !url_has_credential(value) {
+    if value.contains("://") && !url_has_credential(value) {
         return false;
     }
     true
@@ -352,23 +352,42 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
             search = at + prefix.len();
         }
     }
-    capability_url(line).map(|kind| PlaintextSecret {
-        field: field.to_string(),
-        kind,
-        line: 0,
-    })
+    if let Some(kind) = capability_url(line) {
+        return Some(PlaintextSecret {
+            field: field.to_string(),
+            kind,
+            line: 0,
+        });
+    }
+    // A URL that carries a credential in its userinfo or query, whatever its
+    // scheme: `postgres://user:pass@host` under an innocuous key is still a
+    // credential.
+    if line
+        .split_whitespace()
+        .any(|word| word.contains("://") && url_has_credential(unquote(word)))
+    {
+        return Some(PlaintextSecret {
+            field: field.to_string(),
+            kind: "url credential",
+            line: 0,
+        });
+    }
+    None
 }
+
+/// Hosts whose URL path itself is the credential (webhook / bot endpoints).
+/// Detection names the service; redaction keeps the host and hides the path.
+const CAPABILITY_HOSTS: &[(&str, &str)] = &[
+    ("hooks.slack.com/services/", "slack webhook"),
+    ("discord.com/api/webhooks/", "discord webhook"),
+    ("discordapp.com/api/webhooks/", "discord webhook"),
+    ("webhook.office.com/", "teams webhook"),
+    ("api.telegram.org/bot", "telegram bot token"),
+];
 
 /// A URL whose path itself is the credential (webhook / bot endpoints).
 fn capability_url(line: &str) -> Option<&'static str> {
-    const HOSTS: &[(&str, &str)] = &[
-        ("hooks.slack.com/services/", "slack webhook"),
-        ("discord.com/api/webhooks/", "discord webhook"),
-        ("discordapp.com/api/webhooks/", "discord webhook"),
-        ("webhook.office.com/", "teams webhook"),
-        ("api.telegram.org/bot", "telegram bot token"),
-    ];
-    HOSTS
+    CAPABILITY_HOSTS
         .iter()
         .find(|(needle, _)| line.contains(needle))
         .map(|(_, kind)| *kind)
@@ -782,8 +801,9 @@ pub(crate) fn header_value_ok(value: &str) -> bool {
 }
 
 /// The credential-bearing parts of a URL, replaced: userinfo in the authority
-/// (`scheme://user:token@host`) and credential-shaped query values. A URL with
-/// neither is returned unchanged, and an `@` in the path is left alone.
+/// (`scheme://user:token@host`), credential-shaped query values, and the path
+/// of a capability URL, whose path is the credential. A URL with none of these
+/// is returned unchanged, and an `@` in the path is left alone.
 pub fn redact_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
@@ -798,12 +818,59 @@ pub fn redact_url(url: &str) -> String {
     if clean.contains('?') {
         clean = redact_query_pairs(&clean);
     }
+    // A capability URL's path is the credential, and its query is part of the
+    // same grant: keep the host readable so the service is identifiable, hide
+    // the rest of the tail.
+    for (needle, _) in CAPABILITY_HOSTS {
+        if let Some(at) = clean.find(needle) {
+            let start = at + needle.len();
+            let end = clean[start..]
+                .find(['#', ' ', '"'])
+                .map(|offset| start + offset)
+                .unwrap_or(clean.len());
+            if end > start {
+                clean.replace_range(start..end, REDACTED);
+            }
+            break;
+        }
+    }
     clean
+}
+
+/// Every URL on the line, with its credential-bearing parts replaced. The
+/// spans are found by scheme so a credential inside prose or JSON is covered.
+fn redact_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        // The scheme starts after the last character that cannot be part of
+        // one, so the span covers `postgres` in `"url":"postgres://…`. The
+        // walk advances by the character's byte length: a multi-byte character
+        // before the scheme must not be cut in half.
+        let scheme_start = rest[..at]
+            .char_indices()
+            .rev()
+            .find(|&(_, ch)| !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')))
+            .map(|(index, ch)| index + ch.len_utf8())
+            .unwrap_or(0);
+        // The URL ends at the first delimiter that cannot be inside one: a
+        // quote, a bracket, a comma or whitespace.
+        let end = rest[at + 3..]
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | '}' | ']' | ')'))
+            .map(|offset| at + 3 + offset)
+            .unwrap_or(rest.len());
+        out.push_str(&rest[..scheme_start]);
+        out.push_str(&redact_url(&rest[scheme_start..end]));
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn redact_line(line: &str) -> String {
     let line = redact_json_pairs(line);
     let line = redact_query_pairs(&line);
+    let line = redact_urls(&line);
     let line = line.as_str();
     // 1. A line whose key names a credential: everything after the separator is
     //    the value, so it goes. Containers (`"env": {`) are left alone.
@@ -927,6 +994,43 @@ mod tests {
         assert!(!out.contains("opaque99887766"), "{out}");
         assert!(out.contains("mode=fast"), "a harmless parameter stays");
         assert!(out.contains(REDACTED));
+    }
+
+    /// A URL credential is a credential in prose and JSON too, not only in the
+    /// dedicated `url` column.
+    #[test]
+    fn url_userinfo_is_redacted_in_a_snippet() {
+        let out = redact_text(r#"{"url":"postgres://user:hunter2@db.example/app"}"#);
+        assert!(!out.contains("hunter2"), "{out}");
+        assert!(out.contains(REDACTED), "{out}");
+    }
+
+    /// The host stays so the service is identifiable; the path is the secret.
+    #[test]
+    fn a_capability_url_hides_its_path() {
+        let out = redact_text("https://hooks.slack.com/services/T0/B0/xyz");
+        assert!(!out.contains("xyz"), "{out}");
+        assert!(out.contains("hooks.slack.com/services/"), "{out}");
+    }
+
+    #[test]
+    fn a_benign_url_is_unchanged() {
+        let url = "https://example.com/a?mode=fast";
+        assert_eq!(redact_text(url), url);
+    }
+
+    /// The backwards walk for a scheme stops on a character boundary: a URL
+    /// right after a multi-byte character must not panic on a mid-char slice.
+    #[test]
+    fn a_url_after_a_multibyte_character_is_redacted() {
+        let out = redact_text("⟨x⟩https://user:hunter2@host/app");
+        assert!(!out.contains("hunter2"), "{out}");
+        assert!(out.contains("https://"), "{out}");
+    }
+
+    #[test]
+    fn a_url_credential_is_a_plaintext_secret() {
+        assert!(!find_plaintext("DATABASE_URL=postgres://user:hunter2@db.example/app").is_empty());
     }
 
     #[test]
