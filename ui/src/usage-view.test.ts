@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { sortUsageAgents, usageVisible } from "./views/usage-view";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { demoSnapshot } from "./demo";
+import { sortUsageAgents, usageVisible, UsageView } from "./views/usage-view";
 import type { Agent, AgentUsage } from "./types";
 
 const agent = (id: string, extra: Partial<Agent> = {}): Agent => ({
@@ -77,6 +80,54 @@ describe("sortUsageAgents", () => {
       "opencode",
       "kilo",
     ]);
+  });
+});
+
+const noop = () => {};
+
+function renderUsage(snapshot: ReturnType<typeof demoSnapshot>): string {
+  return renderToString(
+    createElement(UsageView, {
+      snapshot,
+      selection: null,
+      onSelect: noop,
+      onToggleServer: noop,
+      onRescan: noop,
+      onNavigate: noop,
+      onOpenHistory: noop,
+      onSetIgnored: noop,
+    }),
+  );
+}
+
+describe("UsageView output-token counter", () => {
+  // The counter's own markup, cut at its closing div, so a figure in the table
+  // below cannot satisfy an assertion about the total.
+  function counter(html: string): string {
+    const start = html.indexOf("Output tokens");
+    return html.slice(start, html.indexOf("</div>", start));
+  }
+
+  it("dashes the total when one reported agent has no token count", () => {
+    const snapshot = demoSnapshot();
+    snapshot.agents = [
+      agent("known", { tokens: 100 }),
+      agent("unknown", { tokens: undefined }),
+    ];
+    snapshot.usage = { available: true, by_agent: { known: {}, unknown: {} } };
+    const html = counter(renderUsage(snapshot));
+    expect(html).toContain('<span class="num">—</span>');
+    expect(html).not.toContain("100");
+    expect(html).toContain("not reported per agent");
+  });
+
+  it("sums when every reported agent has a token count", () => {
+    const snapshot = demoSnapshot();
+    snapshot.agents = [agent("a", { tokens: 100 }), agent("b", { tokens: 50 })];
+    snapshot.usage = { available: true, by_agent: { a: {}, b: {} } };
+    const html = counter(renderUsage(snapshot));
+    expect(html).toContain('<span class="num">150</span>');
+    expect(html).toContain("archive total, summed from agents");
   });
 });
 

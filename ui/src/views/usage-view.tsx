@@ -407,9 +407,13 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
   // sends no fleet total, so the counter sums the visible rows and dashes
   // when any of them is unknown.
   const totalSessions = usage.total_sessions ?? null;
-  const summedTokens: number | null = withTokens.length
-    ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
-    : null;
+  // A sum of the known rows is not the archive total: one unknown agent
+  // makes it a lower bound, and a lower bound is shown as a dash.
+  const anyUnknownTokens = withUsage.some((agent) => agent.tokens === undefined);
+  const summedTokens: number | null =
+    withTokens.length && !anyUnknownTokens
+      ? withTokens.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
+      : null;
   // The counters are archive totals, as DESIGN.md states: the period narrows
   // the table, never a counter. `anyWindows` only decides whether the table can
   // offer a period at all.

@@ -60,27 +60,8 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
         return 1;
     }
 
-    let rows: Vec<Vec<String>> = registry::AGENTS
-        .iter()
-        .filter_map(|agent| usage.by_agent.get(agent.id).map(|entry| (agent, entry)))
-        .map(|(agent, entry)| {
-            vec![
-                agent.name.to_string(),
-                entry
-                    .sessions
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| "—".into()),
-                entry
-                    .tokens
-                    .map(|t| t.to_string())
-                    .unwrap_or_else(|| "—".into()),
-                entry
-                    .cost_usd
-                    .map(|c| format!("{c:.2}"))
-                    .unwrap_or_else(|| "—".into()),
-            ]
-        })
-        .collect();
+    let tables = registry::tables();
+    let rows = usage_rows(tables.agents(), &usage);
     table(&rows, &["agent", "sessions", "tokens", "cost"], p, &[]);
 
     // Named by Agents View but not in the registry: their usage is inside the
@@ -110,4 +91,116 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
         );
     }
     0
+}
+
+/// One table row per agent in `agents` that the daemon reported usage for, in
+/// the table's order. Callers pass the merged registry, so an overlay agent
+/// gets a row exactly like a built-in one.
+fn usage_rows(
+    agents: &[registry::AgentDef],
+    usage: &atb_core::model::UsageState,
+) -> Vec<Vec<String>> {
+    agents
+        .iter()
+        .filter_map(|agent| usage.by_agent.get(agent.id).map(|entry| (agent, entry)))
+        .map(|(agent, entry)| {
+            vec![
+                agent.name.to_string(),
+                entry
+                    .sessions
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "—".into()),
+                entry
+                    .tokens
+                    .map(|t| t.to_string())
+                    .unwrap_or_else(|| "—".into()),
+                entry
+                    .cost_usd
+                    .map(|c| format!("{c:.2}"))
+                    .unwrap_or_else(|| "—".into()),
+            ]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atb_core::model::{AgentKind, AgentUsage, UsageState};
+    use std::collections::BTreeMap;
+
+    fn agent(id: &'static str, name: &'static str) -> registry::AgentDef {
+        registry::AgentDef {
+            id,
+            name,
+            kind: AgentKind::Cli,
+            bins: &[],
+            roots: &[],
+            app: "",
+            linux_app: "",
+        }
+    }
+
+    #[test]
+    fn usage_rows_cover_the_merged_registry() {
+        // One built-in row and one only the overlay adds: the function reads
+        // whatever merged table its caller passes, so both get a row.
+        let agents = [
+            agent("registry", "Registry Agent"),
+            agent("overlay", "Overlay Agent"),
+        ];
+        // `usage_rows` reads only `by_agent`; every other field is the empty
+        // value, so the test needs no daemon and makes no network call.
+        let usage = UsageState {
+            available: true,
+            cause: None,
+            total_tokens: None,
+            total_sessions: None,
+            endpoint: None,
+            path: None,
+            detail: None,
+            sessions_detail: None,
+            by_agent: BTreeMap::from([
+                (
+                    "registry".to_string(),
+                    AgentUsage {
+                        sessions: Some(3),
+                        tokens: Some(120),
+                        cost_usd: Some(0.25),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "overlay".to_string(),
+                    AgentUsage {
+                        sessions: Some(1),
+                        tokens: Some(40),
+                        ..Default::default()
+                    },
+                ),
+            ]),
+            unmapped: Vec::new(),
+            monitored: None,
+        };
+
+        let rows = usage_rows(&agents, &usage);
+
+        assert_eq!(
+            rows,
+            vec![
+                vec![
+                    "Registry Agent".to_string(),
+                    "3".to_string(),
+                    "120".to_string(),
+                    "0.25".to_string()
+                ],
+                vec![
+                    "Overlay Agent".to_string(),
+                    "1".to_string(),
+                    "40".to_string(),
+                    "—".to_string()
+                ],
+            ]
+        );
+    }
 }
