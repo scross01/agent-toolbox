@@ -47,17 +47,4 @@ describe("SnippetForms", () => {
     expect(one).toContain("only-json");
   });
 
-  it("keeps the block controls on the native snippet's header", () => {
-    const html = renderToString(
-      createElement(SnippetForms, {
-        snippet: "native text",
-        normalised: forms,
-        nativeActions: createElement("button", { className: "btn" }, "Edit in file"),
-      }),
-    );
-    expect(html.indexOf("Edit in file")).toBeGreaterThan(
-      html.indexOf("Native snippet"),
-    );
-    expect(html.indexOf("Edit in file")).toBeLessThan(html.indexOf("native text"));
-  });
 });

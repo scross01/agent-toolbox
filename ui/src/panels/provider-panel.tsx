@@ -118,18 +118,18 @@ export function ProviderPanel({
             snippet={decl.snippet}
             normalised={decl.normalised ? { json: decl.normalised } : undefined}
             line={decl.source.line ?? undefined}
-            nativeActions={
-              desktopAvailable ? (
-                <button
-                  className="btn"
-                  title={`Show ${decl.source.file} in the file manager`}
-                  onClick={() => open(decl.source.path ?? decl.source.file)}
-                >
-                  {REVEAL_LABEL}
-                </button>
-              ) : null
-            }
           />
+          {desktopAvailable ? (
+            <div className="actions">
+              <button
+                className="btn"
+                title={`Show ${decl.source.file} in the file manager`}
+                onClick={() => open(decl.source.path ?? decl.source.file)}
+              >
+                {REVEAL_LABEL}
+              </button>
+            </div>
+          ) : null}
         </div>
       ))}
 

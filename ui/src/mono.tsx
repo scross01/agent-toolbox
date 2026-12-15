@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { shortPath } from "./format";
 import { CopyIcon } from "./icons";
 import type { NormalisedForms } from "./types";
@@ -170,20 +170,18 @@ type Family = (typeof FAMILIES)[number]["key"];
 
 /// The one normalised declaration and the file's own text, each in its own
 /// labelled block, as the core sent them. The normalised block comes first and
-/// carries the syntax switch; the native snippet follows with the controls
-/// that act on the file itself, so Reveal/Edit read as editing the snippet and
-/// not the normalised view. With a single form the label says which one it is;
-/// the panel never derives either.
+/// carries the syntax switch; the native snippet follows, and the controls that
+/// act on the file stay below both blocks in the panel, never on the
+/// normalised view. With a single form the label says which one it is; the
+/// panel never derives either.
 export function SnippetForms({
   snippet,
   normalised,
   line,
-  nativeActions,
 }: {
   snippet: string;
   normalised?: NormalisedForms;
   line?: number;
-  nativeActions?: ReactNode;
 }) {
   const [family, setFamily] = useState<Family>("json");
   // A row whose chosen family was not rendered falls back to JSON rather than
@@ -227,7 +225,6 @@ export function SnippetForms({
               ? "Native snippet · values redacted"
               : "Normalised form · values redacted"}
           </span>
-          {nativeActions}
         </div>
         <MonoBlock text={snippet} lines={line} />
       </div>

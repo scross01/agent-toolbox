@@ -92,39 +92,35 @@ export function ServerPanel({
         </div>
       ) : null}
       {/* The core read this text from the file and redacted it; the panel
-          does not rebuild a declaration from the fields above. The file
-          actions sit on the native block's own header, so they read as
-          editing the snippet, not the normalised view. */}
+          does not rebuild a declaration from the fields above. */}
       <SnippetForms
         snippet={server.snippet}
         normalised={server.normalised}
         line={server.source.line ?? undefined}
-        nativeActions={
-          desktopAvailable ? (
-            <>
-              <button
-                className="btn"
-                title={`Show ${server.source.file} in the file manager`}
-                onClick={() => open("reveal")}
-              >
-                {REVEAL_LABEL}
-              </button>
-              {/* A database row has no file to edit: the row itself says
-                  to change it inside the app. */}
-              {server.read_only || server.managed ? null : (
-                <button
-                  className="btn"
-                  title={`Open ${server.source.file}`}
-                  onClick={() => open("edit")}
-                >
-                  Edit in file
-                </button>
-              )}
-            </>
-          ) : null
-        }
       />
       <div className="actions">
+        {desktopAvailable ? (
+          <>
+            <button
+              className="btn"
+              title={`Show ${server.source.file} in the file manager`}
+              onClick={() => open("reveal")}
+            >
+              {REVEAL_LABEL}
+            </button>
+            {/* A database row has no file to edit: the row itself says
+                to change it inside the app. */}
+            {server.read_only || server.managed ? null : (
+              <button
+                className="btn"
+                title={`Open ${server.source.file}`}
+                onClick={() => open("edit")}
+              >
+                Edit in file
+              </button>
+            )}
+          </>
+        ) : null}
         {openError ? (
           <span className="value tone-attention" role="alert">
             {openError}
