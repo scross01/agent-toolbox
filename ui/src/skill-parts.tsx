@@ -169,7 +169,7 @@ export function SkillList({
           <button
             type="button"
             className="listname"
-            title={`Open ${entry.name}`}
+            title={`View ${entry.name}`}
             onClick={() => onOpen(entry.name)}
           >
             {entry.name}

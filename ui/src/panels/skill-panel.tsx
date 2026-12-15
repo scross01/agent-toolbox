@@ -52,7 +52,7 @@ export function SkillPanel({
           : "agentchip"
       }
       key={id}
-      title={`Open ${agentName(id)}`}
+      title={`View ${agentName(id)}`}
       onClick={() => open({ kind: "agent", id }, "agents")}
     >
       <AgentMark id={id} size={11} />
@@ -344,7 +344,7 @@ export function BuiltInSkillPanel({
               <button
                 type="button"
                 className="agentchip"
-                title={`Open ${agentName(built.agent)}`}
+                title={`View ${agentName(built.agent)}`}
                 onClick={() => onNavigate("agents", { kind: "agent", id: built.agent })}
               >
                 <AgentMark id={built.agent} size={11} />

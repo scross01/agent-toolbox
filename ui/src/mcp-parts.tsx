@@ -62,7 +62,7 @@ export function McpGroups({
                 <button
                   type="button"
                   className="listname"
-                  title={`Open ${mcp.name} in ${mcp.source.file}`}
+                  title={`View ${mcp.name} in ${mcp.source.file}`}
                   onClick={() => onOpen(mcp)}
                 >
                   {mcp.name}

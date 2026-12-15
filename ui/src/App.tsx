@@ -767,7 +767,7 @@ function TopStrip({
         {word ? <span className="micro">· {word.toLowerCase()}</span> : null}
       </div>
 
-      <button className="searchbox" onClick={onSearch} aria-label="Open search">
+      <button className="searchbox" onClick={onSearch} aria-label="Search">
         <span>Search agents, servers, skills…</span>
         <kbd>{SEARCH_SHORTCUT}</kbd>
       </button>

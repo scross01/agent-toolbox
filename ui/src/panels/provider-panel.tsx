@@ -47,8 +47,8 @@ export function ProviderPanel({
             <button
               type="button"
               className="agent-head"
-              title={`Open ${agentName(decl.agent)}`}
-              aria-label={`Open ${agentName(decl.agent)}`}
+              title={`View ${agentName(decl.agent)}`}
+              aria-label={`View ${agentName(decl.agent)}`}
               onClick={() => onNavigate("agents", { kind: "agent", id: decl.agent })}
             >
               <AgentMark id={decl.agent} size={16} title={agentName(decl.agent)} />

@@ -89,7 +89,7 @@ export function OverviewPanel({
                       <button
                         type="button"
                         className="listname"
-                        title={`Open ${owner?.name ?? entry.id}`}
+                        title={`View ${owner?.name ?? entry.id}`}
                         onClick={() => open({ kind: "agent", id: entry.id }, "agents")}
                       >
                         {owner?.name ?? entry.id}

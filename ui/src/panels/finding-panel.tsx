@@ -146,7 +146,7 @@ export function FindingPanel({
             className="btn"
             onClick={() => onNavigate("mcp", { kind: "server_overview", name: target.name })}
           >
-            Open server overview
+            View server overview
           </button>
         );
       case "skill":
@@ -197,7 +197,7 @@ export function FindingPanel({
             className="btn"
             onClick={() => onNavigate("agents", { kind: "agent", id: target.id })}
           >
-            Open agent
+            View agent
           </button>
         );
       case "app_database":
@@ -322,7 +322,7 @@ export function FindingPanel({
                   type="button"
                   className="finding-agent"
                   key={id}
-                  title={`Open ${name}`}
+                  title={`View ${name}`}
                   onClick={() => onNavigate("agents", { kind: "agent", id })}
                 >
                   <AgentMark id={id} size={12} title={name} />

@@ -245,10 +245,10 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                                     className="agent-head"
                                     title={
                                       residual
-                                        ? `Open ${agentName(id)} · auth store only, not configured`
-                                        : `Open ${agentName(id)}`
+                                        ? `View ${agentName(id)} · auth store only, not configured`
+                                        : `View ${agentName(id)}`
                                     }
-                                    aria-label={`Open ${agentName(id)}`}
+                                    aria-label={`View ${agentName(id)}`}
                                     onClick={(event) => {
                                       event.stopPropagation();
                                       onNavigate("agents", { kind: "agent", id });

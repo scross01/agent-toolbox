@@ -256,7 +256,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
           </button>
         ))}
         <span className="chip-sep" aria-hidden="true" />
-        {/* Show/hide, not state: both start on, and each takes its class out
+        {/* Include/hide, not state: both start on, and each takes its class out
             of the table without touching the counts. */}
         <button
           className={`chip ${showBuiltIn ? "on" : ""}`}
@@ -265,7 +265,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
           title={
             showBuiltIn
               ? "Hide the skills agents ship with, leaving the installed inventory"
-              : "Show the skills agents ship with"
+              : "Include the skills agents ship with"
           }
         >
           Built in
@@ -277,7 +277,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
           title={
             showDisabled
               ? "Hide skills every app that has them has switched off"
-              : "Show skills switched off everywhere"
+              : "Include skills switched off everywhere"
           }
         >
           Disabled

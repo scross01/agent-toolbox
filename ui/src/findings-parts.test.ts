@@ -81,16 +81,16 @@ async function renderRow(finding: Finding, withCompare: boolean, withIgnore = fa
 }
 
 describe("FindingRow compare and inspect actions", () => {
-  it("offers Open copies for drift when the skill can be opened", async () => {
+  it("offers View copies for drift when the skill can be opened", async () => {
     const html = await renderRow(DRIFT, true);
-    expect(html).toContain("Open copies");
+    expect(html).toContain("View copies");
     expect(html).not.toContain("Copy path");
   });
 
   it("falls back to Copy path for drift without one, never a dead action", async () => {
     const html = await renderRow(DRIFT, false);
     expect(html).toContain("Copy path");
-    expect(html).not.toContain("Open copies");
+    expect(html).not.toContain("View copies");
   });
 
   it("offers Inspect for a finding with no fix to copy", async () => {

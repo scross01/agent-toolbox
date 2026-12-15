@@ -207,7 +207,7 @@ export function AgentPanel({
                 <button
                   type="button"
                   className="listname"
-                  title={`Open ${decl.name} in the Providers view`}
+                  title={`View ${decl.name} in the Providers view`}
                   onClick={() => open({ kind: "provider", key: providerKey(provider) }, "providers")}
                 >
                   {decl.name}
@@ -368,7 +368,7 @@ export function AgentPanel({
                   <button
                     type="button"
                     className="listname"
-                    title={`Open ${built.name}`}
+                    title={`View ${built.name}`}
                     onClick={() => onSelect({ kind: "skill", name: built.name })}
                   >
                     {built.name}
