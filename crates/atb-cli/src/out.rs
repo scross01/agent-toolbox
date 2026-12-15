@@ -362,4 +362,13 @@ mod tests {
         let lines = render_table(&rows, &["", "name"], &p, &[]);
         assert!(lines[1].contains("\x1b[36m●\x1b[0m"), "{:?}", lines[1]);
     }
+
+    /// ESC and OSC are dropped; line structure survives `sanitized` and is
+    /// flattened by `one_line`.
+    #[test]
+    fn control_sequences_do_not_reach_the_terminal() {
+        let hostile = "a\u{1b}]52;c;ZXZpbA==\u{7}b\nc";
+        assert_eq!(sanitized(hostile), "a]52;c;ZXZpbA==b\nc");
+        assert_eq!(one_line(hostile), "a]52;c;ZXZpbA==b c");
+    }
 }

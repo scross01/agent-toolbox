@@ -94,7 +94,12 @@ pub(crate) fn journal(json: bool) -> i32 {
         return 0;
     }
     for e in entries {
-        println!("{}  {}  {}", e.id, e.op, e.target);
+        println!(
+            "{}  {}  {}",
+            one_line(&e.id),
+            one_line(&e.op),
+            one_line(&e.target)
+        );
     }
     0
 }

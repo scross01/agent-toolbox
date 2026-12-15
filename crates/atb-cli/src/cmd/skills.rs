@@ -224,16 +224,16 @@ fn verify_skill(path: &str, json: bool, p: &Paint) -> i32 {
             println!(
                 "{} {} · {} · tree {} · {} {} match",
                 p.ok("●"),
-                check.name,
-                check.source,
-                tree,
+                one_line(&check.name),
+                one_line(&check.source),
+                one_line(&tree),
                 check.compared,
                 files_word(check.compared)
             );
             for difference in &check.changed {
                 println!(
                     "   {}  {}",
-                    difference.path,
+                    one_line(&difference.path),
                     difference_words(&difference.kinds)
                 );
             }
@@ -242,9 +242,9 @@ fn verify_skill(path: &str, json: bool, p: &Paint) -> i32 {
             println!(
                 "{} {} · {} · tree {} · {} of {} files differ",
                 p.amber("⚠"),
-                check.name,
-                check.source,
-                tree,
+                one_line(&check.name),
+                one_line(&check.source),
+                one_line(&tree),
                 // Files that differ in a way that counts, plus missing and
                 // extra: a formatting-only file is named below but not counted.
                 check.differing,
@@ -253,22 +253,22 @@ fn verify_skill(path: &str, json: bool, p: &Paint) -> i32 {
             for difference in &check.changed {
                 println!(
                     "   {}  {}",
-                    difference.path,
+                    one_line(&difference.path),
                     difference_words(&difference.kinds)
                 );
             }
             for path in &check.missing {
-                println!("   {path}  missing from the copy");
+                println!("   {}  missing from the copy", one_line(path));
             }
             for path in &check.extra {
-                println!("   {path}  not in the source tree");
+                println!("   {}  not in the source tree", one_line(path));
             }
         }
         skills::VerifyState::Unknown => println!(
             "{} {} · not checked: {}",
             p.dim("○"),
-            check.name,
-            check.reason.unwrap_or_default()
+            one_line(&check.name),
+            one_line(&check.reason.unwrap_or_default())
         ),
     }
     check.state.exit_code()
@@ -314,39 +314,39 @@ fn verify_every(json: bool, p: &Paint) -> i32 {
                 println!(
                     "{} {} · match · {} {}",
                     p.ok("●"),
-                    check.name,
+                    one_line(&check.name),
                     check.compared,
                     files_word(check.compared)
                 );
                 for difference in &check.changed {
                     println!(
                         "   {}  {}",
-                        difference.path,
+                        one_line(&difference.path),
                         difference_words(&difference.kinds)
                     );
                 }
             }
             skills::VerifyState::Changed => {
-                println!("{} {} · changed", p.amber("⚠"), check.name);
+                println!("{} {} · changed", p.amber("⚠"), one_line(&check.name));
                 for difference in &check.changed {
                     println!(
                         "   {}  {}",
-                        difference.path,
+                        one_line(&difference.path),
                         difference_words(&difference.kinds)
                     );
                 }
                 for path in &check.missing {
-                    println!("   {path}  missing from the copy");
+                    println!("   {}  missing from the copy", one_line(path));
                 }
                 for path in &check.extra {
-                    println!("   {path}  not in the source tree");
+                    println!("   {}  not in the source tree", one_line(path));
                 }
             }
             skills::VerifyState::Unknown => println!(
                 "{} {} · not checked: {}",
                 p.dim("○"),
-                check.name,
-                check.reason.clone().unwrap_or_default()
+                one_line(&check.name),
+                one_line(check.reason.as_deref().unwrap_or_default())
             ),
         }
     }
@@ -405,11 +405,15 @@ fn show_skill(path: &str, json: bool, p: &Paint) -> i32 {
     if !manifest.fields.is_empty() {
         println!();
         for field in &manifest.fields {
-            println!("{} {}", p.dim(&format!("{}:", field.key)), field.value);
+            println!(
+                "{} {}",
+                p.dim(&format!("{}:", field.key)),
+                one_line(&field.value)
+            );
         }
     }
     println!();
-    print!("{}", manifest.body);
+    print!("{}", sanitized(&manifest.body));
     if !manifest.body.ends_with('\n') {
         println!();
     }
