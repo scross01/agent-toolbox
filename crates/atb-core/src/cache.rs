@@ -26,7 +26,7 @@ impl SnapshotCache {
 
     /// The scan is a parameter so a test proves the single-flight without
     /// touching the developer's home directory.
-    fn get_with(&self, scan: impl FnOnce() -> Snapshot) -> Arc<Snapshot> {
+    pub(crate) fn get_with(&self, scan: impl FnOnce() -> Snapshot) -> Arc<Snapshot> {
         // Bind then check: the guard is released before the scan lock below,
         // so the lock order is always scan then cached.
         let cached = self.cached_lock().clone();

@@ -125,8 +125,8 @@ async fn mcp_apply(
 ) -> Result<atb_core::write::AppliedView, ShellError> {
     let plans = state.inner().clone();
     let cache = cache.inner().clone();
-    let applied = blocking(move || plans.apply(&request.id)).await?;
-    cache.invalidate();
+    let applied =
+        blocking(move || atb_core::edit::apply_and_invalidate(&plans, &cache, &request.id)).await?;
     Ok(atb_core::write::AppliedView {
         applied: true,
         write: applied,
@@ -148,6 +148,8 @@ async fn undo_write(
     let cache = cache.inner().clone();
     let undone =
         blocking(move || atb_core::write::undo(id.as_deref()).map_err(ShellError::from_io)).await?;
+    // Undo is a different write call: it names a journal entry, not a pending
+    // plan id, so it keeps its own invalidate.
     cache.invalidate();
     Ok(undone)
 }

@@ -656,6 +656,19 @@ impl PendingPlans {
     }
 }
 
+/// Apply a pending plan and drop the cached snapshot. Both shells do exactly
+/// these two steps, in this order, after every write: keeping them together is
+/// what stops one shell from forgetting the second.
+pub fn apply_and_invalidate(
+    plans: &PendingPlans,
+    cache: &crate::cache::SnapshotCache,
+    id: &str,
+) -> Result<write::Applied, ShellError> {
+    let applied = plans.apply(id)?;
+    cache.invalidate();
+    Ok(applied)
+}
+
 /// A plan as it may be shown to a client: identity, target, redacted diff.
 /// `before`/`after` never cross the boundary; apply happens where the plan was
 /// built, keyed by this id.
@@ -707,6 +720,7 @@ mod tests {
     use super::*;
     use crate::write::DiffKind;
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     /// A Vibe config with two servers, an auth block and an unrelated table, so
     /// a toggle can be checked for touching only the entry it names.
@@ -1115,6 +1129,41 @@ mod tests {
             Err(ShellError::Message { message }) => assert_eq!(message, "no such pending plan"),
             Err(other) => panic!("expected a message, got {other:?}"),
         }
+    }
+
+    /// The contract the shells share: the write lands (its backup exists) and
+    /// the cached snapshot is dropped, so the next read scans the new bytes.
+    #[test]
+    fn an_apply_writes_then_drops_the_cached_snapshot() {
+        let home = scratch("apply-invalidate");
+        std::fs::write(
+            home.join(".claude.json"),
+            r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+        )
+        .expect("fixture config");
+        crate::paths::with_home(&home, || {
+            let plans = PendingPlans::new();
+            let cache = crate::cache::SnapshotCache::default();
+            let before = cache.get_with(crate::scan::scan);
+            let view = plans
+                .plan("claude", "s", None, false)
+                .expect("the fixture row plans");
+            let applied = apply_and_invalidate(&plans, &cache, &view.id).expect("the plan applies");
+            assert!(
+                std::path::Path::new(&applied.backup).exists(),
+                "the backup was taken"
+            );
+            let after = cache.get_with(crate::scan::scan);
+            assert!(
+                !Arc::ptr_eq(&before, &after),
+                "the write dropped the cached snapshot"
+            );
+            assert!(
+                apply_and_invalidate(&plans, &cache, &view.id).is_err(),
+                "an id is spent by its apply"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     /// The two variants are what a shell sends: a refusal keeps its wording, an

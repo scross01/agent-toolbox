@@ -439,14 +439,11 @@ fn route(
             let Ok(request) = decode::<atb_core::edit::ApplyRequest>(body) else {
                 return (400, Response::error("body is not an apply request"));
             };
-            match pending.apply(&request.id) {
-                Ok(applied) => {
-                    cache.invalidate();
-                    json_checked(&atb_core::write::AppliedView {
-                        applied: true,
-                        write: applied,
-                    })
-                }
+            match atb_core::edit::apply_and_invalidate(pending, cache, &request.id) {
+                Ok(applied) => json_checked(&atb_core::write::AppliedView {
+                    applied: true,
+                    write: applied,
+                }),
                 // A spent id is the client's mistake; a write that failed is ours.
                 Err(error @ ShellError::Message { .. }) => (404, Response::shell_error(&error)),
                 Err(error @ ShellError::Io { .. }) => (500, Response::shell_error(&error)),
