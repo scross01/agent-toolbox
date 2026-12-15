@@ -6,7 +6,7 @@ import type { SkillCopy } from "../types";
 const HUB = "/home/test/.agents/skills/example";
 const base = {
   real_path: HUB,
-  hash: "abc",
+  hash: "abc", bytes: 0,
   valid: true,
   removable: true,
   is_symlink: false,

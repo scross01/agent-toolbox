@@ -454,6 +454,7 @@ mod tests {
                 dir: "~/.agents/skills/shared-skill".into(),
                 real_path: "~/.agents/skills/shared-skill".into(),
                 hash: "abc".into(),
+                bytes: 1,
                 agents: ids.clone(),
                 owners: Vec::new(),
                 is_symlink: false,

@@ -241,6 +241,7 @@ fn only_the_real_hub_copy_is_checked_against_the_record() {
         dir: dir.into(),
         real_path: dir.into(),
         hash: String::new(),
+        bytes: 0,
         agents: Vec::new(),
         owners: Vec::new(),
         is_symlink: symlink,
@@ -277,6 +278,7 @@ fn a_record_without_a_comparable_hash_is_unverified() {
         dir: raw.clone(),
         real_path: raw,
         hash: String::new(),
+        bytes: 0,
         agents: Vec::new(),
         owners: Vec::new(),
         is_symlink: false,
@@ -655,6 +657,40 @@ fn copy_at_prefers_the_named_row_and_a_canonical_path_still_finds_it() {
             missing.to_string().starts_with("no skill copy at"),
             "{missing}"
         );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A link and the folder it points at share one size; a broken link has none.
+#[test]
+fn a_copy_carries_its_folder_size_and_a_link_shares_it() {
+    let home = std::env::temp_dir().join(format!("atb-skills-bytes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill_body(&home.join(".agents/skills/foo"), "foo", "body\n");
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(home.join(".codex/skills")).unwrap();
+        std::os::unix::fs::symlink("../../.agents/skills/foo", home.join(".codex/skills/foo"))
+            .unwrap();
+        fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink(home.join("missing"), home.join(".claude/skills/gone")).unwrap();
+    }
+
+    crate::paths::with_home(&home, || {
+        let (_, hub) =
+            copy_at(&paths::display(&home.join(".agents/skills/foo"))).expect("the hub is a copy");
+        assert!(hub.bytes > 0, "a real folder has a size");
+        #[cfg(unix)]
+        {
+            let (_, link) = copy_at(&paths::display(&home.join(".codex/skills/foo")))
+                .expect("the link is a copy");
+            assert_eq!(link.bytes, hub.bytes, "a link reports its target's size");
+
+            let (_, broken) = copy_at(&paths::display(&home.join(".claude/skills/gone")))
+                .expect("a broken link is still a row");
+            assert!(broken.broken);
+            assert_eq!(broken.bytes, 0, "a broken link has no content");
+        }
     });
     let _ = fs::remove_dir_all(&home);
 }

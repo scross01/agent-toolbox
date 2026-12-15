@@ -145,6 +145,7 @@
           "dir": "~/.agents/skills/contract-skill",
           "real_path": "~/.agents/skills/contract-skill",
           "hash": "0000",
+          "bytes": 12,
           "agents": [
             "contract-agent"
           ],

@@ -135,7 +135,7 @@ describe("openComparedSkill", () => {
       {
         dir: "/home/test/.agents/skills/example",
         real_path: "/home/test/.agents/skills/example",
-        hash: "a",
+        hash: "a", bytes: 0,
         agents: ["claude"],
         owners: [],
         is_symlink: false,
@@ -199,7 +199,7 @@ describe("targetKey and selectionForTarget", () => {
       {
         dir: "/home/test/.agents/skills/example",
         real_path: "/home/test/.agents/skills/example",
-        hash: "a",
+        hash: "a", bytes: 0,
         agents: ["claude"],
         owners: [],
         is_symlink: false,

@@ -988,6 +988,7 @@ mod tests {
             dir: dir.into(),
             real_path: real.into(),
             hash: "h".into(),
+            bytes: 0,
             agents: vec![],
             owners: vec![],
             is_symlink: symlink,

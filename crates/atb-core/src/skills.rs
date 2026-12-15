@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 mod frontmatter;
 mod hash;
 pub mod manifest;
+mod size;
 mod toggles;
 pub mod verify;
 
@@ -401,6 +402,9 @@ fn read_scoped(
     let mut secret_scanned: std::collections::HashSet<String> = std::collections::HashSet::new();
     // One read and one hash per real manifest, however many links reach it.
     let mut manifests = ManifestCache::default();
+    // One size per real folder: a hub skill linked into twenty agents is
+    // walked once, and a link reads the same number as its target.
+    let mut sizes: std::collections::HashMap<PathBuf, u64> = std::collections::HashMap::new();
 
     for source in tables
         .skills()
@@ -525,6 +529,7 @@ fn read_scoped(
                                 dir: paths::display(&path),
                                 real_path: target,
                                 hash: String::new(),
+                                bytes: 0,
                                 agents,
                                 owners: source.owners.iter().map(|s| s.to_string()).collect(),
                                 is_symlink: true,
@@ -631,6 +636,9 @@ fn read_scoped(
                 place: Some(place),
                 real_path: paths::display(&resolved),
                 hash,
+                bytes: *sizes
+                    .entry(resolved.clone())
+                    .or_insert_with(|| size::folder_size(&resolved).unwrap_or(0)),
                 agents,
                 owners: source.owners.iter().map(|s| s.to_string()).collect(),
                 is_symlink,

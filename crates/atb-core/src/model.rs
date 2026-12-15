@@ -519,6 +519,10 @@ pub struct SkillCopy {
     pub dir: String,
     pub real_path: String,
     pub hash: String,
+    /// The size of the copy's real folder in bytes, counted with the hash
+    /// walk's rules. 0 for a broken link, which has no content; a link and its
+    /// target share the number.
+    pub bytes: u64,
     pub agents: Vec<String>,
     /// Agents whose own configuration this copy lives under.
     pub owners: Vec<String>,
