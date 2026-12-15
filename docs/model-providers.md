@@ -109,6 +109,8 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | zencoder | `~/.zencoder/settings.json` | `providers.<id>` (Pi shape) |
 | zot | `~/Library/Application Support/zot/models.json` | `providers.<id>` (Pi shape) |
 
+| Agent | File(s) | Shape |
+|---|---|---|
 | augure-desktop | `~/.augure-desktop/config.yaml` | Hermes shape: `model.{provider, default, base_url}` plus a `providers:` map |
 | augment | `~/.augment/settings.json` | managed service: `defaultModel` (BYOK is an enterprise web console) |
 | chatgpt | `~/.codex/auth.json` (shared with Codex) | always OpenAI: the sign-in store's presence and type are the evidence |
@@ -129,6 +131,8 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | unsloth | `~/.unsloth/studio/studio.db` | `llm_providers` table; credentials encrypted in `credential_secrets` (presence only) |
 | warp | `~/.warp/settings.toml` | `[agents.custom_endpoints.*]` entries; fixed-provider BYOK keys live in OS secure storage and are not recorded in the file |
 
+| Agent | File(s) | Shape |
+|---|---|---|
 | muse | `~/Library/Application Support/Muse/ChromeBridge/config.json` (macOS) | always Meta AI: the desktop agent runs on Meta's cloud VM, so no endpoint is declared; the bridge config's presence is the setup evidence (its secret is never read out) |
 
 ## Not queryable, and why (3)

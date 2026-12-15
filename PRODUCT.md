@@ -161,10 +161,14 @@ state, naming the path and endpoint probed, when Agents View is absent.
 
 **Writes.** Two paths, chosen per target. *Native:* dry-run diff, timestamped
 backup, and an undo log, because vendors without a CLI deserve an editor too.
-*Delegated:* run `npx skills add|update|remove|check` or a vendor `mcp add`
-with the exact command shown and output streamed, so the vendor's own
-validation applies. Secrets are never written by the app and never persisted
-outside the file being read. The native path never widens permissions: the
+*Delegated:* an explicit MCP delete handed to the vendor's own
+`mcp remove <name>`, with the exact command shown and output streamed, so the
+vendor's own validation applies. Skills are not delegated: `npx skills`
+resolves the real agent directories even under a scratch home, so it cannot
+be sandboxed until it honours an explicit directory override. Adding a server
+(`mcp add`) is a design question, not a shipped verb. Secrets are never
+written by the app and never persisted outside the file being read. The
+native path never widens permissions: the
 edited file keeps its mode, the backup is `0600`, and a bare `atb undo` restores
 the newest plan; a second undo restores the one before it.
 
@@ -259,16 +263,16 @@ CLI already knows how to find, or by shelling out to `agentsview … --json` whe
 a command covers the query. Agent Toolbox never opens
 `~/.agentsview/sessions.db`.
 
-**Harness names.** Agents View names harnesses its own way, and a name that
-matches no registry id would otherwise be dropped on the floor.
-`registry::USAGE_ALIASES` declares the labels that mean an existing agent
-(`kilo-legacy` → `kilo`, `augure-code` → `augure-cli`, `freebuff` →
-`freebuff-cli`, `freebuff-desktop` → `freebuff`), so their sessions attach to
-the right row. An alias is consulted before the registry id, because
-Agents View's `freebuff` is the CLI while the registry id `freebuff` is
-Freebuff Desktop. A harness with no registry row (`forge`, `zed`, `deepseek-harness`,
-`vscode-copilot`) is left unmapped rather than guessed onto an unrelated agent,
-and is listed in the usage response so the gap is visible instead of silent.
+**Harness names.** `registry::USAGE_ALIASES` declares the labels that mean an
+existing agent (`kilo-legacy` → `kilo`, `open-code-review` → `opencode`,
+`augure-code` → `augure-cli`, `freebuff` → `freebuff-cli`,
+`freebuff-desktop` → `freebuff`, `vscode-copilot` → `vscode`,
+`cursor-ide` → `cursor`), so their sessions attach to the right row. An alias
+is consulted before the registry id, because Agents View's `freebuff` is the
+CLI while the registry id `freebuff` is Freebuff Desktop. A harness name that
+matches neither an alias nor a registry id is left unmapped rather than
+guessed onto an unrelated agent, and is listed in the usage response so the
+gap is visible instead of silent.
 
 **Totals.** Session counts come from `/api/v1/agents?include_one_shot=1`. The
 flag is required: Agents View hides the sessions it classifies as one-shot
