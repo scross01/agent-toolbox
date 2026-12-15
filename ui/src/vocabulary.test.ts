@@ -6,6 +6,7 @@ import {
   SURFACE_STATE_WORD,
   SURFACE_WORD,
   TRANSPORT_WORD,
+  shortBinary,
 } from "./format";
 
 /// The interface capitalises some words ("MCP", "CLI"); the core's label is
@@ -30,5 +31,11 @@ describe("the interface vocabulary matches the core's", () => {
     expect(lower(TRANSPORT_WORD)).toEqual(labels(fixture.transport));
     expect(lower(DIFFERENCE_WORD)).toEqual(labels(fixture.difference));
     expect(lower(SURFACE_STATE_WORD)).toEqual(labels(fixture.install_state));
+  });
+
+  it("shortens a bundle path the same way", () => {
+    for (const [path, value] of Object.entries(fixture.short_binary)) {
+      expect(shortBinary(path)).toBe(value.label);
+    }
   });
 });

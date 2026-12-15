@@ -93,6 +93,15 @@ pub fn display(path: &Path) -> String {
     }
 }
 
+/// A binary inside a macOS app bundle is the app: the executable within it
+/// is an implementation detail, and the bundle is what was installed.
+pub fn short_binary(path: &str) -> String {
+    match path.split_once(".app/") {
+        Some((bundle, _)) => format!("{bundle}.app"),
+        None => path.to_string(),
+    }
+}
+
 pub fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
@@ -507,5 +516,16 @@ mod tests {
             root("Library/Application Support/Freebuff"),
             home().join("Library/Application Support/Freebuff")
         );
+    }
+
+    /// A macOS app's executable shows as its bundle; a plain binary is not
+    /// touched.
+    #[test]
+    fn a_bundle_binary_shortens_to_its_app() {
+        assert_eq!(
+            short_binary("/Applications/X.app/Contents/MacOS/X"),
+            "/Applications/X.app"
+        );
+        assert_eq!(short_binary("/usr/local/bin/atb"), "/usr/local/bin/atb");
     }
 }

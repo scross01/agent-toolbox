@@ -8,6 +8,7 @@
 //! `UPDATE_FIXTURE=1 cargo test -p atb-core --test vocabulary`
 
 use atb_core::model::{InstallState, Severity, Surface, Transport};
+use atb_core::paths::short_binary;
 use atb_core::skills::verify::DifferenceKind;
 use serde_json::{json, Map, Value};
 
@@ -48,6 +49,11 @@ fn vocabulary() -> Value {
             "installed": entry(InstallState::Installed.label()),
             "config_only": entry(InstallState::ConfigOnly.label()),
             "not_found": entry(InstallState::NotFound.label()),
+        },
+        "short_binary": {
+            "/Applications/Visual Studio Code.app/Contents/MacOS/Electron":
+                entry(&short_binary("/Applications/Visual Studio Code.app/Contents/MacOS/Electron")),
+            "/usr/local/bin/claude": entry(&short_binary("/usr/local/bin/claude")),
         },
     })
 }

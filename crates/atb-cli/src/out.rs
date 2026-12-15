@@ -90,14 +90,10 @@ pub(crate) fn surface_binary(
         .unwrap_or_else(|| "—".to_string())
 }
 
-/// A binary inside a macOS app bundle is the app: the executable within it is
-/// an implementation detail, and the bundle is what was installed. The Agents
-/// page's `shortBinary` keeps the same rule.
+/// The core's bundle rule: a macOS app's executable shows as the bundle. The
+/// Agents page's `shortBinary` keeps the same rule.
 pub(crate) fn short_binary(path: &str) -> String {
-    match path.split_once(".app/") {
-        Some((bundle, _)) => format!("{bundle}.app"),
-        None => path.to_string(),
-    }
+    atb_core::paths::short_binary(path)
 }
 
 /// Which surfaces are actually installed: `cli`, `desktop`, `cli+desktop`.

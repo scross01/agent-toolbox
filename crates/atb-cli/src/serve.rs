@@ -788,6 +788,33 @@ mod tests {
         found
     }
 
+    /// The literals `ui/src/api.ts` sends: shell command names and HTTP routes.
+    fn ui_calls(src: &str) -> (Vec<String>, Vec<String>) {
+        let mut commands = Vec::new();
+        let mut routes = Vec::new();
+        for line in src.lines() {
+            let target = if line.contains("invokeShell") {
+                Some(&mut commands)
+            } else if line.contains("postJson") {
+                Some(&mut routes)
+            } else {
+                None
+            };
+            if let Some(list) = target {
+                if let Some(literal) = first_quoted(line) {
+                    list.push(literal);
+                }
+            }
+        }
+        (commands, routes)
+    }
+
+    fn first_quoted(line: &str) -> Option<String> {
+        let start = line.find('"')? + 1;
+        let end = line[start..].find('"')? + start;
+        Some(line[start..end].to_string())
+    }
+
     #[test]
     fn only_the_listener_authority_is_accepted() {
         assert!(host_allowed(Some("127.0.0.1:7901"), 7901));
@@ -1067,6 +1094,22 @@ mod tests {
             assert!(
                 known_routes.contains(&route.as_str()),
                 "serve route `{route}` has no row in the capability table"
+            );
+        }
+
+        // The reverse direction is deliberately not asserted: the table also
+        // carries CLI-only capabilities with no UI caller.
+        let (ui_commands, ui_routes) = ui_calls(&read("../../ui/src/api.ts"));
+        for command in ui_commands {
+            assert!(
+                tauri.iter().any(|name| name == &command),
+                "api.ts sends `{command}`, which the Tauri shell does not expose"
+            );
+        }
+        for route in ui_routes {
+            assert!(
+                http.iter().any(|path| path == &route),
+                "api.ts sends `{route}`, which serve does not expose"
             );
         }
     }

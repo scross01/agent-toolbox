@@ -62,5 +62,13 @@
     "not_found": {
       "label": "not found"
     }
+  },
+  "short_binary": {
+    "/Applications/Visual Studio Code.app/Contents/MacOS/Electron": {
+      "label": "/Applications/Visual Studio Code.app"
+    },
+    "/usr/local/bin/claude": {
+      "label": "/usr/local/bin/claude"
+    }
   }
 }

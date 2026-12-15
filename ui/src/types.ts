@@ -482,8 +482,6 @@ export interface Plan {
   op: string;
   diff: DiffLine[];
   redactions?: number;
-  applied?: boolean;
-  backup?: string;
 }
 
 /// One reversible write, as the core's journal stores it. `expected` is a
