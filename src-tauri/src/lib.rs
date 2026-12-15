@@ -25,7 +25,7 @@ where
 async fn snapshot(
     cache: tauri::State<'_, Arc<atb_core::cache::SnapshotCache>>,
     fresh: Option<bool>,
-) -> Result<atb_core::model::Snapshot, ShellError> {
+) -> Result<Arc<atb_core::model::Snapshot>, ShellError> {
     // Usage is read with the scan so the findings the window shows are the same
     // ones `atb doctor` computes from the same sessions. A Rescan asks for
     // fresh; everything else reads the cache the app's writes invalidate.
@@ -36,7 +36,9 @@ async fn snapshot(
         } else {
             cache.get()
         };
-        Ok((*snapshot).clone())
+        // The cached Arc is returned as is: serde serialises it once, by
+        // reference, with no copy of the snapshot.
+        Ok(snapshot)
     })
     .await
 }
