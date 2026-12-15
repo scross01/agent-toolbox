@@ -50,7 +50,7 @@ export function DiffSheet({
         ))}
       </div>
       <div className="diffsheet-foot">
-        <span className="dim" style={{ fontSize: "var(--font-small)" }}>
+        <span className="dim text-small">
           {plan.op === "skill.unlink" ? (
             <>Only the symlink is removed; the file it points to stays. Undo restores the symlink.</>
           ) : (
@@ -60,7 +60,7 @@ export function DiffSheet({
             </>
           )}
         </span>
-        <span style={{ marginLeft: "auto" }} />
+        <span className="ml-auto" />
         <button className="btn" onClick={onClose}>
           Cancel
         </button>

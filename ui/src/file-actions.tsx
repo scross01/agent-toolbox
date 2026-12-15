@@ -47,7 +47,7 @@ export function FileActions({ file, onShow }: { file: string; onShow: () => void
         </>
       ) : null}
       {openError ? (
-        <span className="value" role="alert" style={{ color: "var(--lamp-attention)" }}>
+        <span className="value tone-attention" role="alert">
           {openError}
         </span>
       ) : null}

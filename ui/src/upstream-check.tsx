@@ -35,7 +35,7 @@ export function UpstreamCheck({ path }: { path: string }) {
       </button>
       {error ? (
         <>
-          <span className="checkresult" role="alert" style={{ color: "var(--lamp-broken)" }}>
+          <span className="checkresult tone-broken" role="alert">
             {error}
           </span>
           <button className="btn" onClick={() => copyText(error)}>
@@ -63,7 +63,7 @@ function CheckResult({ check }: { check: InstallVerification }) {
   if (check.state === "match") {
     const formatting = check.changed.length;
     return (
-      <span className="checkresult" style={{ color: "var(--lamp-ok)" }}>
+      <span className="checkresult tone-ok">
         Match · {check.compared} {check.compared === 1 ? "file" : "files"}
         {formatting
           ? ` · ${formatting} differs only in formatting`
@@ -83,9 +83,9 @@ function CheckResult({ check }: { check: InstallVerification }) {
     ...unchecked.map((path) => `${path} (line endings or whitespace not checked)`),
   ];
   return (
-    <span className="checkresult" style={{ color: "var(--lamp-attention)" }}>
+    <span className="checkresult tone-attention">
       Changed · {check.differing} {check.differing === 1 ? "file differs" : "files differ"}
-      <span className="mono" style={{ display: "block", whiteSpace: "normal" }}>
+      <span className="mono wrapblock">
         {differences.slice(0, 6).join(", ")}
         {differences.length > 6 ? ` +${differences.length - 6} more` : ""}
       </span>

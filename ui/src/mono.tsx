@@ -52,7 +52,8 @@ export function PathLine({
 }) {
   return (
     <span className="pathrow">
-      <span className="value" style={{ flex: 1, minWidth: 0 }}>
+      <span className="value grow">
+        {/* inline: the marker's ink is the caller's tone. */}
         {marker ? <span style={{ color: tone }}>{marker} </span> : null}
         <span className="micro">{label}</span> {text}
       </span>
@@ -97,7 +98,7 @@ export function PathRow({
 }) {
   return (
     <span className="pathrow">
-      <span className="inspectpath" style={{ flex: 1, minWidth: 0 }} title={title ?? path}>
+      <span className="inspectpath grow" title={title ?? path}>
         {text ?? shortPath(path, kind)}
       </span>
       <CopyPath text={path} label={label} />

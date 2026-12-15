@@ -183,7 +183,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   }
 
   return (
-    <div className="canvas-inner" style={{ maxWidth: "none" }}>
+    <div className="canvas-inner maxw-none">
       <div className="page-head">
         <h1 className="page-title">MCP</h1>
         <span className="micro meta">
@@ -191,7 +191,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
         </span>
       </div>
 
-      <div className="section" style={{ marginTop: "var(--space-4)" }}>
+      <div className="section stack-4">
         <div className="matrix-wrap">
           <table className="jack" ref={tableRef} onKeyDown={onPortKey}>
             <caption className="sr-only">MCP servers by agent</caption>
@@ -233,7 +233,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                     </button>
                     {divergent.has(name) ? (
                       <span
-                        style={{ marginLeft: "var(--space-2)" }}
+                        className="ml-2"
                         title={`differs in ${divergent.get(name)!.join(", ")}`}
                       >
                         <Lamp tone="attention" glyph="⚠">
@@ -313,7 +313,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
             <span className="hole absent" /> <span className="micro">Absent</span>
           </span>
         </div>
-        <p className="dim" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+        <p className="dim text-code stack-3">
           Select a port to open its source in the inspector. Double-click toggles a server, always
           behind a diff.
         </p>
@@ -322,6 +322,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
         ? createPortal(
             <div
               className="port-preview"
+              // inline: the preview sits beside the port it was opened from.
               style={{ left: preview.left, top: preview.top }}
               aria-hidden="true"
             >

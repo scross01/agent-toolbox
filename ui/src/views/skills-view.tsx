@@ -301,7 +301,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
         </FilterBar>
       ) : null}
 
-      <div className="tablewrap" style={{ marginTop: "var(--space-5)" }}>
+      <div className="tablewrap stack-5">
         <table className="data">
           <thead>
             <tr>

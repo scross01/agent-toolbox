@@ -55,7 +55,7 @@ export function OverviewPanel({
 
       {overviewDelta.length ? (
         <div className="field">
-          <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+          <span className="micro tone-attention">
             ⚠ defined differently
           </span>
           <span className="value plain">Differs in {overviewDelta.join(", ")}.</span>

@@ -12,7 +12,7 @@ export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
     <aside className="inspector" aria-label="Scan provenance">
       <div className="inspector-head">
         <span className="title">Scan provenance</span>
-        <span className="micro" style={{ marginLeft: "auto" }}>
+        <span className="micro ml-auto">
           {probes.length} probes
         </span>
       </div>
@@ -25,11 +25,12 @@ export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
         </div>
         <div className="field">
           <span className="micro">Probed paths</span>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: "var(--space-1)" }}>
+          <div className="probelist stack-1">
             {probes.map((probe: Probe) => (
-              <div key={probe.path} className="pathrow" style={{ gap: 8 }}>
+              <div key={probe.path} className="pathrow gap-8">
                 <span
                   aria-hidden="true"
+                  // inline: the colour is the probe's result, one value per row.
                   style={{
                     color:
                       probe.result === "found"
@@ -41,15 +42,7 @@ export function ProvenancePanel({ snapshot }: { snapshot: Snapshot }) {
                 >
                   {probe.result === "found" ? "●" : probe.result === "absent" ? "○" : "✕"}
                 </span>
-                <span
-                  className="mono"
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    color: "var(--ink-muted)",
-                    wordBreak: "break-all",
-                  }}
-                >
+                <span className="mono grow break-all dim">
                   {probe.path}
                 </span>
                 <CopyPath text={probe.path} label="probe path" />

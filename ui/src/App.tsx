@@ -63,7 +63,7 @@ class Boundary extends Component<
         <div className={this.props.className ?? "canvas-inner"}>
           <div className="empty">
             <span className="title">{this.props.label} could not be rendered</span>
-            <p className="mono" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+            <p className="mono prewrap">
               {String(this.state.error)}
             </p>
             <button className="btn" onClick={() => this.setState({ error: null })}>
@@ -518,8 +518,8 @@ export default function App() {
       <main className="canvas">
         {scanning ? <div className="scanbar" role="status" aria-label="Scanning" /> : null}
         {note ? (
-          <div className="canvas-inner" style={{ paddingBottom: 0 }}>
-            <div className="filterbar" style={{ marginTop: 0 }}>
+          <div className="canvas-inner pb-0">
+            <div className="filterbar stack-0">
               <b>{word}</b>
               <span className="dim">· {note}</span>
             </div>
@@ -706,8 +706,7 @@ function Rail({
       <div className="rail-foot">
         <span>{foot}</span>
         <button
-          className="iconbtn"
-          style={firstRun ? undefined : { alignSelf: "flex-start", paddingLeft: 0 }}
+          className={firstRun ? "iconbtn" : "iconbtn self-start pl-0"}
           onClick={onRescan}
           disabled={scanning}
         >

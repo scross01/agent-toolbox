@@ -211,14 +211,13 @@ export function Overview({
           />
         )}
         {activeFindings.length > OVERVIEW_FINDINGS ? (
-          <button className="iconbtn" style={{ marginTop: "var(--space-3)" }} onClick={() => onNavigate("findings")}>
+          <button className="iconbtn stack-3" onClick={() => onNavigate("findings")}>
             {activeFindings.length - OVERVIEW_FINDINGS} more in Findings →
           </button>
         ) : null}
         {ignored.length > 0 ? (
           <button
-            className="iconbtn"
-            style={{ marginTop: "var(--space-3)" }}
+            className="iconbtn stack-3"
             onClick={() => onNavigate("findings")}
           >
             {snapshot.counters.ignored} ignored · open Findings →
@@ -229,11 +228,11 @@ export function Overview({
       <div className="section">
         <div className="section-head">
           <h2 className="title">Agents</h2>
-          <span className="micro" style={{ marginLeft: "auto" }}>
+          <span className="micro ml-auto">
             {agents.length} in inventory
           </span>
         </div>
-        <div className="chiprow" style={{ marginTop: "var(--space-4)" }}>
+        <div className="chiprow stack-4">
           {STATE_ORDER.map((state) => (
             <Lamp key={state} tone={STATE_TONE[state]} glyph={STATE_GLYPH[state]}>
               {counts[state]} {STATE_WORD[state].toLowerCase()}
@@ -251,12 +250,12 @@ export function Overview({
         <div className="section">
           <div className="section-head">
             <h2 className="title">Model providers</h2>
-            <span className="micro" style={{ marginLeft: "auto" }}>
+            <span className="micro ml-auto">
               {providers.length} by endpoint
             </span>
           </div>
           {providers.length === 0 ? (
-            <p className="dim" style={{ marginTop: "var(--space-4)" }}>
+            <p className="dim stack-4">
               No agent declares a model provider.
             </p>
           ) : (

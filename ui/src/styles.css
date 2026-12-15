@@ -2299,6 +2299,89 @@ button.listname:hover {
   line-height: 1;
 }
 
+/* ---------- static inline styles, as classes ----------
+   Inline declarations beat the stylesheet, so a static token written inline
+   can never be overridden by the 1100px breakpoint or by the theme. These
+   carry only values that were inline before, each exactly as it was written:
+   a data-driven value stays inline with a comment saying why.
+
+   They sit here, after the component rules, because each one replaces an
+   inline declaration: at equal specificity the utility must win the tie
+   (`.section.stack-5` is a 16px top margin, not `.section`'s 32px). Before
+   the breakpoint, so the narrow layout can still override them. */
+
+/* Margins on the spacing scale: the top margin a block takes after the one
+   before it. */
+.stack-0 { margin-top: 0; }
+.stack-1 { margin-top: var(--space-1); }
+.stack-2 { margin-top: var(--space-2); }
+.stack-3 { margin-top: var(--space-3); }
+.stack-4 { margin-top: var(--space-4); }
+.stack-5 { margin-top: var(--space-5); }
+.stack-6 { margin-top: var(--space-6); }
+.stack-7 { margin-top: var(--space-7); }
+.mb-1 { margin-bottom: var(--space-1); }
+.ml-auto { margin-left: auto; }
+.ml-2 { margin-left: var(--space-2); }
+.pb-0 { padding-bottom: 0; }
+/* Vertical padding only: the horizontal padding is 0. */
+.pad-y-5 { padding: var(--space-5) 0; }
+
+/* A flex child that may shrink below its content. */
+.grow { flex: 1; min-width: 0; }
+
+/* Rows whose gap and alignment are the whole style. */
+.lamprow { display: flex; align-items: center; gap: 8px; }
+.inlinewrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.surfaces { display: inline-flex; gap: 4px; }
+.probelist { display: flex; flex-direction: column; gap: 2px; }
+.gap-8 { gap: 8px; }
+
+/* Type. */
+.semibold { font-weight: 600; }
+.text-code { font-size: var(--font-code); }
+.text-small { font-size: var(--font-small); }
+.self-center { align-self: center; }
+.self-start { align-self: flex-start; }
+.pl-0 { padding-left: 0; }
+
+/* Long values that must wrap instead of widening their column. */
+.break-all { word-break: break-all; }
+.prewrap { white-space: pre-wrap; word-break: break-word; }
+.wrapblock { display: block; white-space: normal; }
+
+/* Status ink: the Lamp's tone vocabulary, for text that carries a state.
+   Important because the inline colour it replaces outranked every normal
+   rule, including a context's own ink (the inspector's heading labels, a
+   check result's muted default); the token still follows the theme. */
+.tone-ok { color: var(--lamp-ok) !important; }
+.tone-attention { color: var(--lamp-attention) !important; }
+.tone-broken { color: var(--lamp-broken) !important; }
+
+/* The one rank sentence under a finding's severity lamp. */
+.rankline {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--font-body);
+  line-height: 19px;
+}
+
+/* The search field both inventory tables carry; one rule so the two cannot
+   drift in height or frame. Full width: its own line under the chips. */
+.filter-input {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--panel-inset);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: var(--font-small);
+  width: 100%;
+}
+
+.maxw-none { max-width: none; }
+
 @media (max-width: 1100px) {
   .app,
   .app.inspector-closed {
@@ -2406,6 +2489,14 @@ button.listname:hover {
   gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--rule);
+}
+
+/* The path takes the row's free width, and its own left step separates it
+   from the label. */
+.manifest-head .value {
+  margin-left: 8px;
+  flex: 1;
+  min-width: 0;
 }
 
 .manifest-body {

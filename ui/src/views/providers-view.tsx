@@ -140,7 +140,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
         label="Filter model providers"
         placeholder="Filter by endpoint, agent or model"
       >
-        <span className="micro" style={{ alignSelf: "center", color: "var(--ink-faint)" }}>
+        <span className="micro self-center faint">
           auth
         </span>
         {AUTH_FILTERS.map((filter) => (
@@ -172,7 +172,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
         </FilterBar>
       ) : null}
 
-      <div className="section" style={{ marginTop: "var(--space-5)" }}>
+      <div className="section stack-5">
         {rows.length === 0 ? (
           <EmptyState title={narrowed ? "No provider matches this filter" : "No model providers configured"}>
             {narrowed

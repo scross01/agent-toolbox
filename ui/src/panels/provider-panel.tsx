@@ -31,7 +31,7 @@ export function ProviderPanel({
     <>
       <div className="field">
         <span className="micro">Endpoint</span>
-        <span className="value mono" style={{ wordBreak: "break-all" }}>
+        <span className="value mono break-all">
           {provider.endpoint ?? <Dash />}
         </span>
         {!provider.endpoint ? (
@@ -53,7 +53,7 @@ export function ProviderPanel({
             >
               <AgentMark id={decl.agent} size={16} title={agentName(decl.agent)} />
             </button>
-            <span className="value plain" style={{ fontWeight: 600 }}>
+            <span className="value plain semibold">
               {agentName(decl.agent)}
             </span>
             {/* The panel already titles with the provider's name; only a
@@ -79,7 +79,7 @@ export function ProviderPanel({
           <div className="field">
             <span className="micro">Source</span>
             <span className="pathrow">
-              <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+              <span className="value grow break-all">
                 {decl.source.file}
                 {decl.source.line ? `:${decl.source.line}` : ""}
               </span>
@@ -137,8 +137,7 @@ export function ProviderPanel({
       {openError ? (
         <p
           role="alert"
-          className="mono"
-          style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+          className="mono prewrap"
         >
           {openError}
         </p>

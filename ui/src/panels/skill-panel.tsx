@@ -71,7 +71,7 @@ export function SkillPanel({
 
   return (
     <>
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div className="lamprow">
         <SkillStateLamp skill={skill} />
         <span className="micro">
           {skillGroups.length} {skillGroups.length === 1 ? "file" : "files"} ·{" "}
@@ -98,10 +98,7 @@ export function SkillPanel({
       >
         <span className="micro">Installed from</span>
         {skill.installed_from ? (
-          <span
-            className="value"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
-          >
+          <span className="value inlinewrap">
             {skill.installed_from.source}
             {skill.installed_from.commit ? (
               <span className="faint">
@@ -162,7 +159,7 @@ export function SkillPanel({
                 </span>
               </span>
               <span className="pathrow">
-                <span className="value" style={{ flex: 1, minWidth: 0 }}>
+                <span className="value grow">
                   {group.file}
                 </span>
                 <CopyPath text={group.file} label="file path" />
@@ -181,7 +178,7 @@ export function SkillPanel({
                   <span className="micro">Read by</span>
                   {here.map((id) => agentChip(id, group.file))}
                   {offHere.length ? (
-                    <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+                    <span className="micro tone-attention">
                       off in {offHere.map(agentName).join(", ")}
                     </span>
                   ) : null}
@@ -216,16 +213,13 @@ export function SkillPanel({
                         <span className="micro">No agent reads it</span>
                       )}
                       {offHere.length ? (
-                        <span
-                          className="micro"
-                          style={{ color: "var(--lamp-attention)" }}
-                        >
+                        <span className="micro tone-attention">
                           off in {offHere.map(agentName).join(", ")}
                         </span>
                       ) : null}
                     </span>
                     <span className="pathrow">
-                      <span className="value" style={{ flex: 1, minWidth: 0 }}>
+                      <span className="value grow">
                         {copy.dir}
                       </span>
                       <CopyPath text={copy.dir} label="copy path" />
@@ -242,7 +236,7 @@ export function SkillPanel({
                       </button>
                     </span>
                     {!copy.valid ? (
-                      <span className="micro" style={{ color: "var(--lamp-broken)" }}>
+                      <span className="micro tone-broken">
                         invalid
                       </span>
                     ) : null}
@@ -320,7 +314,7 @@ export function BuiltInSkillPanel({
   const off = builtIns.filter((built) => built.disabled).length;
   return (
     <>
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div className="lamprow">
         <Lamp tone="faint" glyph="◇">
           Built in
         </Lamp>
@@ -360,13 +354,13 @@ export function BuiltInSkillPanel({
                 {built.lines} lines · {(built.bytes / 1024).toFixed(1)} KB
               </span>
               {built.disabled ? (
-                <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+                <span className="micro tone-attention">
                   off in the app
                 </span>
               ) : null}
             </span>
             <span className="pathrow">
-              <span className="value" style={{ flex: 1, minWidth: 0 }}>
+              <span className="value grow">
                 {built.dir}
               </span>
               <CopyPath text={built.dir} label="built-in directory" />

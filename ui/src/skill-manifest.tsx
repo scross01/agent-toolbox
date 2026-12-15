@@ -65,7 +65,7 @@ export function SkillManifestSheet({
       >
         <div className="manifest-head">
           <span className="micro">SKILL.md</span>
-          <span className="value" style={{ marginLeft: 8, flex: 1, minWidth: 0 }}>
+          <span className="value">
             {manifest?.file ?? path}
           </span>
           <button className="iconbtn" onClick={onClose}>
@@ -75,7 +75,7 @@ export function SkillManifestSheet({
 
         <div className="manifest-body">
           {error ? (
-            <p role="alert" className="value plain" style={{ color: "var(--lamp-broken)" }}>
+            <p role="alert" className="value plain tone-broken">
               {error}
             </p>
           ) : null}

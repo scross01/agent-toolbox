@@ -362,7 +362,7 @@ export function FindingList({
         if (total === 0) return null;
         return (
           <div className="finding-group" key={severity}>
-            <div className="section-head" style={{ marginBottom: "var(--space-1)" }}>
+            <div className="section-head mb-1">
               <span className="title">
                 {label} · {total}
               </span>

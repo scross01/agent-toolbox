@@ -23,7 +23,7 @@ function SurfaceChips({ agent }: { agent: Agent }) {
   const shown = installed.length ? installed : configured;
   if (shown.length === 0) return <Dash />;
   return (
-    <span style={{ display: "inline-flex", gap: 4 }}>
+    <span className="surfaces">
       {shown.map((surface) => (
         <span
           key={surface.surface}
@@ -304,7 +304,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
           </button>
         ))}
         <span className="chip-sep" aria-hidden="true" />
-        <span className="micro" style={{ alignSelf: "center", color: "var(--ink-faint)" }}>
+        <span className="micro self-center faint">
           surface
         </span>
         {SURFACE_FILTERS.map((surface) => (
@@ -336,7 +336,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         </FilterBar>
       ) : null}
 
-      <div className="section" style={{ marginTop: "var(--space-5)" }}>
+      <div className="section stack-5">
         <AgentTable
           agents={agents}
           selection={selection}

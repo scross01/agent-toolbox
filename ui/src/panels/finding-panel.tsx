@@ -203,7 +203,7 @@ export function FindingPanel({
       case "app_database":
         return (
           <div className="field">
-            <span className="micro" style={{ color: "var(--lamp-attention)" }}>
+            <span className="micro tone-attention">
               app database
             </span>
             <span className="value plain">
@@ -211,7 +211,7 @@ export function FindingPanel({
               so Agent Toolbox cannot rewrite them.
             </span>
             <span className="pathrow">
-              <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+              <span className="value grow break-all">
                 {target.path}
               </span>
               <CopyPath text={target.path} label="database path" />
@@ -223,7 +223,7 @@ export function FindingPanel({
           <div className="field">
             <span className="micro">File</span>
             <span className="pathrow">
-              <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+              <span className="value grow break-all">
                 {target.path}
               </span>
               <CopyPath text={target.path} label="file path" />
@@ -251,7 +251,7 @@ export function FindingPanel({
       >
         {SEVERITY_WORD[finding.severity]}
       </Lamp>
-      <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: "var(--font-body)", lineHeight: "19px" }}>
+      <p className="rankline">
         {RANK_LINE[finding.severity]}.
       </p>
       {finding.ignored ? (
@@ -259,14 +259,7 @@ export function FindingPanel({
           <Lamp tone="faint" glyph="○">
             Ignored
           </Lamp>
-          <p
-            style={{
-              margin: 0,
-              color: "var(--ink-muted)",
-              fontSize: "var(--font-body)",
-              lineHeight: "19px",
-            }}
-          >
+          <p className="rankline">
             Left out of the active counts and the exit code. It stays here until you un-ignore
             it.
           </p>
@@ -286,7 +279,7 @@ export function FindingPanel({
       <div className="field">
         <span className="micro">Evidence</span>
         <span className="pathrow">
-          <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+          <span className="value grow break-all">
             {finding.evidence.file}
             {finding.evidence.line ? `:${finding.evidence.line}` : ""}
           </span>
@@ -336,10 +329,7 @@ export function FindingPanel({
               // No action exists for this target; name its path rather than
               // render a disabled button as a promise.
               <span className="pathrow">
-                <span
-                  className="value"
-                  style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}
-                >
+                <span className="value grow break-all">
                   {"path" in target ? target.path : finding.evidence.file}
                 </span>
                 <CopyPath
@@ -358,7 +348,7 @@ export function FindingPanel({
             <MonoBlock text={finding.remediation} />
           ) : (
             <span className="pathrow">
-              <span className="value plain" style={{ flex: 1, minWidth: 0 }}>
+              <span className="value plain grow">
                 {finding.remediation}
               </span>
               <button
@@ -396,7 +386,7 @@ export function FindingPanel({
       <div className="field">
         <span className="micro">Ignore</span>
         <span className="pathrow">
-          <span className="value plain" style={{ flex: 1, minWidth: 0 }}>
+          <span className="value plain grow">
             {finding.ignored
               ? "This finding is ignored: it keeps its severity but leaves the active counts."
               : "Keep this finding, but leave it out of the active counts and the exit code."}
@@ -411,7 +401,7 @@ export function FindingPanel({
         </span>
       </div>
       {openError ? (
-        <p role="alert" className="mono" style={{ color: "var(--lamp-broken)" }}>
+        <p role="alert" className="mono tone-broken">
           {openError}
         </p>
       ) : null}

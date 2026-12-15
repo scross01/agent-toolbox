@@ -315,7 +315,7 @@ export function FindingsView({
           Recent edits
         </button>
       </div>
-      <div className="section" style={{ marginTop: "var(--space-4)" }}>
+      <div className="section stack-4">
         <FilterBar filter={filter} onChange={setFilter} />
         <ActiveFilterLine
           filter={filter}

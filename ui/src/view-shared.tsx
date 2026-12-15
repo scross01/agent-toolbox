@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 import { moveIndex } from "./navigation";
 import type {
   Agent,
@@ -121,22 +121,6 @@ export interface ViewProps {
   onSetIgnored: (target: IgnoredFinding, ignored: boolean) => void;
 }
 
-/// The search field both inventory tables carry; one object so the two cannot
-/// drift in height or frame.
-const FILTER_INPUT_STYLE: CSSProperties = {
-  height: 28,
-  padding: "0 8px",
-  background: "var(--panel-inset)",
-  border: "1px solid var(--rule)",
-  borderRadius: 3,
-  color: "var(--ink)",
-  fontFamily: "var(--ui)",
-  fontSize: "var(--font-small)",
-  // Its own full-width line under the chips: the canvas is narrow, and a field
-  // that jumps between one line and two reads as misplaced.
-  width: "100%",
-};
-
 /// The chip row and its search field. The chips differ per view (two groups on
 /// Agents, one on Skills), so they arrive as children; the frame and the field
 /// are written once.
@@ -161,7 +145,7 @@ export function FilterChips({
         onChange={(event) => onQuery(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        style={FILTER_INPUT_STYLE}
+        className="filter-input"
       />
     </div>
   );

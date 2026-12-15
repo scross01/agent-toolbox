@@ -220,6 +220,7 @@ function DualAgentMarkInner({
   return (
     <span
       className={`agentmark dual${off ? " off" : ""}`}
+      // inline: the mark's width and height follow its size prop.
       style={{ width: size + 3, height: size }}
     >
       <span className="layer behind">

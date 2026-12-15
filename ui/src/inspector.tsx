@@ -130,7 +130,7 @@ export function Inspector({
             finding?.title ??
             "Selection"}
         </span>
-        <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close inspector">
+        <button className="iconbtn ml-auto" onClick={onClose} aria-label="Close inspector">
           ✕
         </button>
       </div>

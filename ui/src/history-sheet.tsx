@@ -113,13 +113,13 @@ export function HistorySheet({
         <span className="micro meta">
           {entries === null ? "reading…" : `${entries.length} journal entries`}
         </span>
-        <button className="iconbtn" style={{ marginLeft: "auto" }} onClick={onClose}>
+        <button className="iconbtn ml-auto" onClick={onClose}>
           Close
         </button>
       </div>
       <div className="diffsheet-body history-body">
         {error ? (
-          <p role="alert" className="mono" style={{ color: "var(--lamp-broken)" }}>
+          <p role="alert" className="mono tone-broken">
             {error}
           </p>
         ) : entries === null ? (

@@ -31,7 +31,7 @@ export function ServerPanel({
     <>
       <div className="chiprow">
         <AgentMark id={server.agent} size={16} title={owner} />
-        <span className="value plain" style={{ fontWeight: 600 }}>
+        <span className="value plain semibold">
           {owner}
         </span>
         <Lamp
@@ -45,7 +45,7 @@ export function ServerPanel({
       <div className="field">
         <span className="micro">Source</span>
         <span className="pathrow">
-          <span className="value" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>
+          <span className="value grow break-all">
             {server.source.file}
             {server.source.line ? `:${server.source.line}` : ""}
           </span>
@@ -122,22 +122,22 @@ export function ServerPanel({
           </>
         ) : null}
         {openError ? (
-          <span className="value" role="alert" style={{ color: "var(--lamp-attention)" }}>
+          <span className="value tone-attention" role="alert">
             {openError}
           </span>
         ) : null}
         {server.managed ? (
-          <span className="value plain" style={{ color: "var(--ink-muted)" }}>
+          <span className="value plain dim">
             {owner} runs this server as a bundle. Enable or disable it inside the app; the
             file only records what the app installed.
           </span>
         ) : server.read_only ? (
-          <span className="value plain" style={{ color: "var(--ink-muted)" }}>
+          <span className="value plain dim">
             {owner} keeps this server in its own database. Enable or disable it inside the
             app — there is no config file for Agent Toolbox to edit.
           </span>
         ) : !server.writable ? (
-          <span className="value plain" style={{ color: "var(--ink-muted)" }}>
+          <span className="value plain dim">
             {server.shared
               ? `${owner} declares this server; Agent Toolbox edits it in that agent's own file.`
               : `${server.source.file} is a file Agent Toolbox reads but cannot edit. Change it in the file.`}

@@ -161,14 +161,14 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
   };
 
   return (
-    <div className="section" style={{ marginTop: "var(--space-7)" }}>
+    <div className="section stack-7">
       <div className="section-head">
         <h2 className="title">Agents View endpoint</h2>
         <span className="micro meta">
           {config.agentsview_url ? "set in config" : "auto-detected"}
         </span>
       </div>
-      <p className="dim" style={{ marginTop: "var(--space-2)" }}>
+      <p className="dim stack-2">
         Agents View usually answers on {config.default_url}. Point this at wherever its daemon is
         running now; the value is saved to <span className="mono">{config.config_file}</span> and
         read by the next scan.
@@ -233,7 +233,7 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
           </button>
         ) : null}
       </form>
-      <p className="faint" style={{ marginTop: "var(--space-2)" }}>
+      <p className="faint stack-2">
         The token is optional and write-only: it is stored privately in{" "}
         <span className="mono">{config.token_file}</span>, never in the config file, and is never
         shown again.
@@ -242,13 +242,12 @@ function EndpointSetting({ onRescan }: { onRescan: () => void }) {
         <p
           id="endpoint-error"
           role="alert"
-          className="faint"
-          style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}
+          className="faint stack-2 tone-broken"
         >
           {error}
         </p>
       ) : saved ? (
-        <p role="status" className="faint" style={{ marginTop: "var(--space-2)" }}>
+        <p role="status" className="faint stack-2">
           Saved. The endpoint takes effect on the next scan.
         </p>
       ) : null}
@@ -289,7 +288,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             reading Agents View…
           </span>
         </div>
-        <p className="dim" style={{ marginTop: "var(--space-5)" }}>
+        <p className="dim stack-5">
           Usage is read once with the scan. This snapshot has no usage; rescan to read it
           from Agents View's API.
         </p>
@@ -316,14 +315,14 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           </span>
         </div>
 
-        <div className="section" style={{ marginTop: "var(--space-5)" }}>
+        <div className="section stack-5">
           <div className="section-head">
             <h2 className="title">{copy.title}</h2>
           </div>
-          <p className="dim" style={{ marginTop: "var(--space-3)" }}>
+          <p className="dim stack-3">
             {copy.body}
           </p>
-          <dl className="kv" style={{ marginTop: "var(--space-4)" }}>
+          <dl className="kv stack-4">
             {usage.endpoint ? (
               <>
                 <dt>Endpoint called</dt>
@@ -365,11 +364,11 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
             ) : null}
           </div>
           {startError ? (
-            <p role="alert" className="faint" style={{ marginTop: "var(--space-2)", color: "var(--lamp-broken)" }}>
+            <p role="alert" className="faint stack-2 tone-broken">
               {startError}
             </p>
           ) : null}
-          <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-4)" }}>
+          <p className="faint text-code stack-4">
             {"note" in copy ? `${copy.note} ` : ""}Every other destination stays intact, and no
             count on this panel reads zero because of it.
           </p>
@@ -471,7 +470,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.sessions_detail ? (
-        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+        <p className="faint text-code stack-3">
           Session counts are unknown: Agents View {usage.sessions_detail}. Rows without a count show
           a dash, and so does the session total.
         </p>
@@ -486,8 +485,8 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
           : `; tokens and cost below cover ${periodWord}, summed from its daily breakdowns.`}
       </p>
 
-      <div className="chips" style={{ marginTop: "var(--space-5)" }} role="group" aria-label="Usage period">
-        <span className="micro" style={{ alignSelf: "center", color: "var(--ink-faint)" }}>
+      <div className="chips stack-5" role="group" aria-label="Usage period">
+        <span className="micro self-center faint">
           period
         </span>
         {USAGE_PERIODS.map((p) => (
@@ -503,16 +502,16 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {period !== "all" ? (
-        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+        <p className="faint text-code stack-3">
           {anyWindows
             ? `Showing ${periodWord}: agents with no activity in the period drop out, and tokens and cost are period sums. Sessions stay archive totals — Agents View reports no per-period session count.`
             : "Period totals are unavailable: this daemon's summary carries no daily breakdown, so token and cost values cannot be narrowed to a period."}
         </p>
       ) : null}
 
-      <div className="tablewrap" style={{ marginTop: "var(--space-6)" }}>
+      <div className="tablewrap stack-6">
         {visible.length === 0 ? (
-          <p className="dim" style={{ padding: "var(--space-5) 0" }}>
+          <p className="dim pad-y-5">
             No agent reported usage in this period.
           </p>
         ) : (
@@ -551,7 +550,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
       </div>
 
       {usage.unmapped && usage.unmapped.length > 0 ? (
-        <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+        <p className="faint text-code stack-3">
           Not mapped to a registry row:{" "}
           {usage.unmapped
             .map((harness) => {
@@ -566,7 +565,7 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
         </p>
       ) : null}
 
-      <p className="faint" style={{ fontSize: "var(--font-code)", marginTop: "var(--space-3)" }}>
+      <p className="faint text-code stack-3">
         {totalSessions === null ? "Sessions unknown" : `${totalSessions.toLocaleString()} sessions`}{" "}
         and {totalTokens === null ? "an unreported token total" : `${totalTokens.toLocaleString()} output tokens`}{" "}
         across the fleet{period !== "all" ? ` in ${periodWord} (sessions are the archive total)` : ""}. A dash means Agents View
