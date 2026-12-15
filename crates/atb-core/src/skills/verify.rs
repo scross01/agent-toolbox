@@ -21,6 +21,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const API: &str = "https://api.github.com";
 /// How many changed files get a second request to tell an edit from a line
@@ -28,6 +30,9 @@ const API: &str = "https://api.github.com";
 /// request count bounded. A file beyond the cap is named as unchecked and is
 /// never counted as drift.
 const BLOB_FETCH_LIMIT: usize = 5;
+/// At most this many skills are checked at once: each check spawns curl and
+/// spends GitHub's anonymous rate limit.
+const VERIFY_WORKERS: usize = 4;
 
 #[derive(Debug, Serialize)]
 pub struct InstallVerification {
@@ -309,37 +314,75 @@ fn settle(
     (VerifyState::Match, 0)
 }
 
-/// Every install record, checked one by one. A record whose skill has no copy
-/// on disk is reported as not checked rather than dropped: the record still
-/// says an install happened, and its absence is worth seeing.
+/// Run `work` for every index at most `workers` at a time, returning results in
+/// index order. Every index runs exactly once.
+fn in_parallel<T: Send>(count: usize, workers: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let workers = workers.min(count).max(1);
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= count {
+                    break;
+                }
+                let value = work(index);
+                results.lock().unwrap()[index] = Some(value);
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .map(|value| value.expect("every index ran exactly once"))
+        .collect()
+}
+
+/// Every install record, checked with a bounded pool. A record whose skill has
+/// no copy on disk is reported as not checked rather than dropped: the record
+/// still says an install happened, and its absence is worth seeing. The answers
+/// keep the lock's order, as the one-by-one check gave them.
 pub fn verify_all() -> Vec<InstallVerification> {
     let scan = super::read_all(&crate::registry::tables());
     let lock = manifest::install_lock();
-    let mut out = Vec::new();
-    for (name, source) in &lock {
-        let Some(skill) = scan
-            .skills
-            .iter()
-            .find(|skill| &skill.name == name)
-            .cloned()
-        else {
-            out.push(unchecked(
+    // Resolving a record's skill is a scan lookup: cheap and read-only, so it
+    // stays here. Only the checks (each spawning curl) go to the pool.
+    let mut answers: Vec<Option<InstallVerification>> = (0..lock.len()).map(|_| None).collect();
+    let mut to_check: Vec<(usize, String, Option<PathBuf>, &InstallSource)> = Vec::new();
+    for (index, (name, source)) in lock.iter().enumerate() {
+        let Some(skill) = scan.skills.iter().find(|skill| &skill.name == name) else {
+            answers[index] = Some(unchecked(
                 name,
                 source,
                 format!("no copy of `{name}` is installed"),
             ));
             continue;
         };
-        match verify_skill(
-            &skill.name,
-            installed_hub_dir(&skill.copies).as_deref(),
+        to_check.push((
+            index,
+            skill.name.clone(),
+            installed_hub_dir(&skill.copies),
             source,
-        ) {
-            Ok(check) => out.push(check),
-            Err(reason) => out.push(unchecked(name, source, reason)),
-        }
+        ));
     }
-    out
+
+    let checks = in_parallel(to_check.len(), VERIFY_WORKERS, |index| {
+        let (_, name, hub, source) = &to_check[index];
+        match verify_skill(name.as_str(), hub.as_deref(), source) {
+            Ok(check) => check,
+            Err(reason) => unchecked(name, source, reason),
+        }
+    });
+    for ((index, ..), check) in to_check.iter().zip(checks) {
+        answers[*index] = Some(check);
+    }
+
+    answers
+        .into_iter()
+        .map(|answer| answer.expect("every install record got one answer"))
+        .collect()
 }
 
 /// What the summary line counts: every file that differs in a way that counts,
@@ -1069,5 +1112,35 @@ mod tests {
             ]),
             1
         );
+    }
+
+    /// The pool changes only the latency: results come back in index order.
+    #[test]
+    fn the_pool_returns_results_in_index_order() {
+        let squares = in_parallel(10, 4, |index| index * index);
+        assert_eq!(squares, [0, 1, 4, 9, 16, 25, 36, 49, 64, 81]);
+    }
+
+    /// Each index is handed to exactly one worker.
+    #[test]
+    fn the_pool_runs_every_index_once() {
+        let counts: Vec<AtomicUsize> = (0..10).map(|_| AtomicUsize::new(0)).collect();
+        in_parallel(10, 4, |index| {
+            counts[index].fetch_add(1, Ordering::Relaxed);
+        });
+        assert!(counts
+            .iter()
+            .all(|count| count.load(Ordering::Relaxed) == 1));
+    }
+
+    #[test]
+    fn an_empty_pool_returns_nothing() {
+        let out: Vec<()> = in_parallel(0, 4, |_| ());
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn more_workers_than_work_is_fine() {
+        assert_eq!(in_parallel(3, 8, |index| index), [0, 1, 2]);
     }
 }

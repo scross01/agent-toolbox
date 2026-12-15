@@ -66,15 +66,18 @@ pub struct SkillSheet {
 /// beside the installs it belongs with. Each directory is flat, one folder per
 /// skill, and a child without a readable `SKILL.md` is not a skill.
 pub fn read_builtin() -> BuiltInReadout {
+    // A vendor's own settings file switches its built-ins off, and it is the
+    // file the installed reader reads. Its findings are left to that reader: one
+    // unreadable settings file is one finding per scan, not two.
+    read_builtin_toggled(&read_toggles(&mut Vec::new()))
+}
+
+fn read_builtin_toggled(toggles: &BTreeMap<&'static str, ToggleSet>) -> BuiltInReadout {
     let mut out = BuiltInReadout {
         skills: Vec::new(),
         findings: Vec::new(),
         probes: Vec::new(),
     };
-    // A vendor's own settings file switches its built-ins off, and it is the
-    // file the installed reader reads. Its findings are left to that reader: one
-    // unreadable settings file is one finding per scan, not two.
-    let toggles = read_toggles(&mut Vec::new());
     for source in registry::BUILTIN_SKILL_SOURCES
         .iter()
         .filter(|source| source.path.applies_here())
@@ -144,7 +147,7 @@ pub fn read_builtin() -> BuiltInReadout {
                 description: front.description,
                 agent: agent.to_string(),
                 dir: dir.clone(),
-                disabled: builtin_disabled(&toggles, agent, &front.name, &dir),
+                disabled: builtin_disabled(toggles, agent, &front.name, &dir),
                 bytes: text.len() as u64,
                 lines: text.lines().count() as u64,
             });
@@ -329,14 +332,35 @@ impl Wanted {
 
 /// Read every skills source from one registry table (see `mcp::read_all`).
 pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
-    read_scoped(tables, None)
+    let mut findings = Vec::new();
+    let toggles = read_toggles(&mut findings);
+    read_scoped(tables, None, &toggles, findings)
+}
+
+/// Both skills tables from one scan: the toggle settings files are read once,
+/// not once per table.
+pub fn read_skills(tables: &registry::Merged) -> (SkillsReadout, BuiltInReadout) {
+    let mut findings = Vec::new();
+    let toggles = read_toggles(&mut findings);
+    (
+        read_scoped(tables, None, &toggles, findings),
+        read_builtin_toggled(&toggles),
+    )
 }
 
 /// The same read, narrowed to the sources and copies that can answer for one
 /// path: the copy it names (exactly or by canonical form) and the hub copy it
 /// resolves into. Every other row is skipped before its manifest is read, so a
 /// one-skill view does not pay for the whole inventory.
-fn read_scoped(tables: &registry::Merged, only: Option<&Path>) -> SkillsReadout {
+///
+/// The toggle map and its findings are passed in: a scan reads them once for
+/// both skills tables, and the findings keep their place in the list.
+fn read_scoped(
+    tables: &registry::Merged,
+    only: Option<&Path>,
+    toggles: &BTreeMap<&'static str, ToggleSet>,
+    toggle_findings: Vec<Finding>,
+) -> SkillsReadout {
     let wanted = only.map(Wanted::new);
     let mut out = SkillsReadout {
         skills: Vec::new(),
@@ -371,7 +395,7 @@ fn read_scoped(tables: &registry::Merged, only: Option<&Path>) -> SkillsReadout 
         }
     }
 
-    let toggles = read_toggles(&mut out.findings);
+    out.findings.extend(toggle_findings);
     // One finding per real SKILL.md: a shared skill is reached through several
     // copies, and the same file must not be reported once per link.
     let mut secret_scanned: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -615,7 +639,7 @@ fn read_scoped(tables: &registry::Merged, only: Option<&Path>) -> SkillsReadout 
                 broken: false,
                 mismatch: front.mismatch,
                 disabled: copy_disabled(
-                    &toggles,
+                    toggles,
                     source.owners,
                     &front.name,
                     &paths::display(&resolved),
@@ -740,7 +764,7 @@ fn read_scoped(tables: &registry::Merged, only: Option<&Path>) -> SkillsReadout 
         // through a shared copy counts as off when its settings name it.
         let mut disabled_in: Vec<String> = agents
             .iter()
-            .filter(|agent| skill_disabled(&toggles, agent, &name, &entry.copies))
+            .filter(|agent| skill_disabled(toggles, agent, &name, &entry.copies))
             .cloned()
             .collect();
         disabled_in.sort();
@@ -967,7 +991,9 @@ fn find_copy(
 /// inventory. The answer is the same `copy_at` gives; only the work is smaller.
 pub fn sheet_at(path: &str) -> Result<SkillSheet, crate::error::CoreError> {
     let wanted = paths::expand(path);
-    let readout = read_scoped(&registry::tables(), Some(&wanted));
+    let mut findings = Vec::new();
+    let toggles = read_toggles(&mut findings);
+    let readout = read_scoped(&registry::tables(), Some(&wanted), &toggles, findings);
     let (skill, copy) = find_copy(&readout, &wanted)?;
     let mut hub = installed_hub_dir(&skill.copies);
     // The hub is only consumed when an install record exists (`check_install`

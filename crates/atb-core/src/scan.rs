@@ -63,8 +63,7 @@ fn scan_with(
     // once. It lives no longer than this call, so an edit is never stale.
     let files = crate::cache::FileCache::default();
     let mcp_readout = mcp::read_all_with(&tables, &files);
-    let skills_readout = skills::read_all(&tables);
-    let builtin_readout = skills::read_builtin();
+    let (skills_readout, builtin_readout) = skills::read_skills(&tables);
     let provider_readout = providers::read_all_with(&tables, &files);
     let extension_readout = ExtensionReadout {
         plugins: extensions::read_plugins_with(&tables, &files),

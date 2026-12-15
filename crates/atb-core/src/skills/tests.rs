@@ -13,6 +13,63 @@ fn write_skill(dir: &Path, name: &str) {
     write_skill_body(dir, name, "");
 }
 
+/// Reading both tables from one toggle read changes nothing: the combined
+/// entry point returns exactly what the two separate reads do, rows and
+/// findings alike.
+#[test]
+fn the_combined_read_matches_the_two_separate_ones() {
+    let home = std::env::temp_dir().join(format!("atb-skills-combined-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".claude/skills/installed"), "installed");
+    write_skill(&home.join(".codex/skills/.system/bundled"), "bundled");
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let (combined_installed, combined_builtin) = read_skills(&tables);
+        let installed = read_all(&tables);
+        let builtin = read_builtin();
+
+        let installed_names = |readout: &SkillsReadout| {
+            readout
+                .skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            installed_names(&combined_installed),
+            installed_names(&installed)
+        );
+
+        let builtin_names = |readout: &BuiltInReadout| {
+            readout
+                .skills
+                .iter()
+                .map(|skill| skill.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(builtin_names(&combined_builtin), builtin_names(&builtin));
+
+        // A Finding is not comparable as a whole; its kind and its order are.
+        let kinds = |findings: &[Finding]| {
+            findings
+                .iter()
+                .map(|finding| finding.kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds(&combined_installed.findings),
+            kinds(&installed.findings)
+        );
+        assert_eq!(kinds(&combined_builtin.findings), kinds(&builtin.findings));
+        assert_eq!(
+            combined_installed.findings.len() + combined_builtin.findings.len(),
+            installed.findings.len() + builtin.findings.len()
+        );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// A vendor's bundled skills are reported apart from the inventory: the
 /// row carries the agent that ships it and the directory it lives in, and
 /// the installed table does not gain a copy for it.
