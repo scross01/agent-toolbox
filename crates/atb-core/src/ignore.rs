@@ -175,12 +175,12 @@ fn write_entries(file: &Path, entries: &[IgnoredFinding], data_dir: &Path) -> Re
         doc.insert("ignored", toml_edit::Item::ArrayOfTables(array));
     }
 
-    let plan = Plan::new(
-        paths::resolve_target(file),
-        existing,
-        doc.to_string(),
-        "finding.ignore",
-    );
+    let target = paths::resolve_target(file);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", paths::display(parent)))?;
+    }
+    let plan = Plan::new(target, existing, doc.to_string(), "finding.ignore");
     if plan.is_noop() {
         return Ok(());
     }
@@ -230,6 +230,43 @@ mod tests {
 
             set_in(&request(false), &file, &data).unwrap();
             assert!(load_from(&file).unwrap().is_empty());
+        });
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The first ignore on a machine where `~/.config/agent-toolbox` has never
+    /// existed must create it, not report the store as outside the home.
+    #[test]
+    fn a_first_ignore_creates_the_config_directory() {
+        let dir = scratch("first-write");
+        let file = dir.join(".config/agent-toolbox/ignored.toml");
+        let data = dir.join("data");
+        assert!(
+            !file.parent().unwrap().exists(),
+            "the directory starts absent"
+        );
+
+        // The store lives inside the scratch home: a store elsewhere would pass
+        // the ownership check for the wrong reason.
+        crate::paths::with_home(&dir, || {
+            set_in(&request(true), &file, &data).unwrap();
+            assert!(file.exists());
+            assert_eq!(
+                load_from(&file).unwrap(),
+                vec![IgnoredFinding {
+                    id: "F-1a2b3c02".into(),
+                    title: "skill `tabletop` has diverged across agents".into(),
+                    file: "~/.agents/skills/tabletop".into(),
+                }]
+            );
+
+            let mut second = request(true);
+            second.id = "F-2".into();
+            second.title = "two".into();
+            second.file = "~/.y".into();
+            set_in(&second, &file, &data).unwrap();
+            assert_eq!(load_from(&file).unwrap().len(), 2);
         });
 
         let _ = fs::remove_dir_all(&dir);

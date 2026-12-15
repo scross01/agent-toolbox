@@ -49,7 +49,9 @@ pub fn home_opt() -> Option<PathBuf> {
     } else {
         &["HOME", "USERPROFILE"]
     };
-    vars.iter().find_map(std::env::var_os).map(PathBuf::from)
+    vars.iter()
+        .find_map(|var| std::env::var_os(var).filter(|value| !value.is_empty()))
+        .map(PathBuf::from)
 }
 
 /// The home directory for display and registry paths. It is not an
@@ -124,7 +126,7 @@ pub fn within_home(path: &Path) -> bool {
 }
 
 fn within_home_at(path: &Path, home: Option<&Path>) -> bool {
-    let Some(home) = home else {
+    let Some(home) = home.filter(|home| !home.as_os_str().is_empty()) else {
         return false;
     };
     // `$HOME/../other` starts with `$HOME` lexically but is not inside it.
@@ -316,6 +318,10 @@ mod tests {
     fn an_unknown_home_is_never_inside() {
         let scratch = scratch("no-home");
         assert!(!within_home_at(Path::new("/etc/passwd"), None));
+        assert!(!within_home_at(
+            Path::new("/etc/passwd"),
+            Some(Path::new(""))
+        ));
         assert!(within_home_at(&scratch.join("x"), Some(&scratch)));
         assert!(!within_home_at(Path::new("/etc/passwd"), Some(&scratch)));
         std::fs::remove_dir_all(&scratch).ok();
