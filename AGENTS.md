@@ -41,6 +41,8 @@ npm --prefix ui run build                     # tsc --noEmit + vite build
 npm run desktop:build -- --bundles app        # Tauri CLI: bundled .app
 ```
 
+`pre-commit install` once, to run the same gates (fmt, clippy, UI lint, UI typecheck, UI tests) before each commit.
+
 On Linux, Homebrew's `pkg-config` (a dependency of brew's `rust`) sees only
 Homebrew's prefix, so the workspace build stops in `gdk-sys`; export
 `PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig` before

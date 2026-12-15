@@ -20,6 +20,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^ui/
+      - id: ui-typecheck
+        name: ui typecheck
+        entry: npm --prefix ui run typecheck
+        language: system
+        pass_filenames: false
+        files: ^ui/
       - id: ui-test
         name: ui test
         entry: npm --prefix ui test
