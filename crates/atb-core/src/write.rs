@@ -382,7 +382,8 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
 /// Move every named path into this plan's backup folder, then journal each one.
 /// A path that is missing refuses the whole plan before anything moves, so a
 /// half-applied removal cannot exist. If a move fails partway, the paths moved
-/// so far go back and the backup folder is dropped.
+/// so far go back; the backup folder is dropped only when every restore
+/// succeeded, because a failed restore is recoverable from nothing else.
 fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<Applied> {
     let _lock = lock_journal(data_dir)?;
     for path in paths {
@@ -431,12 +432,7 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
     let mut moved: Vec<&JournalEntry> = Vec::new();
     for entry in &entries {
         if let Err(error) = move_path(Path::new(&entry.target), Path::new(&entry.backup)) {
-            for done in moved.iter().rev() {
-                let _ = move_path(Path::new(&done.backup), Path::new(&done.target));
-            }
-            let _ = drop_entries_in(data_dir, &id);
-            let _ = fs::remove_dir_all(&dir);
-            return Err(error);
+            return Err(rollback_moves(&moved, data_dir, &id, &dir, error));
         }
         moved.push(entry);
     }
@@ -446,6 +442,38 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
         target: plan.target.display().to_string(),
         backup: dir.display().to_string(),
     })
+}
+
+/// Move the already-applied paths back. The backup directory and its journal
+/// lines are kept whenever any restore fails: they are the only recovery path.
+fn rollback_moves(
+    moved: &[&JournalEntry],
+    data_dir: &Path,
+    id: &str,
+    dir: &Path,
+    cause: io::Error,
+) -> io::Error {
+    let mut failed = Vec::new();
+    for done in moved.iter().rev() {
+        if let Err(error) = move_path(Path::new(&done.backup), Path::new(&done.target)) {
+            failed.push(format!("{}: {error}", done.target));
+        }
+    }
+    if failed.is_empty() {
+        let _ = drop_entries_in(data_dir, id);
+        let _ = fs::remove_dir_all(dir);
+        cause
+    } else {
+        io::Error::new(
+            cause.kind(),
+            format!(
+                "{cause}; restoring {} failed ({}), so the backup was kept at {}",
+                failed.len(),
+                failed.join(", "),
+                dir.display()
+            ),
+        )
+    }
 }
 
 /// Append one line and nothing else. A read-modify-write of the whole file lost
@@ -1399,6 +1427,153 @@ mod tests {
 
         assert!(result.is_err(), "the journal write failed");
         assert_eq!(fs::read_to_string(&target).unwrap(), "0\n");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn moved_entry(id: &str, target: &Path, backup: &Path) -> JournalEntry {
+        JournalEntry {
+            id: id.into(),
+            at: now_epoch_secs(),
+            target: target.display().to_string(),
+            backup: backup.display().to_string(),
+            op: "skill.delete".into(),
+            kind: EntryKind::Moved,
+            expected: None,
+            state: EntryState::Done,
+        }
+    }
+
+    /// A failed removal puts every moved path back and then drops the backup.
+    #[test]
+    fn rollback_drops_the_backup_when_every_restore_succeeds() {
+        let dir = scratch("rollback-ok");
+        let data = dir.join("data");
+        let backup_dir = data.join("backups/one");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let backup = backup_dir.join("0-file.txt");
+        fs::write(&backup, "kept\n").unwrap();
+        let target = dir.join("file.txt");
+        fs::write(&target, "current\n").unwrap();
+        let entry = moved_entry("one", &target, &backup);
+        append_journal_in(&data, &entry).unwrap();
+
+        let cause = io::Error::new(io::ErrorKind::InvalidData, "the move failed");
+        let error = rollback_moves(&[&entry], &data, "one", &backup_dir, cause);
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "the move failed");
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "kept\n",
+            "the file is back"
+        );
+        assert!(
+            journal_in(&data).iter().all(|entry| entry.id != "one"),
+            "the journal line is consumed"
+        );
+        assert!(!backup_dir.exists(), "the backup is dropped");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A restore that fails keeps the backup and its journal line: deleting
+    /// them would make the loss permanent.
+    #[test]
+    fn rollback_keeps_the_backup_when_a_restore_fails() {
+        let dir = scratch("rollback-fail");
+        let data = dir.join("data");
+        let backup_dir = data.join("backups/one");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let backup = backup_dir.join("0-file.txt");
+        fs::write(&backup, "kept\n").unwrap();
+        // Neither rename nor its copy fallback can create the missing parents.
+        let target = dir.join("missing/deep/file.txt");
+        let entry = moved_entry("one", &target, &backup);
+        append_journal_in(&data, &entry).unwrap();
+
+        let cause = io::Error::new(io::ErrorKind::InvalidData, "the move failed");
+        let error = rollback_moves(&[&entry], &data, "one", &backup_dir, cause);
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error
+                .to_string()
+                .contains(&backup_dir.display().to_string()),
+            "the error names where the backup was kept: {error}"
+        );
+        assert!(
+            journal_in(&data).iter().any(|entry| entry.id == "one"),
+            "the journal line is kept"
+        );
+        assert_eq!(
+            fs::read_to_string(&backup).unwrap(),
+            "kept\n",
+            "the backup is kept"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The lock is what serialises applies: a second apply cannot finish while
+    /// the first holds the journal.
+    #[test]
+    fn a_held_journal_lock_keeps_a_second_apply_waiting() {
+        let dir = scratch("lock-held");
+        let data = dir.join("data");
+        let first = dir.join("first.json");
+        let second = dir.join("second.json");
+        fs::write(&first, "0\n").unwrap();
+        fs::write(&second, "0\n").unwrap();
+        apply_in(&Plan::new(&first, "0\n", "1\n", "mcp.enable"), &data).unwrap();
+
+        let held = lock_journal(&data).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn({
+            let data = data.clone();
+            let second = second.clone();
+            move || {
+                let result = apply_in(&Plan::new(&second, "0\n", "1\n", "mcp.disable"), &data);
+                done.send(result.map(|_| ())).unwrap();
+            }
+        });
+        assert!(
+            finished.recv_timeout(Duration::from_millis(100)).is_err(),
+            "the second apply cannot finish while the lock is held"
+        );
+        drop(held);
+        finished
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the second apply finishes once the lock is free")
+            .expect("the second apply succeeded");
+        worker.join().unwrap();
+
+        assert_eq!(fs::read_to_string(&first).unwrap(), "1\n");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "1\n");
+        let entries = journal_in(&data);
+        assert_eq!(entries.len(), 2, "one line per apply");
+        assert_ne!(entries[0].id, entries[1].id, "each apply has its own id");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A lock left by a killed process is cleared after five minutes.
+    #[test]
+    fn a_stale_journal_lock_is_recovered() {
+        let dir = scratch("lock-stale");
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let path = data.join(".journal.lock");
+        fs::write(&path, "stale\n").unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(600);
+        file.set_times(fs::FileTimes::new().set_modified(old))
+            .unwrap();
+
+        let held = lock_journal(&data).expect("a ten-minute-old lock is stale");
+        assert!(path.exists(), "the recovered lock is held");
+        drop(held);
+        assert!(!path.exists(), "the lock is released");
 
         let _ = fs::remove_dir_all(&dir);
     }
