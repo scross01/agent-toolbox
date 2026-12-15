@@ -38,6 +38,53 @@ fn snapshot_writes_a_file_and_exits_zero() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// `atb journal` says so and exits 1 when the journal cannot be read; an
+/// absent journal is still an empty one, not a failure.
+#[test]
+fn journal_reports_a_corrupt_file_and_is_empty_when_absent() {
+    let home = scratch_home("journal");
+
+    let absent = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .arg("journal")
+        .output()
+        .unwrap();
+    assert_eq!(absent.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&absent.stdout).contains("no writes recorded"),
+        "an absent journal is empty: {}",
+        String::from_utf8_lossy(&absent.stdout)
+    );
+
+    let dir = home.join(".agent-toolbox");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("journal.jsonl"), "not json\n").unwrap();
+
+    let corrupt = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .arg("journal")
+        .output()
+        .unwrap();
+    assert_eq!(
+        corrupt.status.code(),
+        Some(1),
+        "a corrupt journal is unreadable, not empty"
+    );
+    let stderr = String::from_utf8_lossy(&corrupt.stderr);
+    assert!(
+        stderr.contains("journal"),
+        "stderr names the journal: {stderr}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&corrupt.stdout).contains("no writes recorded"),
+        "a corrupt journal must not be reported as empty"
+    );
+
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// `atb scan` no longer writes a snapshot: the flag is gone, not silently ignored.
 #[test]
 fn scan_no_longer_writes_a_snapshot_file() {

@@ -78,7 +78,13 @@ pub(crate) fn undo(id: Option<String>) -> i32 {
 }
 
 pub(crate) fn journal(json: bool) -> i32 {
-    let entries = write::journal();
+    let entries = match write::journal_checked() {
+        Ok(entries) => entries,
+        Err(error) => {
+            eprintln!("atb: cannot read the journal: {error}");
+            return 1;
+        }
+    };
     if json {
         emit_json(&entries);
         return 0;

@@ -83,12 +83,19 @@ The invariants skill has the full list and the reasoning. The short version:
 
 ## Tests
 
-- Tests are `#[cfg(test)]` modules beside the code they cover. The one
-  integration test is `crates/atb-core/tests/snapshot_contract.rs`: it pins the
-  snapshot JSON that `ui/src/snapshot.fixture.json` hands to the interface, so a
-  field renamed in the Rust model or in `ui/src/types.ts` fails a test. Regenerate
-  it with `UPDATE_FIXTURE=1 cargo test -p atb-core --test snapshot_contract` after
-  an intended model change.
+- Tests are `#[cfg(test)]` modules beside the code they cover. Three
+  integration tests pin the contracts between the core, the CLI and the
+  interface:
+  - `crates/atb-core/tests/snapshot_contract.rs` pins the snapshot JSON handed
+    to `ui/src/snapshot.fixture.json`, so a field renamed in the Rust model or in
+    `ui/src/types.ts` fails a test. Regenerate it with
+    `UPDATE_FIXTURE=1 cargo test -p atb-core --test snapshot_contract` after an
+    intended model change.
+  - `crates/atb-core/tests/vocabulary.rs` pins the vocabulary JSON handed to
+    `ui/src/vocabulary.fixture.json`; regenerate it with
+    `UPDATE_FIXTURE=1 cargo test -p atb-core --test vocabulary`.
+  - `crates/atb-cli/tests/cli.rs` runs the real binary against a scratch home
+    (no fixture to regenerate).
 - Keep them hermetic: no test scans `$HOME`, reads the developer's real agent
   configs, or writes outside a scratch directory. A test that needs a whole scan
   calls `scan::scan_in(&home)` (test builds only): every path helper resolves

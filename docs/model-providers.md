@@ -54,10 +54,10 @@ entry *type* is configuration and is kept; an inline key is classified,
 redacted in every snippet, and raised as a plaintext-secret finding.
 Auth stores are read for presence and type only.
 
-## Queryable agents (67)
+## Queryable agents (66)
 
 These declare providers in a global ($HOME) file this build reads. The
-reader for each lives in `crates/atb-core/src/providers.rs`; the file list
+reader for each lives in `crates/atb-core/src/providers/`; the file list
 is `crates/atb-core/src/registry/provider_sources.rs`.
 
 | Agent | File(s) | Shape |

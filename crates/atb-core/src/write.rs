@@ -518,6 +518,32 @@ pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
         .collect()
 }
 
+/// The journal, with a read or parse failure reported instead of hidden.
+/// The shell surfaces it; internal callers keep `journal_in`.
+pub fn journal_checked() -> io::Result<Vec<JournalEntry>> {
+    journal_in_checked(&data_dir())
+}
+
+pub fn journal_in_checked(data_dir: &Path) -> io::Result<Vec<JournalEntry>> {
+    let text = match fs::read_to_string(data_dir.join("journal.jsonl")) {
+        Ok(text) => text,
+        // A journal that was never written is empty, not an error.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| {
+            serde_json::from_str::<JournalEntry>(line).map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("journal line {}: {error}", index + 1),
+                )
+            })
+        })
+        .collect()
+}
+
 /// Restore one plan: the newest, or the one this id names. A removal plan wrote
 /// one line per path, so its id restores all of them. The consumed lines leave
 /// the journal, so a second undo goes one plan further back.

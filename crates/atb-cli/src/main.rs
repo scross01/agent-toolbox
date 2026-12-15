@@ -62,7 +62,7 @@ enum Command {
         /// Write the diff: a timestamped backup is kept and `atb undo` reverts it
         #[arg(long)]
         apply: bool,
-        /// Hand a disable or delete to the vendor CLI instead of editing the file
+        /// Hand a delete to the vendor CLI instead of editing the file
         #[arg(long)]
         delegate: bool,
     },
