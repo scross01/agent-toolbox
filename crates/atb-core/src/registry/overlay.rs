@@ -13,9 +13,9 @@
 //! - A source names only registered agents; one unknown owner drops the whole
 //!   source, because a server attached to nothing would still be reported.
 //!
-//! A malformed file leaves the built-ins exactly as they are: the registry is
-//! not a scanned configuration, so a typo here is not a finding. The file is
-//! read again on every scan, so an edit lands on Rescan without a restart.
+//! A malformed file leaves the built-ins exactly as they are, and the refusal
+//! is reported to the scan as a finding. The file is read again on every scan,
+//! so an edit lands on Rescan without a restart.
 //!
 //! ```toml
 //! [[agents]]
@@ -212,12 +212,25 @@ struct OverlayHook {
 
 /// Merge the built-ins with the overlay under `dir`, if any.
 pub(super) fn merge_at(dir: &Path) -> Merged {
-    let Some(text) = std::fs::read_to_string(dir.join("registry.toml")).ok() else {
-        return Merged::built_in();
+    let text = match std::fs::read_to_string(dir.join("registry.toml")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Merged::built_in();
+        }
+        Err(error) => {
+            let mut merged = Merged::built_in();
+            merged.problems.push(OverlayProblem {
+                kind: ProblemKind::Unparseable,
+                line: None,
+                message: format!("registry.toml could not be read: {error}"),
+            });
+            return merged;
+        }
     };
     let parsed = parse(&text);
-    let mut merged = apply(Merged::built_in(), parsed.overlay);
-    merged.problems = parsed.problems;
+    let mut problems = parsed.problems;
+    let mut merged = apply(Merged::built_in(), parsed.overlay, &mut problems);
+    merged.problems = problems;
     merged
 }
 
@@ -524,7 +537,7 @@ fn parse(text: &str) -> Parsed {
     Parsed { overlay, problems }
 }
 
-fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
+fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem>) -> Merged {
     for agent in overlay.agents {
         match merged.agents.iter_mut().find(|row| row.id == agent.id) {
             // A correction: the name is replaced, the bins and roots are added.
@@ -555,8 +568,10 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
         .collect();
 
     for source in overlay.mcp {
-        let owners = owners(&source.owners, &known);
-        let Some(owners) = owners else { continue };
+        let Some(owners) = owners(&source.owners, &known) else {
+            refused_owners(problems, "mcp", &source.owners);
+            continue;
+        };
         let label = match source.label {
             Some(label) => leak(&label),
             None => label_for(owners, &names),
@@ -571,8 +586,10 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
     }
 
     for source in overlay.skills {
-        let owners = owners(&source.owners, &known);
-        let Some(owners) = owners else { continue };
+        let Some(owners) = owners(&source.owners, &known) else {
+            refused_owners(problems, "skills", &source.owners);
+            continue;
+        };
         let label = match source.label {
             Some(label) => leak(&label),
             None => label_for(owners, &names),
@@ -585,8 +602,10 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
     }
 
     for source in overlay.plugins {
-        let owners = owners(&source.owners, &known);
-        let Some(owners) = owners else { continue };
+        let Some(owners) = owners(&source.owners, &known) else {
+            refused_owners(problems, "plugins", &source.owners);
+            continue;
+        };
         let label = match source.label {
             Some(label) => leak(&label),
             None => label_for(owners, &names),
@@ -605,8 +624,10 @@ fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
     }
 
     for source in overlay.hooks {
-        let owners = owners(&source.owners, &known);
-        let Some(owners) = owners else { continue };
+        let Some(owners) = owners(&source.owners, &known) else {
+            refused_owners(problems, "hooks", &source.owners);
+            continue;
+        };
         let label = match source.label {
             Some(label) => leak(&label),
             None => label_for(owners, &names),
@@ -635,6 +656,19 @@ fn owners(raw: &[String], known: &BTreeSet<&'static str>) -> Option<&'static [&'
         }
     }
     (!ids.is_empty()).then(|| leak_list_refs(ids))
+}
+
+/// Record a source whose `owners` names something that is not a registry row.
+/// The source is refused whole and the refusal is reported, never silent.
+fn refused_owners(problems: &mut Vec<OverlayProblem>, table: &str, owners: &[String]) {
+    problems.push(OverlayProblem {
+        kind: ProblemKind::EntryRefused,
+        line: None,
+        message: format!(
+            "a [[{table}]] source names an owner that is not a registry row: {}",
+            owners.join(", ")
+        ),
+    });
 }
 
 fn label_for(
@@ -1054,6 +1088,19 @@ owners = ["nobody"]
             .skills
             .iter()
             .all(|source| source.owners != ["nobody"]));
+
+        let refused: Vec<&OverlayProblem> = merged
+            .problems
+            .iter()
+            .filter(|problem| {
+                problem.kind == ProblemKind::EntryRefused
+                    && problem.message.contains("not a registry row")
+            })
+            .collect();
+        assert_eq!(refused.len(), 2, "one per refused source: {refused:?}");
+        assert!(refused
+            .iter()
+            .all(|problem| problem.message.contains("nobody")));
     }
 
     #[test]
@@ -1062,6 +1109,24 @@ owners = ["nobody"]
         assert_eq!(merged.agents.len(), AGENTS.len());
         assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
         assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
+    }
+
+    /// An overlay that exists but cannot be read is a problem, not an absence.
+    #[test]
+    fn an_unreadable_overlay_is_reported() {
+        let dir = dir("unreadable");
+        fs::create_dir(dir.join("registry.toml")).unwrap();
+        let merged = merge_at(&dir);
+        assert_eq!(merged.agents.len(), AGENTS.len(), "the built-ins stand");
+        assert!(
+            merged
+                .problems
+                .iter()
+                .any(|problem| problem.kind == ProblemKind::Unparseable
+                    && problem.message.contains("could not be read")),
+            "{:?}",
+            merged.problems
+        );
     }
 
     #[test]

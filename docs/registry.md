@@ -5,16 +5,19 @@ keep. You can add to it, or correct it, without waiting for a release:
 `~/.config/agent-toolbox/registry.toml`.
 
 The file is read after the built-in tables on every scan, so an edit lands on
-Rescan without a restart. A malformed file is not a finding: the built-ins stay
-exactly as they are.
+Rescan without a restart. A file that cannot be read, and every entry that is
+refused, leaves the built-ins in place and is reported as one Attention finding
+naming the problem (and the line, when the parser can). Accept a finding you
+cannot fix with `atb doctor --ignore <ID>`.
 
 Three rules keep the overlay from inventing facts:
 
 - A path is written `~/…` and must stay under `$HOME`. An absolute path, a `..`
   segment or an empty remainder is dropped, not guessed at.
 - A new agent is a real row: its binary or root proves it, like any other.
-- A source names only registered agents; one unknown owner drops the whole
-  source, because a server attached to nothing would still be reported.
+- A source names only registered agents; one unknown owner refuses the whole
+  source and is reported, because a server attached to nothing would still be
+  reported.
 
 ## Agents
 
