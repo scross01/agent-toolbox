@@ -198,9 +198,11 @@ codes for automation. `atb config --agentsview-url <URL>` sets the endpoint the 
 `--clear-token` removes it, and with no flag it prints the current view. A token is
 never printed back. The
 CLI is the engine, not a subset of the app. Every `atb mcp` row is marked for
-editability: `file` (writable here), `shared` (read in from another agent's
-file) or `app` (held in an application's own database, so it changes inside that
-app). `atb doctor` repeats that `app database` note on any finding about such a
+editability with one of five words: `file` (writable here), `shared` (read in
+from another agent's file), `read` (a file we can read but not edit), `app`
+(held in an application's own database, so it changes inside that app) or
+`managed` (a bundle the app launches, so it is toggled inside that app).
+`atb doctor` repeats that `app database` note on any finding about such a
 server, so a terminal user never reaches for a toggle that cannot work.
 
 ## Decisions

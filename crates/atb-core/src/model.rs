@@ -340,6 +340,49 @@ pub struct McpServer {
     pub normalised: Option<NormalisedForms>,
 }
 
+/// What the `edit` column answers: can this row be toggled from here, and if
+/// not, why not? One answer in the core; every surface prints it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpEditState {
+    File,
+    Shared,
+    Read,
+    App,
+    Managed,
+}
+
+impl McpEditState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Shared => "shared",
+            Self::Read => "read",
+            Self::App => "app",
+            Self::Managed => "managed",
+        }
+    }
+}
+
+impl McpServer {
+    /// The precedence matches `edit::plan_mcp_toggle`'s refusals: a database
+    /// row is the app's, a bundle is the app's launch, then a shared row
+    /// belongs to its owner, then a writable file, then a limit of this
+    /// editor.
+    pub fn edit_state(&self) -> McpEditState {
+        if self.read_only {
+            McpEditState::App
+        } else if self.managed {
+            McpEditState::Managed
+        } else if self.shared {
+            McpEditState::Shared
+        } else if self.writable {
+            McpEditState::File
+        } else {
+            McpEditState::Read
+        }
+    }
+}
+
 /// One normalised MCP declaration rendered in each syntax family the inspector
 /// offers. The value is the same in all of them: only the spelling changes, so
 /// a reader can compare it with the native snippet in a syntax they know.

@@ -2,7 +2,7 @@
 
 use crate::out::*;
 use atb_core::edit::{plan_id, PlanView};
-use atb_core::model::McpServer;
+use atb_core::model::{McpEditState, McpServer};
 use atb_core::{edit, registry, scan, write};
 
 /// What a one-server command does to the entry it names.
@@ -125,14 +125,14 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
                     .unwrap_or_else(|| "—".into()),
                 // The one thing a terminal user needs before reaching for a
                 // toggle: whether the core says this row can be written here.
-                if s.read_only {
-                    p.amber("app")
-                } else if !s.writable {
-                    // Shared rows belong to another agent's file; the rest are
-                    // files the editor reads but cannot write.
-                    p.dim(if s.shared { "shared" } else { "read" })
-                } else {
-                    p.dim("file")
+                {
+                    let state = s.edit_state();
+                    match state {
+                        McpEditState::File | McpEditState::Shared => p.dim(state.label()),
+                        McpEditState::Read | McpEditState::App | McpEditState::Managed => {
+                            p.amber(state.label())
+                        }
+                    }
                 },
                 s.source.file.clone(),
             ]
@@ -155,13 +155,15 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
     );
     println!();
     println!(
-        "{} {}  {}  {}  {} {}",
+        "{} {}  {}  {}  {} {}  {} {}",
         p.dim("edit:"),
         p.dim("file — editable here"),
         p.dim("shared — read in from another agent's file"),
         p.dim("read — a file Agent Toolbox reads but cannot edit"),
         p.amber("app"),
         p.dim("— stored in the app's database; change it inside the app"),
+        p.amber("managed"),
+        p.dim("— a bundle its app launches; change it inside the app"),
     );
     0
 }

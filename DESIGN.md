@@ -772,9 +772,9 @@ The CLI is an equal peer, so its output is designed, not printed.
   code is computed from — and adds `"filtered": true` only when a filter did
   narrow a human-facing view. A script must never read a narrowed list as a
   clean machine.
-- The MCP table's `edit` column uses the same four words as the inspector —
-  `file`, `shared`, `read`, `app` — and prints the legend beneath the table, so a
-  terminal never has to guess which rows a toggle would reach.
+- The MCP table's `edit` column uses the same five words as the inspector —
+  `file`, `shared`, `read`, `app`, `managed` — and prints the legend beneath the
+  table, so a terminal never has to guess which rows a toggle would reach.
 - An `atb skills` row switched off in an app keeps its state word and appends
   `· off in Augure Desktop`; `--json` carries `disabled` on the copy and
   `disabled_in` on the skill, so a script sees the same fact without parsing the

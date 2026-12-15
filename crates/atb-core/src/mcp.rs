@@ -557,7 +557,7 @@ fn publish(
 mod tests {
     use super::readers::entry_from_db;
     use super::*;
-    use crate::model::{ProbeResult, Transport};
+    use crate::model::{McpEditState, ProbeResult, Transport};
     use crate::secrets;
 
     /// An encrypted store is not an empty one: the agent's count must read
@@ -928,6 +928,7 @@ mod tests {
         assert!(row.managed, "the app launches the bundle");
         assert!(!row.read_only, "the source is a file, not a database");
         assert!(!row.writable, "there is no declaration to toggle here");
+        assert_eq!(row.edit_state(), McpEditState::Managed);
         assert!(!row.enabled);
         assert!(row.command.is_none() && row.url.is_none());
         assert_eq!(row.source.file, "~/.freebuff/mcp.json");
@@ -1678,6 +1679,20 @@ disabled = true
         );
         assert!(database.servers[0].read_only);
         assert!(!database.servers[0].writable);
+        assert_eq!(database.servers[0].edit_state(), McpEditState::App);
+    }
+
+    /// The edit word is one answer from the row's flags, in the same order the
+    /// editor refuses a toggle: shared before a plain read limit.
+    #[test]
+    fn edit_state_names_the_row_it_reads() {
+        let mut row = read_one_json(r#"{"mcpServers":{"s":{"command":"run"}}}"#).servers[0].clone();
+        assert_eq!(row.edit_state(), McpEditState::File);
+        row.shared = true;
+        row.writable = false;
+        assert_eq!(row.edit_state(), McpEditState::Shared);
+        row.shared = false;
+        assert_eq!(row.edit_state(), McpEditState::Read);
     }
 
     /// A key that exists in a shape the reader does not accept is unknown, not
