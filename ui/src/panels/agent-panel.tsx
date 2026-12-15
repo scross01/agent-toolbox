@@ -86,7 +86,7 @@ export function AgentPanel({
   // The skills this agent's installation ships. They are not installs, so they
   // sit in their own section rather than in the two skill lists above.
   const agentBuiltIn = useMemo(
-    () => (snapshot.built_in_skills ?? []).filter((built) => built.agent === agent.id),
+    () => snapshot.built_in_skills.filter((built) => built.agent === agent.id),
     [snapshot.built_in_skills, agent.id],
   );
   const agentSkillsShared = useMemo(

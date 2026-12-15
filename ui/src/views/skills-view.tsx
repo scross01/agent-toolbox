@@ -117,7 +117,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [query, setQuery] = useState("");
 
-  const builtIns = useMemo(() => snapshot.built_in_skills ?? [], [snapshot.built_in_skills]);
+  const builtIns = useMemo(() => snapshot.built_in_skills, [snapshot.built_in_skills]);
   const agentById = useMemo(
     () => new Map(snapshot.agents.map((agent) => [agent.id, agent])),
     [snapshot.agents],

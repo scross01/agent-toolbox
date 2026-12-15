@@ -78,7 +78,7 @@ export function Inspector({
   // installed skill keeps its own panel; the built-in marks are on its row.
   const builtIns =
     selection.kind === "skill"
-      ? (snapshot.built_in_skills ?? []).filter((built) => built.name === selection.name)
+      ? snapshot.built_in_skills.filter((built) => built.name === selection.name)
       : [];
   const provider =
     selection.kind === "provider"

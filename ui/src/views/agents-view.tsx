@@ -18,8 +18,8 @@ import {
 /// Which surfaces are installed, side by side: `CLI`, `Desktop`, `CLI Desktop`.
 /// A vendor that ships both is the case this column exists for.
 function SurfaceChips({ agent }: { agent: Agent }) {
-  const installed = (agent.surfaces ?? []).filter((s) => s.state === "installed");
-  const configured = (agent.surfaces ?? []).filter((s) => s.state === "config_only");
+  const installed = agent.surfaces.filter((s) => s.state === "installed");
+  const configured = agent.surfaces.filter((s) => s.state === "config_only");
   const shown = installed.length ? installed : configured;
   if (shown.length === 0) return <Dash />;
   return (

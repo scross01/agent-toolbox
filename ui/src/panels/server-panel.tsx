@@ -59,7 +59,7 @@ export function ServerPanel({
         <div className="field">
           <span className="micro">Command</span>
           <span className="value">
-            {server.command} {(server.args ?? []).join(" ")}
+            {server.command} {server.args.join(" ")}
           </span>
         </div>
       ) : null}

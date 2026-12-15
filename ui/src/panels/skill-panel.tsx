@@ -60,14 +60,14 @@ export function SkillPanel({
     </button>
   );
   // One block per file, with the links that reach it nested under it.
-  const skillGroups = groupCopies(skill.copies ?? [], agentName);
+  const skillGroups = groupCopies(skill.copies, agentName);
   // The copy the upstream check compares against the tree: the hub copy first,
   // else the first copy. Keying the check by it remounts it per skill, so
   // switching skills clears a previous check's result.
   const upstreamPath =
-    (skill.copies ?? []).find(
+    skill.copies.find(
       (copy) => copy.place === "hub" && !copy.is_symlink,
-    )?.dir ?? skill.copies?.[0]?.dir ?? "";
+    )?.dir ?? skill.copies[0]?.dir ?? "";
 
   return (
     <>
