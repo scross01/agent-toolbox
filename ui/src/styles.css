@@ -2382,6 +2382,46 @@ button.listname:hover {
 
 .maxw-none { max-width: none; }
 
+/* The line above a code block: its label on the left, the controls that act
+   on that block on the right. Used by the native/normalised snippet pair. */
+.blockhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* The syntax switch over the normalised form: a segmented control, squared
+   like every other port. The active segment is ink on the inset ground; no
+   lamp colour, because a syntax is not a status. */
+.formats {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.format {
+  padding: 1px 7px;
+  border: 0;
+  border-right: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--ui);
+  font-size: var(--font-micro);
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.format:last-child { border-right: 0; }
+.format:hover { color: var(--ink); }
+.format[aria-pressed="true"] { background: var(--panel-inset); color: var(--ink); }
+.format:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
 @media (max-width: 1100px) {
   .app,
   .app.inspector-closed {

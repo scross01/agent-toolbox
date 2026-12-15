@@ -112,12 +112,29 @@ export interface McpServer {
    */
   snippet: string;
   /**
-   * The same declaration as the core understands it, in the source's own
-   * syntax family, with the same fields marked redacted. Absent when `snippet`
-   * already is the normalised form, so the panel never shows the same text
-   * twice.
+   * The same declaration as the core understands it, rendered in every syntax
+   * family the inspector can show, with the same fields marked redacted. `json`
+   * is always present; a family the core could not render is absent. Absent as
+   * a whole when `snippet` already is the normalised form, so the panel never
+   * shows the same text twice.
    */
-  normalised?: string;
+  normalised?: NormalisedForms;
+}
+
+/**
+ * One normalised MCP declaration in each syntax family. The same value in all
+ * of them: only the spelling changes, so the reader can compare it with the
+ * native snippet in a syntax they know.
+ */
+export interface NormalisedForms {
+  /** Pretty JSON. Always present: it renders every shape faithfully. */
+  json: string;
+  /** TOML as a named table (`[server]`). */
+  toml?: string;
+  /** TOML as an array of tables (`[[mcp_servers]]`, Vibe's shape). */
+  toml_array?: string;
+  /** YAML. */
+  yaml?: string;
 }
 
 export type ProviderAuth = "oauth" | "api_key" | "env_key" | "command" | "none" | "unknown";

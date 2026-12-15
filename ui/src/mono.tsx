@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shortPath } from "./format";
 import { CopyIcon } from "./icons";
+import type { NormalisedForms } from "./types";
 
 /// The one mark for a value that is unknown or does not apply: an em dash in
 /// the mono face, so it stays one character wide in every table, in muted ink.
@@ -155,34 +156,81 @@ export function MonoBlock({ text, lines }: { text: string; lines?: boolean | num
   );
 }
 
-/// The two forms of one declaration, as the core sent them: the text the file
-/// writes, and the normalised shape beside it when there is one. With a single
-/// form the label says which one it is; the panel never derives either.
+/// The syntax families the normalised block can be shown in, in the order the
+/// control lists them. JSON is always available; the rest appear only when the
+/// core rendered them for this row.
+const FAMILIES = [
+  { key: "json", label: "JSON" },
+  { key: "toml", label: "TOML" },
+  { key: "toml_array", label: "TOML array" },
+  { key: "yaml", label: "YAML" },
+] as const;
+
+type Family = (typeof FAMILIES)[number]["key"];
+
+/// The one normalised declaration and the file's own text, each in its own
+/// labelled block, as the core sent them. The normalised block comes first and
+/// carries the syntax switch; the native snippet follows with the controls
+/// that act on the file itself, so Reveal/Edit read as editing the snippet and
+/// not the normalised view. With a single form the label says which one it is;
+/// the panel never derives either.
 export function SnippetForms({
   snippet,
   normalised,
   line,
+  nativeActions,
 }: {
   snippet: string;
-  normalised?: string;
+  normalised?: NormalisedForms;
   line?: number;
+  nativeActions?: ReactNode;
 }) {
+  const [family, setFamily] = useState<Family>("json");
+  // A row whose chosen family was not rendered falls back to JSON rather than
+  // showing an empty block.
+  const active = normalised?.[family] ? family : "json";
+  const available = FAMILIES.filter((family) => normalised?.[family.key]);
   return (
     <>
-      <div className="field">
-        <span className="micro">
-          {normalised || line
-            ? "Native snippet · values redacted"
-            : "Normalised form · values redacted"}
-        </span>
-        <MonoBlock text={snippet} lines={line} />
-      </div>
       {normalised ? (
         <div className="field">
-          <span className="micro">Normalised form · values redacted</span>
-          <MonoBlock text={normalised} />
+          <div className="blockhead">
+            <span className="micro">Normalised form · values redacted</span>
+            {available.length > 1 ? (
+              <div
+                className="formats"
+                role="group"
+                aria-label="Normalised form syntax"
+              >
+                {available.map((family) => (
+                  <button
+                    key={family.key}
+                    type="button"
+                    className="format"
+                    aria-pressed={active === family.key}
+                    title={`Show the normalised form as ${family.label}`}
+                    onClick={() => setFamily(family.key)}
+                  >
+                    {family.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <MonoBlock text={normalised[active] ?? normalised.json} />
         </div>
       ) : null}
+      <div className="field">
+        <div className="blockhead">
+          <span className="micro">
+            {normalised || line
+              ? "Native snippet · values redacted"
+              : "Normalised form · values redacted"}
+          </span>
+          {nativeActions}
+        </div>
+        <MonoBlock text={snippet} lines={line} />
+      </div>
     </>
   );
 }
