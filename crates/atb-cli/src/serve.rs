@@ -686,7 +686,8 @@ mod tests {
     /// One capability and the name it has on each shell. Both shells call the
     /// same core function, so a capability that exists on one side only is a
     /// gap a user will meet. A new capability must be written down here on both
-    /// sides, or this test fails.
+    /// sides, or this test fails. A read-only resource may be route-only; a
+    /// command with no route is not allowed, except the Tauri-only ones below.
     struct Capability {
         name: &'static str,
         commands: &'static [&'static str],
@@ -699,9 +700,12 @@ mod tests {
             commands: &["snapshot"],
             routes: &["/api/snapshot"],
         },
+        // /api/usage is a read-only resource route for clients outside the
+        // window; the window reads usage from the snapshot, so there is no Tauri
+        // command to pair with it.
         Capability {
-            name: "usage",
-            commands: &["usage"],
+            name: "usage resource",
+            commands: &[],
             routes: &["/api/usage"],
         },
         Capability {

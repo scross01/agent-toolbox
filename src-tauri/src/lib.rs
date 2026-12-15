@@ -43,13 +43,6 @@ async fn snapshot(
     .await
 }
 
-/// The usage resource on its own, for a caller that does not need a scan. The
-/// window's snapshot already carries it.
-#[tauri::command]
-async fn usage() -> Result<atb_core::model::UsageState, ShellError> {
-    blocking(|| Ok(atb_core::usage::fetch())).await
-}
-
 /// Each command below takes the same request struct the HTTP route decodes, so
 /// a field is named once in the core and read the same way by both shells.
 #[tauri::command]
@@ -265,7 +258,6 @@ pub fn run() {
         .manage(Arc::new(atb_core::cache::SnapshotCache::default()))
         .invoke_handler(tauri::generate_handler![
             snapshot,
-            usage,
             mcp_plan,
             mcp_delete_plan,
             skill_delete_plan,
