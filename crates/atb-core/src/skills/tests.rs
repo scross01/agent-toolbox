@@ -240,23 +240,24 @@ fn a_record_without_a_comparable_hash_is_unverified() {
     };
 
     let expected = hash::folder_hash(&dir).unwrap();
+    let hub = installed_hub_dir(&copies);
     assert_eq!(
-        check_install(&source(Some(expected.clone())), &copies),
+        check_install(&source(Some(expected.clone())), hub.as_deref()),
         InstallCheck::Match
     );
     assert_eq!(
-        check_install(&source(None), &copies),
+        check_install(&source(None), hub.as_deref()),
         InstallCheck::Unverified
     );
 
     fs::write(dir.join("SKILL.md"), "different").unwrap();
     assert_eq!(
-        check_install(&source(Some(expected)), &copies),
+        check_install(&source(Some(expected)), hub.as_deref()),
         InstallCheck::Changed
     );
-    // A hash with no hub copy to check is unverified, not a match.
+    // A hash with no hub directory to check is unverified, not a match.
     assert_eq!(
-        check_install(&source(Some("x".into())), &[]),
+        check_install(&source(Some("x".into())), None),
         InstallCheck::Unverified
     );
     let _ = fs::remove_dir_all(&dir);
@@ -459,4 +460,95 @@ fn a_manifest_is_read_and_hashed_once() {
         Some("y".into())
     });
     assert_eq!(reads, 2, "a different path is a miss");
+}
+
+/// A one-skill read answers exactly what the full scan does for the same link:
+/// the same copy row and the same hub directory the install record is checked
+/// against.
+#[test]
+fn a_sheet_matches_the_full_row() {
+    let home = std::env::temp_dir().join(format!("atb-skills-sheet-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let hub = home.join(".agents/skills/demo");
+    let link = home.join(".claude/skills/demo");
+    write_skill(&hub, "demo");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&hub, &link).unwrap();
+
+    crate::paths::with_home(&home, || {
+        let path = paths::display(&link);
+        let (skill, copy) = copy_at(&path).expect("the full read finds the link");
+        let sheet = sheet_at(&path).expect("the sheet finds the link");
+        assert_eq!(sheet.name, skill.name);
+        assert_eq!(sheet.copy.dir, copy.dir);
+        assert_eq!(sheet.hub, installed_hub_dir(&skill.copies));
+        // The hub is the real directory: on macOS the temp path is reached
+        // through a link (`/var` to `/private/var`), so compare both resolved.
+        assert_eq!(sheet.hub, Some(fs::canonicalize(&hub).unwrap()));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// The hub is only needed for the install check, and a real copy can share its
+/// name with a hub skill the scoped read never visits. With a record for the
+/// name, the sheet falls back to the full read and still finds the hub.
+#[test]
+fn a_sheet_finds_the_hub_for_a_real_copy() {
+    let home = std::env::temp_dir().join(format!("atb-skills-sheet-hub-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".agents/skills/foo"), "foo");
+    write_skill(&home.join(".claude/skills/foo"), "foo");
+    fs::write(
+        home.join(".agents/.skill-lock.json"),
+        r#"{"version":2,"skills":{"foo":{"source":"vercel-labs/skills"}}}"#,
+    )
+    .unwrap();
+
+    crate::paths::with_home(&home, || {
+        let path = paths::display(&home.join(".claude/skills/foo"));
+        let (full, _copy) = copy_at(&path).expect("the full read finds the copy");
+        let sheet = sheet_at(&path).expect("the sheet finds the copy");
+        assert_eq!(sheet.hub, installed_hub_dir(&full.copies));
+        assert!(sheet.hub.is_some(), "the record makes the hub matter");
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A path in no source is refused with the same answer the full read gives.
+#[test]
+fn a_sheet_for_a_path_in_no_source_still_takes_the_full_fallback() {
+    let home = std::env::temp_dir().join(format!("atb-skills-stray-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+
+    crate::paths::with_home(&home, || {
+        let stray = paths::display(&home.join("elsewhere"));
+        let full = copy_at(&stray).expect_err("the full read refuses it");
+        let sheet = sheet_at(&stray).expect_err("the sheet refuses it");
+        assert_eq!(sheet.to_string(), full.to_string());
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// The scoped read never accumulates another agent's skill: the sheet resolves
+/// the requested one, and the returned type has no copies list in which a
+/// second agent could appear.
+#[test]
+fn a_sheet_never_reads_another_agent() {
+    let home = std::env::temp_dir().join(format!("atb-skills-scope-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".claude/skills/asked"), "asked");
+    write_skill(&home.join(".codex/skills/other"), "other");
+
+    crate::paths::with_home(&home, || {
+        let sheet = sheet_at(&paths::display(&home.join(".claude/skills/asked")))
+            .expect("the requested skill resolves");
+        assert_eq!(sheet.name, "asked");
+        assert_eq!(sheet.copy.dir, "~/.claude/skills/asked");
+        assert!(sheet.hub.is_none());
+        assert!(!serde_json::to_string(&sheet.copy)
+            .unwrap()
+            .contains("other"));
+    });
+    let _ = fs::remove_dir_all(&home);
 }

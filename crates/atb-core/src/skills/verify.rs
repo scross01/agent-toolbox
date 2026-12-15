@@ -11,7 +11,7 @@
 //! reach GitHub is reported as "not checked" rather than as a change.
 
 use super::hash::{EXCLUDED_DIRS, EXCLUDED_FILES};
-use super::{copy_at, installed_hub_dir, manifest};
+use super::{installed_hub_dir, manifest};
 use crate::model::InstallSource;
 use crate::paths;
 use serde::{Deserialize, Serialize};
@@ -144,38 +144,35 @@ pub fn verify(path: &str) -> Result<InstallVerification, crate::error::CoreError
 }
 
 fn verify_inner(path: &str) -> Result<InstallVerification, String> {
-    let (skill, _copy) = copy_at(path).map_err(|error| error.to_string())?;
-    let Some(source) = manifest::install_lock().remove(&skill.name) else {
+    let sheet = super::sheet_at(path).map_err(|error| error.to_string())?;
+    let Some(source) = manifest::install_lock().remove(&sheet.name) else {
         return Err(format!(
             "`{}` has no install record, so nothing names an upstream tree",
-            skill.name
+            sheet.name
         ));
     };
-    verify_skill(skill, &source)
+    verify_skill(&sheet.name, sheet.hub.as_deref(), &source)
 }
 
 /// The check for one already-resolved skill. `verify_all` reuses this so each
 /// connected skill does not rebuild the whole scan.
 fn verify_skill(
-    skill: crate::model::Skill,
+    name: &str,
+    hub: Option<&Path>,
     source: &InstallSource,
 ) -> Result<InstallVerification, String> {
     let Some(tree) = source.skill_folder_hash.clone() else {
         return Err(format!(
-            "the install record for `{}` holds no skillFolderHash; run `npx skills add` again to record one",
-            skill.name
+            "the install record for `{name}` holds no skillFolderHash; run `npx skills add` again to record one"
         ));
     };
-    let Some(dir) = installed_hub_dir(&skill.copies) else {
-        return Err(format!(
-            "`{}` has no copy in the shared hub to compare",
-            skill.name
-        ));
+    let Some(dir) = hub else {
+        return Err(format!("`{name}` has no copy in the shared hub to compare"));
     };
 
     let mut result = InstallVerification {
-        name: skill.name.clone(),
-        dir: paths::display(&dir),
+        name: name.to_string(),
+        dir: paths::display(dir),
         source: source.source.clone(),
         commit: source.commit.clone(),
         tree,
@@ -196,7 +193,7 @@ fn verify_skill(
             return Ok(result);
         }
     };
-    let local = match local_files(&dir) {
+    let local = match local_files(dir) {
         Ok(files) => files,
         Err(error) => {
             result.reason = Some(format!("cannot read {}: {error}", result.dir));
@@ -333,7 +330,11 @@ pub fn verify_all() -> Vec<InstallVerification> {
             ));
             continue;
         };
-        match verify_skill(skill, source) {
+        match verify_skill(
+            &skill.name,
+            installed_hub_dir(&skill.copies).as_deref(),
+            source,
+        ) {
             Ok(check) => out.push(check),
             Err(reason) => out.push(unchecked(name, source, reason)),
         }

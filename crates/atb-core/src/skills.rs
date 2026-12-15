@@ -45,6 +45,18 @@ pub struct BuiltInReadout {
     pub probes: Vec<Probe>,
 }
 
+/// What a one-skill view needs: the name the scan keys by, the copy the
+/// request named, and the shared-hub directory the install record is checked
+/// against. Deliberately not a `Skill`: a subset read cannot know every copy,
+/// so it must not look like a full row.
+#[derive(Debug, Clone)]
+pub struct SkillSheet {
+    pub name: String,
+    pub copy: SkillCopy,
+    /// The real hub directory for this skill, if one exists.
+    pub hub: Option<PathBuf>,
+}
+
 /// Read the skills each vendor ships with its agent.
 ///
 /// Deliberately separate from `read_all`: a built-in is not an installed copy,
@@ -277,8 +289,55 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
     toggles
 }
 
+/// The one copy a scoped read is for, matched exactly or by its canonical form.
+/// A panel can hold a canonical path while the scan reports the one the user
+/// writes (`/tmp` and `/private/tmp`), so both forms are kept once here and
+/// shared by the source and copy predicates.
+struct Wanted {
+    exact: PathBuf,
+    canonical: Option<PathBuf>,
+}
+
+impl Wanted {
+    fn new(path: &Path) -> Self {
+        Self {
+            exact: path.to_path_buf(),
+            canonical: fs::canonicalize(path).ok(),
+        }
+    }
+
+    /// Whether `path` is the requested copy: the same row, or the real
+    /// directory a link resolves to.
+    fn names(&self, path: &Path) -> bool {
+        path == self.exact
+            || self
+                .canonical
+                .as_ref()
+                .is_some_and(|real| fs::canonicalize(path).is_ok_and(|path| &path == real))
+    }
+
+    /// Whether a source root can hold the answer: the requested copy, or the
+    /// shared hub a link resolves into.
+    fn holds(&self, root: &Path) -> bool {
+        self.exact.starts_with(root)
+            || self.canonical.as_ref().is_some_and(|real| {
+                let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+                real.starts_with(root)
+            })
+    }
+}
+
 /// Read every skills source from one registry table (see `mcp::read_all`).
 pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
+    read_scoped(tables, None)
+}
+
+/// The same read, narrowed to the sources and copies that can answer for one
+/// path: the copy it names (exactly or by canonical form) and the hub copy it
+/// resolves into. Every other row is skipped before its manifest is read, so a
+/// one-skill view does not pay for the whole inventory.
+fn read_scoped(tables: &registry::Merged, only: Option<&Path>) -> SkillsReadout {
+    let wanted = only.map(Wanted::new);
     let mut out = SkillsReadout {
         skills: Vec::new(),
         findings: Vec::new(),
@@ -327,6 +386,11 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
         let Some(dir) = crate::platform::resolve(&source.path) else {
             continue;
         };
+        // A scoped read keeps only the roots that can hold the requested copy
+        // or the hub it resolves into.
+        if wanted.as_ref().is_some_and(|wanted| !wanted.holds(&dir)) {
+            continue;
+        }
         let display = paths::display(&dir);
 
         if !paths::exists(&dir) {
@@ -382,6 +446,11 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
                 Err(_) => continue,
             };
             let is_symlink = meta.file_type().is_symlink();
+            // The source's other children are other skills: only the requested
+            // copy and the hub copy it resolves into are read.
+            if wanted.as_ref().is_some_and(|wanted| !wanted.names(&path)) {
+                continue;
+            }
 
             let resolved = if is_symlink {
                 match fs::canonicalize(&path) {
@@ -683,13 +752,14 @@ pub fn read_all(tables: &registry::Merged) -> SkillsReadout {
 
         // What the record says about the files. The finding keeps its evidence:
         // only a hub folder that could be read and differed earns one.
+        let hub = installed_hub_dir(&entry.copies);
         let install_check = installed_from
             .as_ref()
-            .map(|source| check_install(source, &entry.copies));
+            .map(|source| check_install(source, hub.as_deref()));
         if install_check == Some(InstallCheck::Changed) {
-            if let (Some(source), Some(dir)) = (&installed_from, installed_hub_dir(&entry.copies)) {
+            if let (Some(source), Some(dir)) = (&installed_from, hub.as_deref()) {
                 out.findings
-                    .push(changed_skill(&name, source, &dir).about(owners.iter().cloned()));
+                    .push(changed_skill(&name, source, dir).about(owners.iter().cloned()));
             }
         }
 
@@ -763,19 +833,20 @@ fn installed_hub_dir(copies: &[SkillCopy]) -> Option<PathBuf> {
 /// What the record lets this build say about the files. The installer hashes
 /// the folder it wrote (the real directory in the shared hub); a link is not the
 /// install and another agent's copy is a different one, so only that directory
-/// is compared.
+/// is compared. The caller picks it with `installed_hub_dir`.
 ///
-/// No `computedHash`, no hub copy, or a folder it cannot read is unverified —
-/// never a match. A v3 lock holds only `skillFolderHash`, the source folder's
-/// git tree hash, which names a tree upstream rather than these files.
-fn check_install(source: &crate::model::InstallSource, copies: &[SkillCopy]) -> InstallCheck {
+/// No `computedHash`, no hub directory, or a folder it cannot read is
+/// unverified — never a match. A v3 lock holds only `skillFolderHash`, the
+/// source folder's git tree hash, which names a tree upstream rather than these
+/// files.
+fn check_install(source: &crate::model::InstallSource, hub: Option<&Path>) -> InstallCheck {
     let Some(expected) = &source.computed_hash else {
         return InstallCheck::Unverified;
     };
-    let Some(dir) = installed_hub_dir(copies) else {
+    let Some(dir) = hub else {
         return InstallCheck::Unverified;
     };
-    match hash::folder_hash(&dir) {
+    match hash::folder_hash(dir) {
         Ok(actual) if &actual == expected => InstallCheck::Match,
         Ok(_) => InstallCheck::Changed,
         Err(_) => InstallCheck::Unverified,
@@ -889,6 +960,30 @@ fn find_copy(
         "no skill copy at {}",
         paths::display(wanted)
     )))
+}
+
+/// The one-skill row for the sheet: the copy at `path` and the hub directory
+/// its install record is checked against, read without scanning the rest of the
+/// inventory. The answer is the same `copy_at` gives; only the work is smaller.
+pub fn sheet_at(path: &str) -> Result<SkillSheet, crate::error::CoreError> {
+    let wanted = paths::expand(path);
+    let readout = read_scoped(&registry::tables(), Some(&wanted));
+    let (skill, copy) = find_copy(&readout, &wanted)?;
+    let mut hub = installed_hub_dir(&skill.copies);
+    // The hub is only consumed when an install record exists (`check_install`
+    // and verify). A real copy can share its name with a hub skill the scoped
+    // read never visits; with a record, pay for the full read so the sheet and
+    // the panel cannot disagree. Without one the hub is unused: stay fast.
+    if hub.is_none() && manifest::install_lock().contains_key(&skill.name) {
+        hub = copy_at(path)
+            .ok()
+            .and_then(|(full, _copy)| installed_hub_dir(&full.copies));
+    }
+    Ok(SkillSheet {
+        name: skill.name,
+        copy,
+        hub,
+    })
 }
 
 /// Whether a path belongs to a vendor's shipped library. By convention that is

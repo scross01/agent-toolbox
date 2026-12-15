@@ -52,7 +52,7 @@ pub struct ManifestField {
 
 /// Read the manifest of the copy at `path`, plus its install record.
 pub fn read(path: &str) -> Result<SkillManifest, crate::error::CoreError> {
-    let (skill, copy) = match super::copy_at(path) {
+    let sheet = match super::sheet_at(path) {
         Ok(found) => found,
         // A skill the agent ships has no copy in the scan, so it is not found
         // among them: the declared built-in sources are the other place it can
@@ -62,13 +62,15 @@ pub fn read(path: &str) -> Result<SkillManifest, crate::error::CoreError> {
             None => return Err(not_a_copy),
         },
     };
-    read_found(skill, copy).map_err(crate::error::CoreError::Refused)
+    read_found(sheet).map_err(crate::error::CoreError::Refused)
 }
 
-fn read_found(
-    skill: crate::model::Skill,
-    copy: crate::model::SkillCopy,
-) -> Result<SkillManifest, String> {
+fn read_found(sheet: super::SkillSheet) -> Result<SkillManifest, String> {
+    let super::SkillSheet {
+        name: scanned,
+        copy,
+        hub,
+    } = sheet;
     if copy.broken {
         return Err(format!(
             "{} is a broken link; there is no SKILL.md to read",
@@ -85,17 +87,15 @@ fn read_found(
         .iter()
         .find(|entry| entry.key == "name")
         .map(|entry| entry.value.clone())
-        .unwrap_or_else(|| skill.name.clone());
+        .unwrap_or_else(|| scanned.clone());
     // The scan keys its fact by the directory name; the sheet shows the name
     // the file calls itself. Either key finds the same record, and the scan's
     // key wins so a mismatch cannot make the two views disagree.
     let mut installs = install_lock();
-    let installed_from = installs
-        .remove(&skill.name)
-        .or_else(|| installs.remove(&name));
+    let installed_from = installs.remove(&scanned).or_else(|| installs.remove(&name));
     let install_check = installed_from
         .as_ref()
-        .map(|source| super::check_install(source, &skill.copies));
+        .map(|source| super::check_install(source, hub.as_deref()));
     Ok(SkillManifest {
         file: paths::display(&file),
         name,
