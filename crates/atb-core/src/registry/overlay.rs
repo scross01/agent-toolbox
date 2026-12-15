@@ -1177,7 +1177,7 @@ name = "Demo Again"
 
     #[test]
     fn a_registry_file_that_does_not_parse_is_reported() {
-        let merged = with_overlay("broken", "[[skills]\npath = ");
+        let merged = with_overlay("broken-skills", "[[skills]\npath = ");
         let problems = merged.problems();
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].kind, ProblemKind::Unparseable);
