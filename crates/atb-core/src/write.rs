@@ -609,11 +609,15 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     }
 
     let mut reverted = 0;
+    let mut spent_dirs: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
     for entry in &plan {
         let backup = Path::new(&entry.backup);
         match entry.kind {
             EntryKind::Text => {
                 if !backup.is_file() {
+                    if let Some(dir) = backup.parent() {
+                        spent_dirs.insert(dir.to_path_buf());
+                    }
                     continue;
                 }
                 let content = fs::read_to_string(backup)?;
@@ -623,6 +627,9 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
                         // The edit never landed: the target still holds what the
                         // backup does. Drop the line; there is nothing to undo.
                         if current == content {
+                            if let Some(dir) = backup.parent() {
+                                spent_dirs.insert(dir.to_path_buf());
+                            }
                             continue;
                         }
                         return Err(stale_error(Path::new(&entry.target)));
@@ -630,9 +637,15 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
                 }
                 atomic_write(Path::new(&entry.target), &content)?;
                 reverted += 1;
+                if let Some(dir) = backup.parent() {
+                    spent_dirs.insert(dir.to_path_buf());
+                }
             }
             EntryKind::Moved => {
                 if fs::symlink_metadata(backup).is_err() {
+                    if let Some(dir) = backup.parent() {
+                        spent_dirs.insert(dir.to_path_buf());
+                    }
                     continue;
                 }
                 let target = Path::new(&entry.target);
@@ -650,6 +663,9 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
                 }
                 move_path(backup, target)?;
                 reverted += 1;
+                if let Some(dir) = backup.parent() {
+                    spent_dirs.insert(dir.to_path_buf());
+                }
             }
         }
     }
@@ -657,6 +673,12 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     // The plan is spent. Drop its lines so a second undo cannot replay it.
     let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
     rewrite_journal_in(data_dir, &keep)?;
+    // The plan is spent: its journal lines and its backups both go. A failed
+    // removal is not an error here (the undo itself succeeded); the rollback
+    // path has the same best-effort cleanup.
+    for dir in spent_dirs {
+        let _ = fs::remove_dir_all(dir);
+    }
     Ok(reverted)
 }
 
@@ -1337,6 +1359,23 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// A restored plan takes its backup with it; a refused undo keeps it.
+    #[test]
+    fn undo_drops_the_backup_it_restored() {
+        let dir = scratch("undo-backup");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        let applied = apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data).unwrap();
+        let backup_dir = Path::new(&applied.backup).parent().unwrap().to_path_buf();
+        assert!(backup_dir.exists());
+
+        assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 1);
+        assert!(!backup_dir.exists(), "the spent backup is removed");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// A removal plan restores every path or none: if one target is occupied
     /// again, the whole undo is refused before anything is moved back.
     #[test]
@@ -1360,6 +1399,10 @@ mod tests {
         assert!(!first.exists(), "nothing was restored before the refusal");
         assert_eq!(fs::read_to_string(&second).unwrap(), "recreated");
         assert_eq!(journal_in(&data).len(), 2, "the journal is untouched");
+        assert!(
+            Path::new(&applied.backup).exists(),
+            "a refused undo keeps the backup"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

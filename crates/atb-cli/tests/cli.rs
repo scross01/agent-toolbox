@@ -132,3 +132,58 @@ fn delegate_refuses_a_verb_the_vendor_cannot_run() {
     assert_eq!(native.status.code(), Some(0));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The shipped binary's write glue: apply journals the edit, undo restores the
+/// exact bytes and drops the backup, and a second undo says there is nothing.
+#[test]
+fn apply_then_undo_restores_the_file() {
+    let home = scratch_home("apply-undo");
+    let config = home.join(".claude.json");
+    let before = r#"{"mcpServers":{"s":{"command":"run"}}}"#;
+    std::fs::write(&config, before).unwrap();
+    let atb = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_atb"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let applied = atb(&["mcp", "--agent", "claude", "--disable", "s", "--apply"]);
+    assert_eq!(
+        applied.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_ne!(
+        std::fs::read_to_string(&config).unwrap(),
+        before,
+        "the file was edited"
+    );
+
+    let journal = atb(&["journal"]);
+    assert!(String::from_utf8_lossy(&journal.stdout).contains(".claude.json"));
+    let backups = home.join(".agent-toolbox/backups");
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+
+    let undone = atb(&["undo"]);
+    assert_eq!(undone.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        before,
+        "exact bytes restored"
+    );
+    assert_eq!(
+        std::fs::read_dir(&backups).unwrap().count(),
+        0,
+        "the backup is gone"
+    );
+
+    let again = atb(&["undo"]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&again.stderr).contains("nothing to undo"));
+
+    let _ = std::fs::remove_dir_all(&home);
+}
