@@ -18,7 +18,9 @@ pub fn severity_for(kind: FindingKind) -> Severity {
         | FindingKind::SkillDuplicate
         | FindingKind::SkillChanged
         | FindingKind::InvalidFrontmatter
-        | FindingKind::McpDivergent => Severity::Attention,
+        | FindingKind::McpDivergent
+        | FindingKind::RegistryUnparseable
+        | FindingKind::RegistryEntryRefused => Severity::Attention,
 
         FindingKind::UnusedAgent | FindingKind::PathAbsent => Severity::Note,
     }

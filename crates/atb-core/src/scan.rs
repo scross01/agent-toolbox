@@ -92,6 +92,9 @@ fn scan_with(
             extensions: extension_readout,
         },
         ignores,
+        // The overlay's refusals travel with the scan so one finding explains
+        // each edit that did not apply.
+        tables.problems().to_vec(),
         usage,
         started,
     )
@@ -122,6 +125,7 @@ fn assemble(
     mut agents: Vec<Agent>,
     readouts: Readouts,
     ignores: Ignores,
+    registry_problems: Vec<crate::registry::OverlayProblem>,
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
@@ -173,6 +177,34 @@ fn assemble(
     findings.extend(provider_readout.findings);
     findings.extend(plugin_readout.findings);
     findings.extend(hook_readout.findings);
+
+    // The registry overlay's own report: an edit that did not apply is a
+    // finding, not a silent fallback to the built-ins.
+    let registry_file = crate::config::dir().join("registry.toml");
+    for problem in &registry_problems {
+        let (kind, title) = match problem.kind {
+            crate::registry::ProblemKind::Unparseable => (
+                FindingKind::RegistryUnparseable,
+                "registry.toml could not be read",
+            ),
+            crate::registry::ProblemKind::EntryRefused => (
+                FindingKind::RegistryEntryRefused,
+                "a registry.toml entry was refused",
+            ),
+        };
+        findings.push(Finding::new(
+            FindingCategory::Agent,
+            kind,
+            title,
+            problem.message.clone(),
+            Provenance::new(
+                paths::display(&registry_file),
+                problem.line.map(|line| line as u32),
+            )
+            .with_path(registry_file.display().to_string()),
+            Some("Fix or remove the entry in ~/.config/agent-toolbox/registry.toml.".into()),
+        ));
+    }
 
     if matches!(usage.as_ref(), Some(usage) if usage.available) {
         for agent in agents.iter() {
@@ -759,6 +791,7 @@ mod tests {
                 entries: Vec::new(),
                 problem: None,
             },
+            Vec::new(),
             None,
             Instant::now(),
         );
@@ -903,5 +936,48 @@ mod tests {
                 && probe.detail.is_some()));
 
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// An overlay edit that did not apply is a finding, with its line: the
+    /// user must not have to guess whether registry.toml was read.
+    #[test]
+    fn a_broken_registry_overlay_becomes_findings() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-scan-registry-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        let dir = home.join(".config/agent-toolbox");
+        std::fs::create_dir_all(&dir).expect("fixture directories");
+
+        std::fs::write(dir.join("registry.toml"), "[[skills]\npath = ").expect("a broken overlay");
+        let snap = scan_in(&home);
+        let broken: Vec<&Finding> = snap
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::RegistryUnparseable)
+            .collect();
+        assert_eq!(broken.len(), 1, "one finding for one unreadable file");
+        assert_eq!(broken[0].severity, Severity::Attention);
+        assert!(broken[0].evidence.line.is_some(), "the line is named");
+
+        std::fs::write(
+            dir.join("registry.toml"),
+            "[[skills]]\npath = \"/etc/skills\"\nowners = [\"claude\"]\n",
+        )
+        .expect("a refused overlay");
+        let snap = scan_in(&home);
+        let refused: Vec<&Finding> = snap
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::RegistryEntryRefused)
+            .collect();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].evidence.line, Some(1));
+        std::fs::remove_dir_all(&home).ok();
     }
 }

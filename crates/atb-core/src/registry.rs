@@ -232,7 +232,7 @@ pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{
     MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES, OPAQUE_MCP_SOURCES,
 };
-pub use overlay::Merged;
+pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use plugin_sources::PLUGIN_SOURCES;
 pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
 pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};

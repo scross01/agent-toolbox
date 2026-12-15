@@ -60,6 +60,10 @@ pub enum FindingKind {
     ConfigUnrecognised,
     UnusedAgent,
     PathAbsent,
+    /// registry.toml could not be parsed; the built-in registry was used.
+    RegistryUnparseable,
+    /// One registry.toml entry was refused; the rest of the file still applied.
+    RegistryEntryRefused,
 }
 
 impl FindingKind {
@@ -77,6 +81,8 @@ impl FindingKind {
             FindingKind::ConfigUnrecognised => "shape",
             FindingKind::UnusedAgent => "unused",
             FindingKind::PathAbsent => "absent",
+            FindingKind::RegistryUnparseable => "registry",
+            FindingKind::RegistryEntryRefused => "registry entry",
         }
     }
 }

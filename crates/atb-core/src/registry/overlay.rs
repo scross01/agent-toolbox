@@ -84,6 +84,25 @@ pub struct Merged {
     plugins: Vec<PluginSource>,
     hooks: Vec<HookSource>,
     providers: Vec<ProviderSource>,
+    problems: Vec<OverlayProblem>,
+}
+
+/// One thing `registry.toml` said that this build could not use. Surfaced as a
+/// finding: a user edit that silently did nothing is the failure this type
+/// exists to prevent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayProblem {
+    /// Which finding it becomes: a whole file that did not parse, or one entry.
+    pub kind: ProblemKind,
+    /// 1-based line, when the parser can name it.
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemKind {
+    Unparseable,
+    EntryRefused,
 }
 
 impl Merged {
@@ -95,6 +114,7 @@ impl Merged {
             plugins: PLUGIN_SOURCES.to_vec(),
             hooks: HOOK_SOURCES.to_vec(),
             providers: PROVIDER_SOURCES.to_vec(),
+            problems: Vec::new(),
         }
     }
 
@@ -127,6 +147,13 @@ impl Merged {
     /// the table exists so every reader takes the scan's registry, not a global.
     pub fn providers(&self) -> &[ProviderSource] {
         &self.providers
+    }
+
+    /// What `registry.toml` said that could not be used, in file order. One
+    /// entry per refused table or unreadable file; the scan turns each into a
+    /// finding.
+    pub fn problems(&self) -> &[OverlayProblem] {
+        &self.problems
     }
 }
 
@@ -185,99 +212,249 @@ struct OverlayHook {
 
 /// Merge the built-ins with the overlay under `dir`, if any.
 pub(super) fn merge_at(dir: &Path) -> Merged {
-    let overlay = std::fs::read_to_string(dir.join("registry.toml"))
-        .ok()
-        .and_then(|text| parse(&text));
-    match overlay {
-        Some(overlay) => apply(Merged::built_in(), overlay),
-        None => Merged::built_in(),
-    }
+    let Some(text) = std::fs::read_to_string(dir.join("registry.toml")).ok() else {
+        return Merged::built_in();
+    };
+    let parsed = parse(&text);
+    let mut merged = apply(Merged::built_in(), parsed.overlay);
+    merged.problems = parsed.problems;
+    merged
 }
 
-/// Parse the file. `None` is a file this build cannot read at all, which has
-/// the same result as no file: the built-ins stand.
-fn parse(text: &str) -> Option<Overlay> {
-    let doc = DocumentMut::from_str(text).ok()?;
+/// One parse: the overlay it could read, and everything it had to refuse.
+struct Parsed {
+    overlay: Overlay,
+    problems: Vec<OverlayProblem>,
+}
+
+/// 1-based line of a byte span in the file text.
+fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> Option<usize> {
+    let span = span?;
+    let end = span.start.min(text.len());
+    Some(text.get(..end)?.matches('\n').count() + 1)
+}
+
+/// 1-based line of the `index`th `[[name]]` header, when the file text has
+/// that many. Parsed tables carry no usable span, so the header is found in
+/// the text; a file without the standard spelling reports no line.
+fn table_line(text: &str, name: &str, index: usize) -> Option<usize> {
+    let needle = format!("[[{name}]]");
+    let at = text.match_indices(&needle).nth(index)?.0;
+    Some(text.get(..at)?.matches('\n').count() + 1)
+}
+
+/// Record one refused table, with the line its header starts on.
+fn refuse(
+    problems: &mut Vec<OverlayProblem>,
+    text: &str,
+    at: (&str, usize),
+    message: impl Into<String>,
+) {
+    let (name, index) = at;
+    problems.push(OverlayProblem {
+        kind: ProblemKind::EntryRefused,
+        line: table_line(text, name, index),
+        message: message.into(),
+    });
+}
+
+/// Parse the file. A file this build cannot read at all yields no overlay and
+/// one problem: the built-ins stand, and the user is told why.
+fn parse(text: &str) -> Parsed {
+    let mut problems = Vec::new();
+    let doc = match DocumentMut::from_str(text) {
+        Ok(doc) => doc,
+        Err(error) => {
+            problems.push(OverlayProblem {
+                kind: ProblemKind::Unparseable,
+                line: line_of(text, error.span()),
+                message: format!("registry.toml does not parse: {error}"),
+            });
+            return Parsed {
+                overlay: Overlay::default(),
+                problems,
+            };
+        }
+    };
     let mut overlay = Overlay::default();
 
-    for table in tables(&doc, "agents") {
+    for (index, table) in tables(&doc, "agents").enumerate() {
         let Some(id) = string(table, "id").filter(|id| is_id(id)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("agents", index),
+                "[[agents]] needs an `id` of letters, digits, `_` or `-`",
+            );
             continue;
         };
         let Some(name) = string(table, "name").filter(|name| !name.trim().is_empty()) else {
+            refuse(
+                &mut problems,
+                text,
+                ("agents", index),
+                format!("[[agents]] `{id}` needs a `name`"),
+            );
             continue;
         };
         if overlay.agents.iter().any(|agent| agent.id == id) {
+            // The first declaration wins; a duplicate is not an error.
             continue;
+        }
+        let mut bins = Vec::new();
+        for raw in strings(table, "bins") {
+            match path_or_binary(&raw) {
+                Some(binary) => bins.push(binary),
+                None => refuse(
+                    &mut problems,
+                    text,
+                    ("agents", index),
+                    format!(
+                        "[[agents]] `{id}`: binary `{raw}` is not a name on PATH or a ~/… file"
+                    ),
+                ),
+            }
+        }
+        let mut roots = Vec::new();
+        for raw in strings(table, "roots") {
+            match home_path(&raw) {
+                Some(root) => roots.push(root),
+                None => refuse(
+                    &mut problems,
+                    text,
+                    ("agents", index),
+                    format!("[[agents]] `{id}`: root `{raw}` is not a ~/… path"),
+                ),
+            }
         }
         overlay.agents.push(OverlayAgent {
             id,
             name,
             kind: string(table, "kind").and_then(|kind| kind_of(&kind)),
-            bins: strings(table, "bins")
-                .into_iter()
-                .filter_map(|raw| path_or_binary(&raw))
-                .collect(),
-            roots: strings(table, "roots")
-                .into_iter()
-                .filter_map(|raw| home_path(&raw))
-                .collect(),
+            bins,
+            roots,
             app: string(table, "app").filter(|value| !value.is_empty()),
             linux_app: string(table, "linux_app").filter(|value| !value.is_empty()),
         });
     }
 
-    for table in tables(&doc, "mcp") {
+    for (index, table) in tables(&doc, "mcp").enumerate() {
         let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("mcp", index),
+                "[[mcp]] needs a `path` that is a ~/… path",
+            );
             continue;
         };
         let Some(format) = string(table, "format").and_then(|raw| format_of(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("mcp", index),
+                "[[mcp]] needs a known `format`",
+            );
             continue;
         };
         let owners = strings(table, "owners");
         if owners.is_empty() {
+            refuse(
+                &mut problems,
+                text,
+                ("mcp", index),
+                "[[mcp]] names no `owners`",
+            );
             continue;
         }
-        overlay.mcp.push(OverlayMcp {
+        let source = OverlayMcp {
             path,
             format,
             key: string(table, "key").unwrap_or_default(),
             owners,
             label: string(table, "label").filter(|value| !value.is_empty()),
-        });
+        };
+        // The same declaration twice is one source, not two reads.
+        if overlay.mcp.iter().any(|seen| {
+            seen.path == source.path
+                && seen.format == source.format
+                && seen.key == source.key
+                && seen.owners == source.owners
+        }) {
+            continue;
+        }
+        overlay.mcp.push(source);
     }
 
-    for table in tables(&doc, "skills") {
+    for (index, table) in tables(&doc, "skills").enumerate() {
         let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("skills", index),
+                "[[skills]] needs a `path` that is a ~/… path",
+            );
             continue;
         };
         let owners = strings(table, "owners");
         if owners.is_empty() {
+            refuse(
+                &mut problems,
+                text,
+                ("skills", index),
+                "[[skills]] names no `owners`",
+            );
             continue;
         }
-        overlay.skills.push(OverlaySkill {
+        let source = OverlaySkill {
             path,
             owners,
             label: string(table, "label").filter(|value| !value.is_empty()),
-        });
+        };
+        if overlay
+            .skills
+            .iter()
+            .any(|seen| seen.path == source.path && seen.owners == source.owners)
+        {
+            continue;
+        }
+        overlay.skills.push(source);
     }
 
-    for table in tables(&doc, "plugins") {
+    for (index, table) in tables(&doc, "plugins").enumerate() {
         let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("plugins", index),
+                "[[plugins]] needs a `path` that is a ~/… path",
+            );
             continue;
         };
         let Some(format) = string(table, "format").and_then(|raw| plugin_format_of(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("plugins", index),
+                "[[plugins]] needs a known `format`",
+            );
             continue;
         };
         let owners = strings(table, "owners");
         if owners.is_empty() {
+            refuse(
+                &mut problems,
+                text,
+                ("plugins", index),
+                "[[plugins]] names no `owners`",
+            );
             continue;
         }
         let mut keys = strings(table, "keys");
         if keys.is_empty() {
             keys.extend(string(table, "key"));
         }
-        overlay.plugins.push(OverlayPlugin {
+        let source = OverlayPlugin {
             path,
             format,
             keys,
@@ -287,34 +464,64 @@ fn parse(text: &str) -> Option<Overlay> {
             default_enabled: boolean(table, "default_enabled"),
             owners,
             label: string(table, "label").filter(|value| !value.is_empty()),
-        });
+        };
+        if overlay.plugins.iter().any(|seen| {
+            seen.path == source.path && seen.format == source.format && seen.owners == source.owners
+        }) {
+            continue;
+        }
+        overlay.plugins.push(source);
     }
 
-    for table in tables(&doc, "hooks") {
+    for (index, table) in tables(&doc, "hooks").enumerate() {
         let Some(path) = string(table, "path").and_then(|raw| home_path(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("hooks", index),
+                "[[hooks]] needs a `path` that is a ~/… path",
+            );
             continue;
         };
         let Some(format) = string(table, "format").and_then(|raw| hook_format_of(&raw)) else {
+            refuse(
+                &mut problems,
+                text,
+                ("hooks", index),
+                "[[hooks]] needs a known `format`",
+            );
             continue;
         };
         let owners = strings(table, "owners");
         if owners.is_empty() {
+            refuse(
+                &mut problems,
+                text,
+                ("hooks", index),
+                "[[hooks]] names no `owners`",
+            );
             continue;
         }
         let mut keys = strings(table, "keys");
         if keys.is_empty() {
             keys.extend(string(table, "key"));
         }
-        overlay.hooks.push(OverlayHook {
+        let source = OverlayHook {
             path,
             format,
             keys,
             owners,
             label: string(table, "label").filter(|value| !value.is_empty()),
-        });
+        };
+        if overlay.hooks.iter().any(|seen| {
+            seen.path == source.path && seen.format == source.format && seen.owners == source.owners
+        }) {
+            continue;
+        }
+        overlay.hooks.push(source);
     }
 
-    Some(overlay)
+    Parsed { overlay, problems }
 }
 
 fn apply(mut merged: Merged, overlay: Overlay) -> Merged {
@@ -508,6 +715,11 @@ fn is_id(id: &str) -> bool {
 /// A configuration path: `~/…`, with no way out and no empty tail.
 fn home_path(raw: &str) -> Option<String> {
     let raw = raw.trim();
+    // Registry paths are written with '/' on every platform (see platform.rs);
+    // a backslash is never a separator here, only a way to smuggle `..\`.
+    if raw.contains('\\') {
+        return None;
+    }
     let rest = raw.strip_prefix("~/")?;
     if rest.is_empty() {
         return None;
@@ -888,5 +1100,60 @@ name = "Demo Again"
         assert_eq!(merged.agents.len(), AGENTS.len());
         assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
         assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
+    }
+
+    #[test]
+    fn a_backslash_cannot_escape_home() {
+        for raw in ["~\\..\\evil", "~/ok\\..\\x", "~/ok\\x"] {
+            assert_eq!(home_path(raw), None, "{raw}");
+        }
+        assert_eq!(home_path("~/ok/x").as_deref(), Some("~/ok/x"));
+    }
+
+    #[test]
+    fn a_registry_file_that_does_not_parse_is_reported() {
+        let merged = with_overlay("broken", "[[skills]\npath = ");
+        let problems = merged.problems();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].kind, ProblemKind::Unparseable);
+        assert!(problems[0].line.is_some(), "the parser names a line");
+        assert!(
+            problems[0].message.contains("does not parse"),
+            "{}",
+            problems[0].message
+        );
+        // The built-ins still stand.
+        assert!(!merged.agents().is_empty());
+    }
+
+    #[test]
+    fn a_refused_entry_is_reported_with_its_line() {
+        let merged = with_overlay(
+            "refused-entry",
+            "[[skills]]\npath = \"/etc/skills\"\nowners = [\"claude\"]\n",
+        );
+        let problems = merged.problems();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].kind, ProblemKind::EntryRefused);
+        assert_eq!(problems[0].line, Some(1));
+        assert!(
+            problems[0].message.contains("[[skills]]"),
+            "{}",
+            problems[0].message
+        );
+    }
+
+    #[test]
+    fn a_source_declared_twice_is_read_once() {
+        let merged = with_overlay(
+            "twice",
+            "[[skills]]\npath = \"~/.demo/dup\"\nowners = [\"claude\"]\n\n[[skills]]\npath = \"~/.demo/dup\"\nowners = [\"claude\"]\n",
+        );
+        let seen = merged
+            .skills()
+            .iter()
+            .filter(|source| source.path.raw == "~/.demo/dup")
+            .count();
+        assert_eq!(seen, 1, "the same declaration is one source");
     }
 }
