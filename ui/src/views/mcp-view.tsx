@@ -4,7 +4,7 @@ import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { shortName } from "../format";
 import { Lamp } from "../lamps";
-import { divergenceFields, indexServers, portState, type PortState } from "../mcp-parts";
+import { divergenceFields, indexServers, portSelected, portState, portTarget, type PortState } from "../mcp-parts";
 import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
@@ -30,27 +30,6 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   const index = useMemo(() => indexServers(snapshot.mcp), [snapshot.mcp]);
   const declaredIn = (name: string, agentId: string) =>
     index.get(`${name}:${agentId}`) ?? [];
-
-  /// The row a port stands for. A selection that already names a file keeps it,
-  /// so the cell does not jump to the other declaration while the panel is open.
-  const lookup = (name: string, agentId: string) => {
-    const rows = declaredIn(name, agentId);
-    if (selection?.kind === "server" && selection.name === name && selection.agent === agentId) {
-      return rows.find((server) => server.source.file === selection.file) ?? rows[0];
-    }
-    return rows[0];
-  };
-
-  /// The matrix draws one port per agent and name. A file separates the panel's
-  /// target from its sibling declaration, so a port is marked only for its own.
-  const isSelected = (server?: McpServer) =>
-    Boolean(
-      server &&
-        selection?.kind === "server" &&
-        selection.name === server.name &&
-        selection.agent === server.agent &&
-        selection.file === server.source.file,
-    );
 
   const agentSelected = (agentId: string) =>
     selection?.kind === "agent" && selection.id === agentId;
@@ -126,7 +105,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
       ) {
         return;
       }
-      if (!lookup(names[row], agents[column].id)) continue;
+      if (declaredIn(names[row], agents[column].id).length === 0) continue;
       const port = Array.from(
         tableRef.current?.querySelectorAll<HTMLButtonElement>(".port") ?? [],
       ).find(
@@ -243,7 +222,13 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                     ) : null}
                   </th>
                   {agents.map((agent) => {
-                    const server = lookup(name, agent.id);
+                    const selectedFile =
+                      selection?.kind === "server" &&
+                      selection.name === name &&
+                      selection.agent === agent.id
+                        ? selection.file
+                        : undefined;
+                    const server = portTarget(declaredIn(name, agent.id), selectedFile);
                     const state: PortState = portState(server, divergent.has(name));
                     const word =
                       state === "wired"
@@ -257,10 +242,10 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       <td
                         className="port-cell"
                         key={agent.id}
-                        ref={isSelected(server) ? reveal : undefined}
+                        ref={portSelected(server, selection) ? reveal : undefined}
                       >
                         <button
-                          className={`port ${state} ${isSelected(server) ? "selected" : ""}`}
+                          className={`port ${state} ${portSelected(server, selection) ? "selected" : ""}`}
                           data-name={name}
                           data-agent={agent.id}
                           aria-label={`${name}, ${agent.name}, ${word}${

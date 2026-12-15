@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { TRANSPORT_WORD } from "./format";
 import { PowerIcon, TrashIcon } from "./icons";
 import { groupByPath, PathRow } from "./mono";
-import type { McpServer } from "./types";
+import type { McpServer, Selection } from "./types";
 
 /// Every declaration of one server name for one agent, keyed `${name}:${agent}`.
 /// The matrix asks this once per cell and once per arrow-key step, so it is
@@ -108,6 +108,28 @@ export function portState(server: McpServer | undefined, divergent: boolean): Po
   if (!server) return "absent";
   if (!server.enabled) return "disabled";
   return divergent ? "divergent" : "wired";
+}
+
+/// The row a port stands for. A selection that names this cell keeps its file,
+/// so the port does not jump to the other declaration while the panel is open;
+/// an unknown file falls back to the first declaration.
+export function portTarget(rows: McpServer[], selectedFile: string | undefined): McpServer | undefined {
+  if (selectedFile !== undefined) {
+    return rows.find((server) => server.source.file === selectedFile) ?? rows[0];
+  }
+  return rows[0];
+}
+
+/// A port is marked only for the declaration the panel is showing: same name,
+/// same agent, same file.
+export function portSelected(server: McpServer | undefined, selection: Selection | null): boolean {
+  return Boolean(
+    server &&
+      selection?.kind === "server" &&
+      selection.name === server.name &&
+      selection.agent === server.agent &&
+      selection.file === server.source.file,
+  );
 }
 
 /// The fields on which the core found the declarations differ. The comparison
