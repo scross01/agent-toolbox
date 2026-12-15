@@ -134,7 +134,9 @@ pub(crate) fn run(
         {
             println!(
                 "{}  {} ({}, no longer in this scan)",
-                entry.id, entry.title, entry.file
+                sanitized(&entry.id),
+                sanitized(&entry.title),
+                sanitized(&entry.file)
             );
         }
         if listed == 0 && snap.ignored_findings.is_empty() {
@@ -157,7 +159,10 @@ pub(crate) fn run(
 /// included, so a second toggle of the same row finds it.
 fn ignore_one(snap: &Snapshot, id: &str, json: bool, p: &Paint) -> i32 {
     let Some(finding) = snap.findings.iter().find(|finding| finding.id == id) else {
-        eprintln!("atb: no finding with id {id}; atb doctor --json lists the ids");
+        eprintln!(
+            "atb: no finding with id {}; atb doctor --json lists the ids",
+            sanitized(id)
+        );
         return 3;
     };
     let request = IgnoreRequest {
@@ -183,7 +188,7 @@ fn ignore_one(snap: &Snapshot, id: &str, json: bool, p: &Paint) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!("atb: {}", sanitized(&error.to_string()));
             3
         }
     }
@@ -195,7 +200,7 @@ fn unignore_one(id: &str, json: bool, p: &Paint) -> i32 {
     let entries = match ignore::load() {
         Ok(entries) => entries,
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!("atb: {}", sanitized(&error.to_string()));
             return 3;
         }
     };
@@ -226,7 +231,7 @@ fn unignore_one(id: &str, json: bool, p: &Paint) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("atb: {error}");
+            eprintln!("atb: {}", sanitized(&error.to_string()));
             3
         }
     }

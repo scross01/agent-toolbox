@@ -194,7 +194,7 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
         Err(error) => {
             eprintln!(
                 "atb: {}",
-                atb_core::secrets::redact_text(&error.to_string())
+                sanitized(&atb_core::secrets::redact_text(&error.to_string()))
             );
             return 3;
         }
@@ -205,7 +205,10 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
             Some(vendor) if delegable(change) => {
                 if !edit::delegation_allowed(agent_id, name, file) {
                     eprintln!(
-                        "atb: `{name}` is not declared exactly once for {agent_id}; {vendor} cannot pick a file, so edit the config instead"
+                        "atb: `{}` is not declared exactly once for {}; {} cannot pick a file, so edit the config instead",
+                        sanitized(name),
+                        sanitized(agent_id),
+                        sanitized(vendor)
                     );
                     return 3;
                 }
@@ -216,12 +219,14 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
                 // and a row's values are redacted here. Enabling must not write
                 // `⟨redacted⟩` into a config, so it stays a native edit.
                 eprintln!(
-                    "atb: {vendor} cannot change a server by name without its definition; editing the config instead"
+                    "atb: {} cannot change a server by name without its definition; editing the config instead",
+                    sanitized(vendor)
                 );
             }
             None => {
                 eprintln!(
-                    "atb: {agent_id} has no vendor CLI for MCP; falling back to a native edit"
+                    "atb: {} has no vendor CLI for MCP; falling back to a native edit",
+                    sanitized(agent_id)
                 );
             }
         }
@@ -246,7 +251,7 @@ fn delegate_delete(
             emit_json(&view_json(&view, false, None, None));
         } else {
             print_plan(&view, p);
-            println!("$ {vendor} mcp remove {name}");
+            println!("$ {} mcp remove {}", sanitized(vendor), sanitized(name));
             println!(
                 "{}",
                 p.dim("Dry run. Re-run with --apply to run it (a backup is kept and `atb undo` reverts it).")
@@ -260,7 +265,7 @@ fn delegate_delete(
         Err(error) => {
             eprintln!(
                 "atb: {}",
-                atb_core::secrets::redact_text(&error.to_string())
+                sanitized(&atb_core::secrets::redact_text(&error.to_string()))
             );
             return 3;
         }
@@ -268,7 +273,11 @@ fn delegate_delete(
     let code = run_delegated(vendor, &["mcp", "remove", name], json);
     if code != 0 {
         if let Err(error) = guard.rollback() {
-            eprintln!("atb: could not restore the file after {vendor} failed: {error}");
+            eprintln!(
+                "atb: could not restore the file after {} failed: {}",
+                sanitized(vendor),
+                sanitized(&error.to_string())
+            );
         }
         return code;
     }
@@ -279,7 +288,8 @@ fn delegate_delete(
             } else {
                 eprintln!(
                     "atb: applied · journal {} · backup {}",
-                    applied.id, applied.backup
+                    sanitized(&applied.id),
+                    sanitized(&applied.backup)
                 );
             }
             0
@@ -287,7 +297,7 @@ fn delegate_delete(
         Err(error) => {
             eprintln!(
                 "atb: {}",
-                atb_core::secrets::redact_text(&error.to_string())
+                sanitized(&atb_core::secrets::redact_text(&error.to_string()))
             );
             3
         }
@@ -328,7 +338,8 @@ pub(crate) fn show_and_apply(
                 print_plan(&view, p);
                 eprintln!(
                     "atb: applied · journal {} · backup {}",
-                    applied.id, applied.backup
+                    sanitized(&applied.id),
+                    sanitized(&applied.backup)
                 );
             }
             0
@@ -338,7 +349,7 @@ pub(crate) fn show_and_apply(
                 let detail = atb_core::secrets::redact_text(&error.to_string());
                 emit_json(&view_json(&view, false, None, Some(&detail)));
             }
-            eprintln!("atb: {error}");
+            eprintln!("atb: {}", sanitized(&error.to_string()));
             3
         }
     }
@@ -415,10 +426,11 @@ fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
         .collect();
     // With `--json` stdout carries the envelope alone; the command line is for
     // a reader, so it goes to stderr.
+    let shown = sanitized(&shown.join(" "));
     if json {
-        eprintln!("$ {}", shown.join(" "));
+        eprintln!("$ {shown}");
     } else {
-        println!("$ {}", shown.join(" "));
+        println!("$ {shown}");
     }
     match std::process::Command::new(program).args(args).status() {
         Ok(status) if status.success() => vendor_exit(status.code()),
@@ -428,12 +440,17 @@ fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
                 .map(|code| code.to_string())
                 .unwrap_or_else(|| "on a signal".into());
             eprintln!(
-                "atb: {program} exited {code} (the vendor's code is not an atb finding severity)"
+                "atb: {} exited {code} (the vendor's code is not an atb finding severity)",
+                sanitized(program)
             );
             vendor_exit(status.code())
         }
         Err(e) => {
-            eprintln!("atb: cannot run {program}: {e}");
+            eprintln!(
+                "atb: cannot run {}: {}",
+                sanitized(program),
+                sanitized(&e.to_string())
+            );
             vendor_exit(None)
         }
     }
