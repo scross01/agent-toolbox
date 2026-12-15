@@ -261,10 +261,18 @@ fn route(
         Some((path, _query)) => path,
         None => request.path.as_str(),
     };
+    // One spelling for the gate, the route match and the static server: a
+    // browser may send `//snapshot.json` or `/./snapshot.json` for the same file.
+    let path = normalise_path(path);
+    let path = path.as_str();
     // The token is the process boundary: a local process that did not read the
     // startup line is not this user in this session. Every API route and the
     // snapshot the static build reads sit behind it.
-    let protected = path.starts_with("/api/") || path == "/snapshot.json";
+    let protected = path.starts_with("/api/")
+        || path
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("snapshot.json"));
     if protected && !authorised(request.authorization.as_deref(), token) {
         return (
             401,
@@ -533,6 +541,29 @@ fn authorised(authorization: Option<&str>, token: &str) -> bool {
         == 0
 }
 
+/// The request path the gate and the static server both use: empty and `.`
+/// segments are dropped (a browser or curl may send `//` or `/.`), `..` is
+/// kept so the static server can refuse it, and a trailing slash survives.
+fn normalise_path(path: &str) -> String {
+    let trailing = path.len() > 1 && path.ends_with('/');
+    let mut out = String::from("/");
+    let mut first = true;
+    for segment in path.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if !first {
+            out.push('/');
+        }
+        out.push_str(segment);
+        first = false;
+    }
+    if trailing && out != "/" {
+        out.push('/');
+    }
+    out
+}
+
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
     let rel = if path == "/" {
         "index.html".to_string()
@@ -648,7 +679,8 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::{
-        authorised, host_allowed, journal_response, new_token, serve_static, undo_response,
+        authorised, host_allowed, journal_response, new_token, normalise_path, serve_static,
+        undo_response,
     };
 
     /// One capability and the name it has on each shell. Both shells call the
@@ -912,6 +944,16 @@ mod tests {
         let mut unauth = request("GET", "/snapshot.json", b"");
         unauth.authorization = None;
         assert_eq!(status(&unauth), 401, "the snapshot needs the token");
+        // A snapshot file exists, so a 200 here would be a real read, not a fallback.
+        std::fs::write(dir.join("snapshot.json"), "{}").unwrap();
+        for alias in ["//snapshot.json", "/./snapshot.json", "/Snapshot.json"] {
+            let mut aliased = request("GET", alias, b"");
+            aliased.authorization = None;
+            assert_eq!(status(&aliased), 401, "{alias} reaches the same file");
+        }
+        let mut authorised = request("GET", "//snapshot.json", b"");
+        authorised.authorization = Some("Bearer tok".into());
+        assert_eq!(status(&authorised), 200, "the token still opens it");
         assert_eq!(status(&request("GET", "/api/health", b"")), 200);
 
         let mut evil_host = request("GET", "/", b"");
@@ -1024,6 +1066,20 @@ mod tests {
             serde_json::from_str(&read("../../src-tauri/tauri.conf.json"))
                 .expect("the Tauri config parses");
         assert_eq!(config["app"]["security"]["csp"], super::CSP);
+    }
+
+    /// The gate and the static server see one canonical spelling.
+    #[test]
+    fn the_served_path_is_normalised_once() {
+        for (raw, want) in [
+            ("//snapshot.json", "/snapshot.json"),
+            ("/./snapshot.json", "/snapshot.json"),
+            ("/a//b/", "/a/b/"),
+            ("/", "/"),
+            ("/../x", "/../x"),
+        ] {
+            assert_eq!(normalise_path(raw), want, "{raw}");
+        }
     }
 
     /// A link in the UI folder cannot read a file outside it.
