@@ -221,6 +221,39 @@ pub fn save_agentsview_token_at(raw: &str, file: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot write {}: {error}", paths::display(file)))
 }
 
+/// Split an authority into its host and optional port. `None` when it is not
+/// `host`, `host:port`, `[v6]` or `[v6]:port`: an unbracketed IPv6 address is
+/// refused because its last group cannot be told from a port.
+fn host_and_port(authority: &str) -> Option<(&str, Option<u16>)> {
+    let (host, port) = if authority.starts_with('[') {
+        let close = authority.find(']')?;
+        let tail = &authority[close + 1..];
+        let port = if tail.is_empty() {
+            None
+        } else {
+            Some(tail.strip_prefix(':')?)
+        };
+        (&authority[..=close], port)
+    } else if authority.matches(':').count() > 1 {
+        return None;
+    } else if let Some((host, port)) = authority.split_once(':') {
+        (host, Some(port))
+    } else {
+        (authority, None)
+    };
+    if host.is_empty() {
+        return None;
+    }
+    match port {
+        None => Some((host, None)),
+        Some(text) => text
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port > 0)
+            .map(|port| (host, Some(port))),
+    }
+}
+
 /// Accept only a loopback `http://host[:port]` endpoint; Agents View is never
 /// read across the network and this build does not speak TLS.
 pub fn normalize_url(raw: &str) -> Result<String, String> {
@@ -238,14 +271,15 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
     if authority.contains('/') {
         return Err("the endpoint is host and port only, without a path".into());
     }
-    let loopback = ["127.0.0.1", "localhost", "[::1]"].iter().any(|host| {
-        authority == *host
-            || authority
-                .strip_prefix(host)
-                .map(|rest| rest.starts_with(':'))
-                .unwrap_or(false)
-    });
-    if !loopback {
+    if authority.contains('@') {
+        return Err("the endpoint is a host and port, without credentials".into());
+    }
+    let Some((host, _port)) = host_and_port(authority) else {
+        return Err(format!(
+            "the endpoint is a host and port, such as {DEFAULT_AGENTSVIEW_URL}"
+        ));
+    };
+    if !["127.0.0.1", "localhost", "[::1]"].contains(&host) {
         return Err("Agents View is only read on loopback (127.0.0.1, localhost or [::1]).".into());
     }
     Ok(format!("http://{authority}"))
@@ -373,5 +407,22 @@ mod tests {
         assert!(normalize_url("http://127.0.0.1.evil.com").is_err());
         assert!(normalize_url("http://127.0.0.1:8080/api").is_err());
         assert!(normalize_url("").is_err());
+    }
+
+    /// The authority is a host and port: credentials before an `@` would make
+    /// the loopback prefix a lie, and a port that is not a number is refused
+    /// here rather than saved and rejected later.
+    #[test]
+    fn refuses_credentials_and_a_bad_port() {
+        assert!(normalize_url("http://localhost:8080@evil.example").is_err());
+        assert!(normalize_url("http://localhost:notaport").is_err());
+        assert!(normalize_url("http://localhost:").is_err());
+        assert!(normalize_url("http://[::1]junk").is_err());
+        // A bare IPv6 address cannot say where the address ends and a port starts.
+        assert!(normalize_url("http://::1").is_err());
+        assert!(normalize_url("http://[::1]:8080").is_ok());
+        assert!(normalize_url("http://[::1]").is_ok());
+        assert!(normalize_url("http://localhost").is_ok());
+        assert!(normalize_url("http://127.0.0.1:1").is_ok());
     }
 }

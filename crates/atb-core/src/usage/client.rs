@@ -68,10 +68,7 @@ fn connect(addr: &str) -> Result<TcpStream, HttpErr> {
     // that resolves off-machine receive it. `localhost` can resolve to `::1`
     // first while the daemon listens on `127.0.0.1`, so try each candidate.
     let mut last_error = None;
-    for candidate in addr.to_socket_addrs()? {
-        if !candidate.ip().is_loopback() {
-            continue;
-        }
+    for candidate in loopback_only(addr.to_socket_addrs()?) {
         match TcpStream::connect_timeout(&candidate, TIMEOUT) {
             Ok(stream) => {
                 // The connect timeout covers only the handshake. A listener that
@@ -87,6 +84,14 @@ fn connect(addr: &str) -> Result<TcpStream, HttpErr> {
     Err(last_error.map(HttpErr::from).unwrap_or_else(|| {
         HttpErr::other("the endpoint does not resolve to a loopback address; no token was sent")
     }))
+}
+
+/// The addresses a token may be sent to: loopback only. Pulled out of
+/// `connect` so the filter is tested on literals, with no DNS or socket.
+fn loopback_only<I: Iterator<Item = std::net::SocketAddr>>(addrs: I) -> Vec<std::net::SocketAddr> {
+    addrs
+        .filter(|candidate| candidate.ip().is_loopback())
+        .collect()
 }
 
 /// The declared body size of the response, in bytes. Agents View answers in
@@ -161,6 +166,70 @@ impl From<io::Error> for HttpErr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::SocketAddr;
+
+    #[test]
+    fn only_loopback_addresses_can_receive_the_token() {
+        let addrs = ["127.0.0.1:1", "192.0.2.1:1", "[::1]:1"]
+            .map(|addr| addr.parse::<SocketAddr>().expect("a socket address"));
+        assert_eq!(
+            loopback_only(addrs.into_iter()),
+            vec![
+                "127.0.0.1:1".parse::<SocketAddr>().unwrap(),
+                "[::1]:1".parse::<SocketAddr>().unwrap(),
+            ],
+            "the order is kept and only the off-machine address is dropped"
+        );
+    }
+
+    /// One request against a fake daemon: the answer is parsed, and the bytes
+    /// the daemon received carry the path and the bearer token.
+    #[test]
+    fn a_request_carries_the_path_and_the_bearer_token() {
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+        let addr = listener.local_addr().expect("its address");
+        let (sent, captured) = mpsc::channel();
+        let daemon = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("one connection");
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                match stream.read(&mut byte) {
+                    Ok(1) => request.push(byte[0]),
+                    _ => break,
+                }
+            }
+            sent.send(String::from_utf8_lossy(&request).into_owned())
+                .ok();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .expect("the answer");
+        });
+
+        let (status, body) =
+            http_get(&addr.to_string(), "/api/ping", Some("tok")).expect("an answer");
+        // No sleep: the daemon sends the request before it answers.
+        let request = captured
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the captured request");
+        daemon.join().expect("the daemon thread");
+
+        assert_eq!(status, 200);
+        assert_eq!(body, serde_json::json!({}));
+        assert!(request.contains("GET /api/ping HTTP/1.1"), "{request}");
+        assert!(request.contains("Authorization: Bearer tok"), "{request}");
+    }
+
+    /// TEST-NET-1 is a parsed literal, so the filter refuses it without DNS or
+    /// a listener: the failure is the filter's, not the network's.
+    #[test]
+    fn a_non_loopback_endpoint_is_refused_before_a_request() {
+        let error = connect("192.0.2.1:1").expect_err("no loopback address");
+        assert!(error.to_string().contains("no token was sent"), "{error}");
+    }
 
     #[test]
     fn a_chunk_extension_and_a_trailer_do_not_lose_the_body() {

@@ -127,17 +127,60 @@ pub(crate) enum NodRead {
     Unreadable(String),
 }
 
+/// Whether a pid file's process may receive Nod's database password: it must
+/// be alive and belong to this user.
+fn pid_trusted(alive: bool, owned: bool) -> bool {
+    alive && owned
+}
+
+/// A zero signal only checks that the process exists. `EPERM` means it exists
+/// under another user, which is not Nod's server: refused like a dead pid.
+#[cfg(unix)]
+fn pid_alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// The pid file must belong to this user: another user's file can name any pid.
+#[cfg(unix)]
+fn pid_file_owned(pid_file: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(pid_file)
+        .map(|metadata| metadata.uid() == unsafe { libc::geteuid() })
+        .unwrap_or(false)
+}
+
 /// Connect to Nod's local-profile PostgreSQL server, read-only in spirit:
 /// the app owns that server, so this only asks, starts nothing, and writes
 /// nothing. Shared by the MCP reader and the model-provider reader, which
 /// read different tables of the same database. A server that is not
 /// listening is `NotRunning`, never a fault.
+///
+/// The pid in `postmaster.pid` is checked before the password is sent. That
+/// closes the stale-pid case (a crash or `kill -9` leaves the file behind);
+/// the gap between the check and the connect remains, because the postgres
+/// client does not expose the socket peer to authenticate it.
 pub(crate) fn nod_connect(data_dir: &std::path::Path) -> Result<postgres::Client, NodRead> {
     let pid_file = data_dir.join("postmaster.pid");
-    let Ok(pid) = std::fs::read_to_string(&pid_file) else {
+    let Ok(text) = std::fs::read_to_string(&pid_file) else {
         return Err(NodRead::NotRunning);
     };
-    let Some(port) = pid
+    let Some(pid) = text
+        .lines()
+        .next()
+        .and_then(|line| line.trim().parse::<i32>().ok())
+        .filter(|pid| *pid > 0)
+    else {
+        return Err(NodRead::NotRunning);
+    };
+    #[cfg(unix)]
+    let (alive, owned) = (pid_alive(pid), pid_file_owned(&pid_file));
+    // The liveness check is unix-only: elsewhere the pid file is trusted as read.
+    #[cfg(not(unix))]
+    let (alive, owned) = (true, true);
+    if !pid_trusted(alive, owned) {
+        return Err(NodRead::NotRunning);
+    }
+    let Some(port) = text
         .lines()
         .nth(3)
         .and_then(|line| line.trim().parse::<u16>().ok())
@@ -1372,6 +1415,17 @@ mod tests {
     fn a_nod_connection_that_needs_signing_in_is_disabled() {
         let entry = nod_entry(&nod_paths("mcp"), false).expect("an entry");
         assert!(!entry.enabled);
+    }
+
+    #[test]
+    fn a_nod_pid_is_trusted_only_when_it_is_alive_and_ours() {
+        // Alive and this user's: the only verdict that connects.
+        assert!(pid_trusted(true, true));
+        // A stale pid file left by a crash: nothing is running there.
+        assert!(!pid_trusted(false, true));
+        // A live process under another user: not Nod's server.
+        assert!(!pid_trusted(true, false));
+        assert!(!pid_trusted(false, false));
     }
 
     #[test]

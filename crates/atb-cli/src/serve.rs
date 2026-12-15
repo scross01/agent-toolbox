@@ -521,7 +521,19 @@ fn host_allowed(host: Option<&str>, port: u16) -> bool {
 /// This run's token, from the bearer header the page sends. Pure, so the rule
 /// is tested without a socket.
 fn authorised(authorization: Option<&str>, token: &str) -> bool {
-    authorization.is_some_and(|value| value == format!("Bearer {token}"))
+    let Some(value) = authorization else {
+        return false;
+    };
+    let expected = format!("Bearer {token}");
+    if value.len() != expected.len() {
+        return false;
+    }
+    // Fold every byte so the time does not depend on the matching prefix.
+    value
+        .bytes()
+        .zip(expected.bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+        == 0
 }
 
 fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
@@ -795,6 +807,10 @@ mod tests {
         assert!(!authorised(Some("Bearer u"), "t"));
         assert!(!authorised(Some("Bearer tt"), "t"));
         assert!(!authorised(Some("t"), "t"));
+        // The right prefix with a wrong last byte is refused: the compare reads
+        // every byte, it does not stop at the first difference.
+        assert!(!authorised(Some("Bearer u"), "v"));
+        assert!(!authorised(Some("Bearer tok"), "toj"));
     }
 
     /// The routes take their data directory so this runs on a scratch journal,
