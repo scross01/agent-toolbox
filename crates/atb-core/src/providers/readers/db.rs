@@ -419,6 +419,13 @@ pub(in crate::providers) fn read_cursor_db(
         } else {
             "cursor-custom".to_string()
         };
+        // The account blob carries ids, an email and fields the vendor may
+        // add; quote only what the row uses, never the blob itself.
+        let snippet_obj = serde_json::json!({
+            "provider": &name,
+            "openAIBaseUrl": &declared,
+            "credential": "present",
+        });
         out.push(plain_decl(
             agent,
             name.clone(),
@@ -428,7 +435,7 @@ pub(in crate::providers) fn read_cursor_db(
             false,
             provenance(display, path, None),
             Vec::new(),
-            db_snippet(value),
+            db_snippet(&snippet_obj),
         ));
     }
     Ok(out)

@@ -487,19 +487,28 @@ pub fn line_of(src: &str, offset: usize) -> Option<u32> {
     Some(src[..offset].bytes().filter(|b| *b == b'\n').count() as u32 + 1)
 }
 
-/// The offset of the key named `name` (its opening quote), skipping strings
-/// that are values and text inside comments, so a description that mentions
-/// the name cannot point a row at the wrong entry. `None` when no key has it.
+/// The offset of the shallowest key named `name` (its opening quote),
+/// skipping strings that are values and text inside comments: a description
+/// that mentions the name is not a key, and a nested `env` entry with the same
+/// name cannot point a row at another server. The first key at the smallest
+/// depth wins; `None` when no key has it.
 pub fn key_offset(src: &str, name: &str) -> Option<usize> {
     let b = src.as_bytes();
+    let mut depth = 0usize;
+    // (depth, offset) of the best match so far: shallower always wins, a tie
+    // keeps the earlier key.
+    let mut best: Option<(usize, usize)> = None;
     let mut i = 0;
     while i < b.len() {
         match b[i] {
             b'"' => {
                 let end = string_end(b, i)?;
                 let after = skip_ws_comments(b, end + 1);
-                if &src[i + 1..end] == name && b.get(after) == Some(&b':') {
-                    return Some(i);
+                if &src[i + 1..end] == name
+                    && b.get(after) == Some(&b':')
+                    && best.is_none_or(|(best_depth, _)| depth < best_depth)
+                {
+                    best = Some((depth, i));
                 }
                 i = end + 1;
             }
@@ -515,10 +524,18 @@ pub fn key_offset(src: &str, name: &str) -> Option<usize> {
                 }
                 i = (i + 2).min(b.len());
             }
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
             _ => i += 1,
         }
     }
-    None
+    best.map(|(_, offset)| offset)
 }
 
 /// The extent of the value whose key starts at `offset` (the key's opening
@@ -627,6 +644,25 @@ mod tests {
         let at = key_offset(src, "s").unwrap();
         assert_eq!(&src[at..at + 3], "\"s\"");
         assert_eq!(key_offset(src, "missing"), None);
+    }
+
+    /// A server's own key is shallower than a same-named key inside another
+    /// server's `env`, so the row quotes its own declaration.
+    #[test]
+    fn a_nested_same_name_key_cannot_win() {
+        let src = r#"{"mcpServers":{"other":{"env":{"github":"x"}},"github":{"command":"gh"}}}"#;
+        let offset = key_offset(src, "github").expect("found");
+        let span = value_span_at(src, offset).expect("a value");
+        let quoted = &src[span];
+        assert!(quoted.contains("\"command\""), "{quoted}");
+    }
+
+    /// Two matches at the same depth keep the first one.
+    #[test]
+    fn an_equal_depth_match_keeps_the_first() {
+        let src = r#"[{"github":{"command":"first"}},{"github":{"command":"second"}}]"#;
+        let offset = key_offset(src, "github").expect("found");
+        assert_eq!(offset, src.find("\"github\"").expect("the first key"));
     }
 
     const DOC: &str = r#"{

@@ -951,6 +951,28 @@ fn cursor_reader_reads_its_schema_and_redacts_keys() {
     assert!(!text.contains("sk-fixture-cursor-123456"), "{text}");
 }
 
+/// Cursor's account blob carries fields the row never uses (an email, and
+/// whatever the vendor adds next); the declaration quotes a summary instead.
+#[test]
+fn cursor_snippet_summarises_the_account_blob() {
+    let (dir, db) = vscdb(
+        "cursor-summary",
+        &[(
+            "workbench.applicationUser.settings",
+            r#"{"ai":{"baseUrl":"https://llm.example.com/v1","openAIBaseUrl":"https://llm.example.com/v1"},"email":"person@example.com","futureField":"value-not-in-the-row"}"#,
+        )],
+    );
+    let decls = read_cursor_db("cursor", &db, "~/.cursor/state.vscdb").expect("cursor reads");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(decls.len(), 1);
+    let snippet = &decls[0].decl.snippet;
+    assert!(snippet.contains("https://llm.example.com/v1"), "{snippet}");
+    assert!(snippet.contains("credential"), "{snippet}");
+    assert!(!snippet.contains("person@example.com"), "{snippet}");
+    assert!(!snippet.contains("value-not-in-the-row"), "{snippet}");
+}
+
 #[test]
 fn roo_reader_reads_its_schema_and_redacts_keys() {
     let (dir, db) = vscdb(
@@ -1220,4 +1242,40 @@ fn a_whole_scan_reads_raycast() {
         !json.contains("sk-live-99887766"),
         "the key crossed the boundary"
     );
+}
+
+/// A JSON MCP server's row quotes its own declaration even when another
+/// server's `env` holds a key with the same name: `key_offset` picks the
+/// shallowest match, so provenance cannot point at the other server.
+#[test]
+fn a_json_mcp_row_quotes_its_own_key_not_a_nested_one() {
+    let root = std::env::temp_dir().join(format!(
+        "atb-scan-mcp-provenance-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("scratch home");
+    std::fs::write(
+        root.join(".claude.json"),
+        r#"{"mcpServers":{"other":{"env":{"github":"x"}},"github":{"command":"gh"}}}"#,
+    )
+    .expect("the mcp config");
+
+    let snap = crate::scan::scan_in(&root);
+    std::fs::remove_dir_all(&root).ok();
+
+    let github: Vec<&crate::model::McpServer> = snap
+        .mcp
+        .iter()
+        .filter(|server| server.name == "github")
+        .collect();
+    assert!(!github.is_empty(), "the server is read");
+    for server in github {
+        assert!(server.snippet.contains("\"command\""), "{}", server.snippet);
+        assert!(!server.snippet.contains("\"x\""), "{}", server.snippet);
+    }
 }
