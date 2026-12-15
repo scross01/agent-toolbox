@@ -66,7 +66,7 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
         return edit_skill(path, true, apply, json, p);
     }
 
-    let snap = scan::scan();
+    let snap = scan::scan_scoped(scan::ReadScope::SKILLS);
     let filtered = agent.is_some();
     let skills: Vec<&Skill> = snap
         .skills

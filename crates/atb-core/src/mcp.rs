@@ -26,6 +26,7 @@ use crate::model::{
 };
 use crate::registry::{self, McpDbKind, McpFormat};
 
+#[derive(Default)]
 pub struct McpReadout {
     pub servers: Vec<McpServer>,
     pub findings: Vec<Finding>,

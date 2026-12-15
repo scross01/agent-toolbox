@@ -5,7 +5,7 @@ use atb_core::model::Hook;
 use atb_core::scan;
 
 pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
-    let snap = scan::scan();
+    let snap = scan::scan_scoped(scan::ReadScope::HOOKS);
     let filtered = agent.is_some();
     let hooks: Vec<&Hook> = snap
         .hooks

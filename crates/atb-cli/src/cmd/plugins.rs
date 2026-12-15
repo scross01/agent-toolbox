@@ -5,7 +5,7 @@ use atb_core::model::Plugin;
 use atb_core::scan;
 
 pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
-    let snap = scan::scan();
+    let snap = scan::scan_scoped(scan::ReadScope::PLUGINS);
     let filtered = agent.is_some();
     let plugins: Vec<&Plugin> = snap
         .plugins

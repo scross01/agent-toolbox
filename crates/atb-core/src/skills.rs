@@ -34,12 +34,14 @@ use self::toggles::{
     read_skill_overrides, read_vibe_filters, skill_disabled, ToggleRead, ToggleSet,
 };
 
+#[derive(Default)]
 pub struct SkillsReadout {
     pub skills: Vec<Skill>,
     pub findings: Vec<Finding>,
     pub probes: Vec<Probe>,
 }
 
+#[derive(Default)]
 pub struct BuiltInReadout {
     pub skills: Vec<BuiltInSkill>,
     pub findings: Vec<Finding>,

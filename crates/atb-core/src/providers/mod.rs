@@ -38,6 +38,7 @@ use readers::*;
 pub use endpoint::{canonical_endpoint, normalize_endpoint};
 pub use pipeline::{read_all, read_all_with};
 
+#[derive(Default)]
 pub struct ProviderReadout {
     /// Providers grouped by normalised endpoint (or declared name).
     pub providers: Vec<ModelProvider>,

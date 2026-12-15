@@ -6,7 +6,7 @@ use atb_core::scan;
 use std::collections::BTreeMap;
 
 pub(crate) fn run(agent: Option<String>, json: bool, p: &Paint) -> i32 {
-    let snap = scan::scan();
+    let snap = scan::scan_scoped(scan::ReadScope::PROVIDERS);
 
     if json {
         // The unfiltered set, plus the marker when a human view was narrowed.

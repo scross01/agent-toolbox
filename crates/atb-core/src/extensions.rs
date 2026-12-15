@@ -19,6 +19,7 @@ mod plugins;
 pub use hooks::{read_hooks, read_hooks_with};
 pub use plugins::{read_plugins, read_plugins_with};
 
+#[derive(Default)]
 pub struct PluginReadout {
     pub plugins: Vec<Plugin>,
     pub findings: Vec<Finding>,
@@ -45,11 +46,13 @@ impl PluginReadout {
 }
 
 /// Both extension-point readouts, so a scan can pass them as one value.
+#[derive(Default)]
 pub struct ExtensionReadout {
     pub plugins: PluginReadout,
     pub hooks: HookReadout,
 }
 
+#[derive(Default)]
 pub struct HookReadout {
     pub hooks: Vec<Hook>,
     pub findings: Vec<Finding>,

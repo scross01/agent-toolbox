@@ -5,7 +5,7 @@
 //! findings come from the same answer.
 
 use crate::detect;
-use crate::extensions::{self, ExtensionReadout};
+use crate::extensions::{self, ExtensionReadout, HookReadout, PluginReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
@@ -19,17 +19,43 @@ use crate::{mcp, providers, skills};
 use std::collections::HashSet;
 use std::time::Instant;
 
+/// Which surfaces one scan reads. A command declares what it prints; the
+/// full product snapshot is `ALL`. Bit flags keep it dependency-free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadScope(u8);
+
+impl ReadScope {
+    pub const NONE: Self = Self(0);
+    pub const MCP: Self = Self(1);
+    pub const SKILLS: Self = Self(2);
+    pub const PROVIDERS: Self = Self(4);
+    pub const PLUGINS: Self = Self(8);
+    pub const HOOKS: Self = Self(16);
+    pub const ALL: Self =
+        Self(Self::MCP.0 | Self::SKILLS.0 | Self::PROVIDERS.0 | Self::PLUGINS.0 | Self::HOOKS.0);
+
+    const fn has(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
+}
+
 pub fn scan() -> Snapshot {
-    scan_impl(None)
+    scan_impl(None, ReadScope::ALL)
+}
+
+/// A scan of the named surfaces only. The listing commands call this; the
+/// full product snapshot keeps `scan()`.
+pub fn scan_scoped(scope: ReadScope) -> Snapshot {
+    scan_impl(None, scope)
 }
 
 /// A scan that also carries usage: the shell snapshot and `atb doctor` call
 /// this. `atb usage` reads only usage.
 pub fn scan_with_usage(usage: UsageState) -> Snapshot {
-    scan_impl(Some(usage))
+    scan_impl(Some(usage), ReadScope::ALL)
 }
 
-fn scan_impl(usage: Option<UsageState>) -> Snapshot {
+fn scan_impl(usage: Option<UsageState>, scope: ReadScope) -> Snapshot {
     let started = Instant::now();
     // A user may have corrected the registry since the last scan; Rescan picks
     // the file up without a restart.
@@ -38,7 +64,7 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
     // the agent list from one version and the MCP rows from another.
     let tables = crate::registry::tables();
 
-    scan_with(tables, usage, started)
+    scan_with(tables, usage, started, scope)
 }
 
 /// One scan against a chosen home and its own registry overlay. The test uses a
@@ -46,10 +72,17 @@ fn scan_impl(usage: Option<UsageState>) -> Snapshot {
 /// the real home is touched.
 #[cfg(test)]
 pub(crate) fn scan_in(home: &std::path::Path) -> Snapshot {
+    scan_in_with(home, ReadScope::ALL)
+}
+
+/// The same seam with an explicit read scope, so a test can prove a scoped scan
+/// reads no surface it was not asked for.
+#[cfg(test)]
+pub(crate) fn scan_in_with(home: &std::path::Path, scope: ReadScope) -> Snapshot {
     let started = Instant::now();
     crate::paths::with_home(home, || {
         let tables = crate::registry::tables_in(&crate::config::dir());
-        scan_with(tables, None, started)
+        scan_with(tables, None, started, scope)
     })
 }
 
@@ -57,17 +90,38 @@ fn scan_with(
     tables: std::sync::Arc<crate::registry::Merged>,
     usage: Option<UsageState>,
     started: Instant,
+    scope: ReadScope,
 ) -> Snapshot {
     let agents = detect::detect_all(&tables, usage.as_ref());
     // One file cache for this scan: a config several readers declare is read
     // once. It lives no longer than this call, so an edit is never stale.
     let files = crate::cache::FileCache::default();
-    let mcp_readout = mcp::read_all_with(&tables, &files);
-    let (skills_readout, builtin_readout) = skills::read_skills(&tables);
-    let provider_readout = providers::read_all_with(&tables, &files);
+    let mcp_readout = if scope.has(ReadScope::MCP) {
+        mcp::read_all_with(&tables, &files)
+    } else {
+        McpReadout::default()
+    };
+    let (skills_readout, builtin_readout) = if scope.has(ReadScope::SKILLS) {
+        skills::read_skills(&tables)
+    } else {
+        (SkillsReadout::default(), skills::BuiltInReadout::default())
+    };
+    let provider_readout = if scope.has(ReadScope::PROVIDERS) {
+        providers::read_all_with(&tables, &files)
+    } else {
+        ProviderReadout::default()
+    };
     let extension_readout = ExtensionReadout {
-        plugins: extensions::read_plugins_with(&tables, &files),
-        hooks: extensions::read_hooks_with(&tables, &files),
+        plugins: if scope.has(ReadScope::PLUGINS) {
+            extensions::read_plugins_with(&tables, &files)
+        } else {
+            PluginReadout::default()
+        },
+        hooks: if scope.has(ReadScope::HOOKS) {
+            extensions::read_hooks_with(&tables, &files)
+        } else {
+            HookReadout::default()
+        },
     };
     // The user's ignore list is read once, before findings are assembled. A
     // store that cannot be read suppresses nothing and becomes a probe.
@@ -476,10 +530,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_whole_scan_reads_only_the_fixture_home() {
+    /// The fixture home the scan seams read: Claude's own MCP file with one
+    /// server, one managed Freebuff bundle, and one skill.
+    fn fixture_home(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "atb-scan-home-{}-{}",
+            "atb-scan-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -505,6 +560,12 @@ mod tests {
             "---\nname: fixture-skill\ndescription: The scan test reads this one.\n---\n\n# Fixture\n",
         )
         .expect("the fixture skill");
+        root
+    }
+
+    #[test]
+    fn a_whole_scan_reads_only_the_fixture_home() {
+        let root = fixture_home("home");
 
         let snap = scan_in(&root);
         std::fs::remove_dir_all(&root).ok();
@@ -568,6 +629,49 @@ mod tests {
         assert!(found.owners.contains(&"claude".to_string()));
         assert_eq!(snap.counters.skills, 1);
         assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
+    }
+
+    /// A scoped scan reads exactly the surface it names: the full scan's rows
+    /// where scoped, nothing elsewhere, and detection in every case.
+    #[test]
+    fn a_scoped_scan_reads_only_its_surface() {
+        let root = fixture_home("scoped");
+
+        let full = scan_in(&root);
+
+        let mcp = scan_in_with(&root, ReadScope::MCP);
+        assert_eq!(mcp.mcp.len(), full.mcp.len());
+        assert_eq!(
+            serde_json::to_value(&mcp.mcp).expect("the MCP rows serialise"),
+            serde_json::to_value(&full.mcp).expect("the MCP rows serialise"),
+        );
+        assert!(mcp.skills.is_empty() && mcp.built_in_skills.is_empty());
+        assert!(mcp.providers.is_empty() && mcp.plugins.is_empty() && mcp.hooks.is_empty());
+
+        let skills = scan_in_with(&root, ReadScope::SKILLS);
+        assert_eq!(
+            serde_json::to_value(&skills.skills).expect("the skill rows serialise"),
+            serde_json::to_value(&full.skills).expect("the skill rows serialise"),
+        );
+        assert_eq!(
+            serde_json::to_value(&skills.built_in_skills).expect("the built-in rows serialise"),
+            serde_json::to_value(&full.built_in_skills).expect("the built-in rows serialise"),
+        );
+        assert!(skills.mcp.is_empty());
+
+        let none = scan_in_with(&root, ReadScope::NONE);
+        assert!(!none.agents.is_empty(), "detection still runs");
+        assert!(
+            none.mcp.is_empty()
+                && none.skills.is_empty()
+                && none.built_in_skills.is_empty()
+                && none.providers.is_empty()
+                && none.plugins.is_empty()
+                && none.hooks.is_empty(),
+            "a NONE scan read a surface"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

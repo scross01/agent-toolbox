@@ -73,7 +73,7 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
         );
     }
 
-    let snap = scan::scan();
+    let snap = scan::scan_scoped(scan::ReadScope::MCP);
     let filtered = agent.is_some();
     let servers: Vec<&McpServer> = snap
         .mcp
