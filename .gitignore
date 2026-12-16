@@ -25,3 +25,8 @@ plans
 # OS and editor noise
 .DS_Store
 *.log
+
+# Impeccable: the design source is committed, its machine settings and
+# generated audit runs are not.
+.impeccable/config.local.json
+.impeccable/audit/

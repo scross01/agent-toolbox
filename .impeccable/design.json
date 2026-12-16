@@ -1,0 +1,431 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T23:34:59.341Z",
+  "title": "Design System: Agent Toolbox",
+  "extensions": {
+    "colorMeta": {
+      "panel": {
+        "role": "surface",
+        "displayName": "Panel Ground",
+        "canonical": "#121716",
+        "tonalRamp": [
+          "#090c0b",
+          "#222625",
+          "#3e4342",
+          "#5d6361",
+          "#7e8483",
+          "#a1a6a5",
+          "#c6cac9",
+          "#ecefee"
+        ]
+      },
+      "panel-raised": {
+        "role": "surface",
+        "displayName": "Raised Panel",
+        "canonical": "#1a211f",
+        "tonalRamp": [
+          "#080c0b",
+          "#212725",
+          "#3d4442",
+          "#5b6361",
+          "#7c8482",
+          "#9fa7a5",
+          "#c5cbc9",
+          "#ebefee"
+        ]
+      },
+      "panel-inset": {
+        "role": "surface",
+        "displayName": "Inset Well",
+        "canonical": "#0d1110",
+        "tonalRamp": [
+          "#090c0b",
+          "#222625",
+          "#3f4342",
+          "#5d6261",
+          "#7e8482",
+          "#a1a6a5",
+          "#c6cac9",
+          "#edefee"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline Rule",
+        "canonical": "#27302d",
+        "tonalRamp": [
+          "#080c0b",
+          "#202724",
+          "#3b4441",
+          "#5a6460",
+          "#7b8581",
+          "#9ea7a4",
+          "#c4cbc8",
+          "#ebf0ee"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Strong Rule",
+        "canonical": "#39443f",
+        "tonalRamp": [
+          "#070d0a",
+          "#1f2724",
+          "#3a4540",
+          "#59645f",
+          "#7a8680",
+          "#9da8a3",
+          "#c3cbc7",
+          "#eaf0ed"
+        ]
+      },
+      "ink": {
+        "role": "text",
+        "displayName": "Bone Ink",
+        "canonical": "#e7e3d9",
+        "tonalRamp": [
+          "#0d0b07",
+          "#27251f",
+          "#45423a",
+          "#646158",
+          "#868279",
+          "#a8a59d",
+          "#cbc9c3",
+          "#f0eeea"
+        ]
+      },
+      "ink-muted": {
+        "role": "text",
+        "displayName": "Muted Ink",
+        "canonical": "#9ca69f",
+        "tonalRamp": [
+          "#080c09",
+          "#202722",
+          "#3c443f",
+          "#5b645e",
+          "#7c857f",
+          "#9fa7a2",
+          "#c4cbc6",
+          "#ebf0ed"
+        ]
+      },
+      "ink-faint": {
+        "role": "text",
+        "displayName": "Faint Ink",
+        "canonical": "#828c87",
+        "tonalRamp": [
+          "#080c0a",
+          "#202724",
+          "#3c4440",
+          "#5a645f",
+          "#7b8580",
+          "#9fa7a3",
+          "#c4cbc8",
+          "#ebf0ed"
+        ]
+      },
+      "heading": {
+        "role": "text",
+        "displayName": "Section Heading",
+        "canonical": "#aec3b4",
+        "tonalRamp": [
+          "#050e08",
+          "#1b2920",
+          "#36473b",
+          "#546759",
+          "#75887a",
+          "#99aa9e",
+          "#c0cdc3",
+          "#e8f1eb"
+        ]
+      },
+      "lamp-ok": {
+        "role": "status",
+        "displayName": "Healthy Lamp",
+        "canonical": "#56b79c",
+        "tonalRamp": [
+          "#001208",
+          "#003121",
+          "#00513d",
+          "#00735b",
+          "#36957c",
+          "#6ab7a0",
+          "#9ed8c5",
+          "#d4f8ec"
+        ]
+      },
+      "lamp-attention": {
+        "role": "status",
+        "displayName": "Attention Lamp",
+        "canonical": "#dfa23c",
+        "tonalRamp": [
+          "#1d0200",
+          "#411800",
+          "#673400",
+          "#8b5300",
+          "#ae7600",
+          "#cd9b4c",
+          "#eac288",
+          "#ffeac6"
+        ]
+      },
+      "lamp-broken": {
+        "role": "status",
+        "displayName": "Broken Lamp",
+        "canonical": "#d5655c",
+        "tonalRamp": [
+          "#260000",
+          "#500001",
+          "#7a1515",
+          "#a33832",
+          "#c75d55",
+          "#e6867d",
+          "#ffb2a9",
+          "#ffe0da"
+        ]
+      },
+      "lamp-disabled": {
+        "role": "status",
+        "displayName": "Disabled Lamp",
+        "canonical": "#7fa9c9",
+        "tonalRamp": [
+          "#000d1a",
+          "#08283c",
+          "#214660",
+          "#3e6683",
+          "#6087a5",
+          "#87aac5",
+          "#b2cde3",
+          "#e0f1ff"
+        ]
+      },
+      "lamp-builtin": {
+        "role": "status",
+        "displayName": "Built-in Lamp",
+        "canonical": "#a795dc",
+        "tonalRamp": [
+          "#0e0422",
+          "#291a49",
+          "#473570",
+          "#665495",
+          "#8776b7",
+          "#a99ad6",
+          "#ccc1f1",
+          "#f0e9ff"
+        ]
+      },
+      "selection": {
+        "role": "selection",
+        "displayName": "Selection Fill",
+        "canonical": "#1f2a27",
+        "tonalRamp": [
+          "#070d0b",
+          "#1e2725",
+          "#3a4542",
+          "#586461",
+          "#798682",
+          "#9da8a5",
+          "#c2cbc9",
+          "#eaf0ee"
+        ]
+      },
+      "grid-ink": {
+        "role": "overlay",
+        "displayName": "Engraved Grid",
+        "canonical": "rgba(231, 227, 217, 0.04)",
+        "tonalRamp": [
+          "#0d0b07",
+          "#27251f",
+          "#45423a",
+          "#646158",
+          "#868279",
+          "#a8a59d",
+          "#cbc9c3",
+          "#f0eeea"
+        ]
+      },
+      "scrim": {
+        "role": "overlay",
+        "displayName": "Overlay Scrim",
+        "canonical": "rgba(0, 0, 0, 0.35)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "counter": {
+        "displayName": "Counter Numeral",
+        "purpose": "The StateStrip count; the only 34px type in the product."
+      },
+      "page-title": {
+        "displayName": "Page Title",
+        "purpose": "A destination or sheet heading."
+      },
+      "section-title": {
+        "displayName": "Section Title",
+        "purpose": "Inspector and panel section heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default prose and control text."
+      },
+      "table-cell": {
+        "displayName": "Table Cell",
+        "purpose": "Inventory rows and table bodies."
+      },
+      "table-header": {
+        "displayName": "Table Header",
+        "purpose": "Column heads: uppercase with 0.09em tracking."
+      },
+      "micro-label": {
+        "displayName": "Micro Label",
+        "purpose": "Engraved labels, stamps and legends."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Paths, commands, identifiers and JSON/TOML snippets."
+      },
+      "mono-table": {
+        "displayName": "Mono Table",
+        "purpose": "Mono values inside dense table rows."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "seat",
+        "value": "90ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Ports seat on toggle: scale 0.92 to 1."
+      },
+      {
+        "name": "overlay",
+        "value": "120ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Inspector and command palette: opacity plus 4px translate."
+      },
+      {
+        "name": "row-selection",
+        "value": "60ms background",
+        "purpose": "Row selection is instant; at most a 60ms background transition."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0ms",
+        "purpose": "prefers-reduced-motion: reduce zeroes every duration and removes the port scale; no functionality is lost."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "min-canvas",
+        "value": "640px"
+      },
+      {
+        "name": "inspector-collapse",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one ink-filled action per region, e.g. Rescan or Apply diff.",
+      "html": "<button class=\"ds-btn ds-btn--primary\" type=\"button\">Rescan</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 3px; border: 1px solid var(--rule-strong, #39443f); background: transparent; color: var(--ink, #e7e3d9); font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer; }\n.ds-btn:hover { background: var(--panel-raised, #1a211f); }\n.ds-btn:focus-visible { outline: 2px solid var(--ink, #e7e3d9); outline-offset: 2px; }\n.ds-btn:active { opacity: 0.9; }\n.ds-btn:disabled { opacity: 0.45; cursor: not-allowed; }\n.ds-btn--primary { background: var(--ink, #e7e3d9); color: var(--panel, #121716); border-color: var(--ink, #e7e3d9); font-weight: 600; }\n.ds-btn--primary:hover { background: var(--ink, #e7e3d9); opacity: 0.92; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Ink-outline action: Copy command, Stop, Cancel.",
+      "html": "<button class=\"ds-btn\" type=\"button\">Copy command</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 3px; border: 1px solid var(--rule-strong, #39443f); background: transparent; color: var(--ink, #e7e3d9); font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer; }\n.ds-btn:hover { background: var(--panel-raised, #1a211f); }\n.ds-btn:focus-visible { outline: 2px solid var(--ink, #e7e3d9); outline-offset: 2px; }\n.ds-btn:active { background: var(--panel-inset, #0d1110); }\n.ds-btn:disabled { opacity: 0.45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Stamp",
+      "kind": "custom",
+      "refersTo": "stamp",
+      "description": "Compact engraved block for install states and install-record marks.",
+      "html": "<span class=\"ds-stamp ds-stamp--installed\">INSTALLED</span>\n<span class=\"ds-stamp ds-stamp--config\">CONFIG ONLY</span>\n<span class=\"ds-stamp ds-stamp--missing\">NOT FOUND</span>",
+      "css": ".ds-stamp { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid var(--rule-strong, #39443f); border-radius: 3px; font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-muted, #9ca69f); white-space: nowrap; }\n.ds-stamp--installed { color: var(--lamp-ok, #56b79c); border-color: color-mix(in srgb, var(--lamp-ok, #56b79c) 40%, var(--rule, #27302d)); }\n.ds-stamp--config { color: var(--lamp-attention, #dfa23c); border-color: color-mix(in srgb, var(--lamp-attention, #dfa23c) 40%, var(--rule, #27302d)); }\n.ds-stamp--missing { color: var(--ink-faint, #828c87); }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Severity and category narrowing; the on state is ink-filled.",
+      "html": "<button class=\"ds-chip\" type=\"button\">Skill</button>\n<button class=\"ds-chip ds-chip--on\" type=\"button\">All</button>",
+      "css": ".ds-chip { height: 28px; padding: 0 9px; border: 1px solid var(--rule, #27302d); border-radius: 3px; background: transparent; font-family: \"Commit Mono\", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink-muted, #9ca69f); cursor: pointer; }\n.ds-chip:hover { color: var(--ink, #e7e3d9); border-color: var(--rule-strong, #39443f); }\n.ds-chip:focus-visible { outline: 2px solid var(--ink, #e7e3d9); outline-offset: 2px; }\n.ds-chip:active { color: var(--ink, #e7e3d9); }\n.ds-chip--on { background: var(--ink, #e7e3d9); color: var(--panel, #121716); border-color: var(--ink, #e7e3d9); font-weight: 600; }\n.ds-chip--on:hover { color: var(--panel, #121716); }"
+    },
+    {
+      "name": "Lamp",
+      "kind": "custom",
+      "description": "The only status primitive: glyph plus word, colour third.",
+      "html": "<span class=\"ds-lamp ds-lamp--ok\"><span class=\"ds-lamp__dot\">●</span>Installed</span>\n<span class=\"ds-lamp ds-lamp--attention\"><span class=\"ds-lamp__dot\">⚠</span>Drift</span>\n<span class=\"ds-lamp ds-lamp--broken\"><span class=\"ds-lamp__dot\">✕</span>Broken</span>",
+      "css": ".ds-lamp { display: inline-flex; align-items: center; gap: 6px; font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 12px; white-space: nowrap; color: var(--ink, #e7e3d9); }\n.ds-lamp__dot { font-size: 11.5px; line-height: 1; }\n.ds-lamp--ok .ds-lamp__dot { color: var(--lamp-ok, #56b79c); }\n.ds-lamp--attention .ds-lamp__dot { color: var(--lamp-attention, #dfa23c); }\n.ds-lamp--broken .ds-lamp__dot { color: var(--lamp-broken, #d5655c); }"
+    },
+    {
+      "name": "Jack Port",
+      "kind": "custom",
+      "description": "The signature MCP matrix port: wired, disabled, divergent, absent.",
+      "html": "<div class=\"ds-port-row\">\n  <button class=\"ds-port ds-port--wired\" type=\"button\" aria-label=\"context7, Claude Code, wired\"><span class=\"ds-port__hole\"></span></button>\n  <button class=\"ds-port ds-port--disabled\" type=\"button\" aria-label=\"context7, Cursor, disabled\"><span class=\"ds-port__hole\"></span></button>\n  <button class=\"ds-port ds-port--divergent\" type=\"button\" aria-label=\"context7, Zed, divergent\"><span class=\"ds-port__hole\"></span></button>\n  <button class=\"ds-port ds-port--absent ds-port--selected\" type=\"button\" aria-label=\"context7, no agent, absent\" disabled><span class=\"ds-port__hole\"></span></button>\n</div>",
+      "css": ".ds-port-row { display: flex; gap: 8px; }\n.ds-port { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 3px; background: none; cursor: pointer; }\n.ds-port:focus-visible { outline: 2px solid var(--ink, #e7e3d9); outline-offset: 2px; }\n.ds-port__hole { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--rule, #27302d); background: transparent; transition: transform 90ms cubic-bezier(0.2, 0, 0, 1); }\n.ds-port:active .ds-port__hole { transform: scale(0.92); }\n.ds-port--wired .ds-port__hole { background: var(--lamp-ok, #56b79c); border-color: var(--rule-strong, #39443f); }\n.ds-port--disabled .ds-port__hole { background: linear-gradient(90deg, var(--lamp-disabled, #7fa9c9) 50%, transparent 50%); border-color: var(--lamp-disabled, #7fa9c9); }\n.ds-port--divergent .ds-port__hole { position: relative; background: var(--lamp-attention, #dfa23c); border-color: var(--rule-strong, #39443f); }\n.ds-port--divergent .ds-port__hole::after { content: \"\"; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid var(--panel, #121716); }\n.ds-port--absent { cursor: default; }\n.ds-port--selected { background: var(--selection, #1f2a27); box-shadow: inset 0 0 0 1px var(--rule-strong, #39443f); }"
+    },
+    {
+      "name": "Mono Block",
+      "kind": "custom",
+      "refersTo": "mono-block",
+      "description": "Read-only code or command excerpt with a copy control.",
+      "html": "<div class=\"ds-mono-block\"><button class=\"ds-mono-block__copy\" type=\"button\">Copy</button>[mcp_servers.context7]\ncommand = \"npx\"\nargs = [\"-y\", \"@upstash/context7-mcp\"]</div>",
+      "css": ".ds-mono-block { position: relative; background: var(--panel-inset, #0d1110); border: 1px solid var(--rule, #27302d); border-radius: 3px; padding: 8px 10px; font-family: \"Commit Mono\", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 17px; white-space: pre; overflow: auto; max-height: 260px; color: var(--ink, #e7e3d9); }\n.ds-mono-block__copy { position: absolute; top: 4px; right: 4px; min-height: 24px; padding: 1px 5px; border: 1px solid var(--rule, #27302d); border-radius: 3px; background: var(--panel-inset, #0d1110); color: var(--ink-faint, #828c87); font-family: \"Commit Mono\", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }\n.ds-mono-block__copy:hover { color: var(--ink, #e7e3d9); border-color: var(--rule-strong, #39443f); }\n.ds-mono-block__copy:focus-visible { outline: 2px solid var(--ink, #e7e3d9); outline-offset: 2px; }\n.ds-mono-block__copy:active { background: var(--panel-raised, #1a211f); }"
+    },
+    {
+      "name": "State Strip",
+      "kind": "card",
+      "refersTo": "state-strip",
+      "description": "Counter and label pairs divided by vertical rules; 34px numerals.",
+      "html": "<div class=\"ds-state-strip\">\n  <div class=\"ds-counter\"><span class=\"ds-counter__num\">14</span><span class=\"ds-counter__label\">Agents</span></div>\n  <div class=\"ds-counter\"><span class=\"ds-counter__num ds-counter__num--attention\">3</span><span class=\"ds-counter__label\">Attention</span></div>\n  <div class=\"ds-counter\"><span class=\"ds-counter__num ds-counter__num--broken\">1</span><span class=\"ds-counter__label\">Blockers</span></div>\n</div>",
+      "css": ".ds-state-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); border: 1px solid var(--rule, #27302d); border-radius: 6px; background: var(--panel-raised, #1a211f); }\n.ds-counter { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-left: 1px solid var(--rule, #27302d); }\n.ds-counter:first-child { border-left: 0; }\n.ds-counter__num { font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 34px; line-height: 36px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink, #e7e3d9); }\n.ds-counter__num--attention { color: var(--lamp-attention, #dfa23c); }\n.ds-counter__num--broken { color: var(--lamp-broken, #d5655c); }\n.ds-counter__label { font-family: \"Archivo\", \"Helvetica Neue\", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-muted, #9ca69f); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Patchbay Panel",
+    "overview": "Agent Toolbox is an **Operate** surface: people complete tasks in it, repeatedly, beside a terminal. Ambition shows as precision and restraint, not expression. The visual world is a bench instrument panel — a machined surface with engraved labels, indicator lamps and a jack field. It is code-led: there are no comps, and this document is the contract the build is audited against.",
+    "keyCharacteristics": [
+      "Graphite-green panel ground with warm bone ink at low glare",
+      "Engraved hairline rules instead of shadows",
+      "Three lamp colours (teal, amber, seal-red) that only ever mean healthy, attention, broken",
+      "Tabular numerals everywhere a value can change",
+      "A fine 8px dot grid engraved at 4% into the panel",
+      "Squared 3px edges on controls and ports, 6px on regions",
+      "The interactive colour is ink itself — there is no accent-blue primary button anywhere"
+    ],
+    "rules": [],
+    "dos": [
+      "Sentence case for headings, labels and buttons. Never title case.",
+      "Buttons are verbs: `Rescan`, `Apply diff`, `Copy command`, `Undo`.",
+      "Numbers carry units: `4 agents`, `2.3 MB`, `3 min ago`.",
+      "Paths, commands and identifiers are mono and always shown in full first, with `~` abbreviated only after the user has seen the absolute form once."
+    ],
+    "donts": [
+      "No SaaS-dashboard grammar: no tinted metric cards in a 4-up row, no rounded pastel chips, no hero band, no \"welcome back\".",
+      "No per-vendor colour identity, no vendor logos recoloured, no emoji.",
+      "No glassmorphism, gradients, neon glow, or decorative mesh backgrounds.",
+      "No sparkle/AI iconography, no robot imagery, no mascot.",
+      "No gamification: no streaks, scores, confetti or progress celebrations.",
+      "No destructive action without a DiffSheet and an undo entry.",
+      "No tooltip-only affordance, and no icon without a label in a primary flow.",
+      "No global loading spinner that hides data already on screen.",
+      "No placeholder zero where the truthful answer is unknown; unreachable is `—`.",
+      "No background service started, and no daemon launched, to make a panel look complete."
+    ]
+  }
+}

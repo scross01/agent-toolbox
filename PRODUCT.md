@@ -4,7 +4,7 @@
 
 ## Platform
 
-desktop
+web
 
 <!-- Tauri 2 application (macOS, Linux) plus a first-class CLI binary built from the
      same Rust core. The scanner also carries Windows locations, best effort; the
