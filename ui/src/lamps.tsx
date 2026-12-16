@@ -18,12 +18,23 @@ export function Stamp({ state }: { state: InstallState }) {
   return <span className={`stamp ${state}`}>{word}</span>;
 }
 
-export function StateStrip({ counters }: { counters: Counters }) {
+export function StateStrip({
+  counters,
+  states,
+}: {
+  counters: Counters;
+  states: Record<InstallState, number>;
+}) {
+  // The rail's Agents badge counts what this machine has: installed plus
+  // config-only. The strip explains the installed number against that same
+  // present inventory, so the two cannot disagree; a CLI/desktop split adds
+  // surfaces together and says nothing about the remainder.
+  const present = counters.agents_installed + states.config_only;
   const items = [
     {
       label: "Agents",
       value: String(counters.agents_installed),
-      note: `of ${counters.agents} scanned agents · ${counters.agents_cli} CLI · ${counters.agents_desktop} desktop`,
+      note: `of ${present} present agents · ${states.config_only} config only`,
       className: "",
     },
     {

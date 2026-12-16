@@ -291,7 +291,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   const narrowed = filter !== "all" || surfaces.length > 0 || query.trim().length > 0;
 
   return (
-    <div className="canvas-inner">
+    <div className="canvas-inner maxw-none">
       <div className="page-head">
         <h1 className="page-title">Agents</h1>
         <span className="micro meta">

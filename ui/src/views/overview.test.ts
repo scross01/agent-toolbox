@@ -54,6 +54,19 @@ describe("Overview mark grids", () => {
     expect(html).not.toContain("<table");
   });
 
+  it("explains the installed count with the present inventory, not the surface split", () => {
+    const snapshot = demoSnapshot();
+    // A CLI and a desktop surface can belong to one agent, so adding them is
+    // not the inventory. Present is installed plus config only, the same set
+    // the rail's Agents badge counts.
+    snapshot.counters = { ...snapshot.counters, agents_cli: 24, agents_desktop: 21 };
+    snapshot.agents = [...snapshot.agents, uninstalled];
+    const html = render(snapshot);
+    expect(html).toContain("of 7 present agents · 1 config only");
+    expect(html).not.toContain("24 CLI");
+    expect(html).not.toContain("21 desktop");
+  });
+
   it("gives a not-installed agent no tile, only its legend count", () => {
     const snapshot = demoSnapshot();
     snapshot.agents = [...snapshot.agents, uninstalled];

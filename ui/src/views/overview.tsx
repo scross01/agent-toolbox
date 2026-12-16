@@ -156,7 +156,7 @@ export function Overview({
         </span>
       </div>
 
-      <StateStrip counters={snapshot.counters} />
+      <StateStrip counters={snapshot.counters} states={counts} />
 
       <p className="provenance-line">
         Scanned <span className="mono">{snapshot.probes.length}</span> locations in{" "}
