@@ -152,9 +152,9 @@ pub fn set_in(
 /// Replace only the `ignored` key, so a hand comment elsewhere in the file
 /// survives. An empty list removes the key rather than leaving `ignored = []`.
 fn write_entries(file: &Path, entries: &[IgnoredFinding], data_dir: &Path) -> Result<(), String> {
-    let existing = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+    let (existing, created) = match fs::read_to_string(file) {
+        Ok(text) => (text, false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), true),
         Err(error) => return Err(format!("cannot read {}: {error}", paths::display(file))),
     };
     let mut doc = existing
@@ -180,7 +180,11 @@ fn write_entries(file: &Path, entries: &[IgnoredFinding], data_dir: &Path) -> Re
         fs::create_dir_all(parent)
             .map_err(|error| format!("cannot create {}: {error}", paths::display(parent)))?;
     }
-    let plan = Plan::new(target, existing, doc.to_string(), "finding.ignore");
+    let plan = if created {
+        Plan::create(target, doc.to_string(), "finding.ignore")
+    } else {
+        Plan::new(target, existing, doc.to_string(), "finding.ignore")
+    };
     if plan.is_noop() {
         return Ok(());
     }
@@ -324,6 +328,45 @@ mod tests {
             assert_eq!(write::journal_in(&data).len(), 1);
             assert_eq!(write::undo_in(None, &data).unwrap(), 1);
             assert_eq!(fs::read_to_string(&file).unwrap(), seeded);
+        });
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The first ignore creates the store. Undo restores absence, not an
+    /// empty file, because absence and an empty store are discovered differently.
+    #[test]
+    fn undo_creation_removes_an_ignore_file_it_created() {
+        let dir = scratch("undo-create");
+        let file = dir.join("ignored.toml");
+        let data = dir.join("data");
+        assert!(!file.exists());
+
+        crate::paths::with_home(&dir, || {
+            set_in(&request(true), &file, &data).unwrap();
+            assert!(file.is_file());
+            assert_eq!(write::undo_in(None, &data).unwrap(), 1);
+            assert!(!file.exists(), "undo restores absence");
+            assert!(write::journal_in(&data).is_empty());
+        });
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An existing zero-byte store is not a creation: undo restores its empty
+    /// bytes and keeps the file.
+    #[test]
+    fn undo_creation_restores_an_existing_empty_ignore_file() {
+        let dir = scratch("undo-empty");
+        let file = dir.join("ignored.toml");
+        let data = dir.join("data");
+        fs::write(&file, "").unwrap();
+
+        crate::paths::with_home(&dir, || {
+            set_in(&request(true), &file, &data).unwrap();
+            assert_eq!(write::undo_in(None, &data).unwrap(), 1);
+            assert!(file.exists(), "an existing empty file stays a file");
+            assert_eq!(fs::read(&file).unwrap(), b"");
         });
 
         let _ = fs::remove_dir_all(&dir);

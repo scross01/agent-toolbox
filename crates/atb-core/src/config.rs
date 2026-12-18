@@ -147,9 +147,9 @@ pub fn save_agentsview_url_at(
 
     // Only `NotFound` means an empty file. A file this build cannot decode is
     // left alone; treating that error as empty would replace its bytes.
-    let existing = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+    let (existing, created) = match fs::read_to_string(file) {
+        Ok(text) => (text, false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), true),
         Err(error) => {
             return Err(crate::error::CoreError::Refused(format!(
                 "cannot read {}: {error}",
@@ -174,12 +174,12 @@ pub fn save_agentsview_url_at(
         }
     }
 
-    let plan = Plan::new(
-        paths::resolve_target(file),
-        existing,
-        doc.to_string(),
-        "agentsview_url",
-    );
+    let target = paths::resolve_target(file);
+    let plan = if created {
+        Plan::create(target, doc.to_string(), "agentsview_url")
+    } else {
+        Plan::new(target, existing, doc.to_string(), "agentsview_url")
+    };
     // Clearing a key that is not there, or saving the same endpoint: nothing to
     // back up, and `apply_in` would refuse the no-op.
     if plan.is_noop() {
@@ -319,6 +319,46 @@ mod tests {
 
             assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
             assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The first endpoint save creates the settings file. Undo restores
+    /// absence, not an empty file, because absence and an empty config are
+    /// discovered differently.
+    #[test]
+    fn undo_creation_removes_a_settings_file_it_created() {
+        let dir = scratch("undo-create");
+        let file = dir.join("config.toml");
+        let data = dir.join("data");
+        assert!(!file.exists());
+
+        crate::paths::with_home(&dir, || {
+            save_agentsview_url_at(Some("http://localhost:9000"), &file, &data).unwrap();
+            assert!(file.is_file());
+            assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
+            assert!(!file.exists(), "undo restores absence");
+            assert!(crate::write::journal_in(&data).is_empty());
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An existing zero-byte settings file is not a creation: undo restores
+    /// its empty bytes and keeps the file.
+    #[test]
+    fn undo_creation_restores_an_existing_empty_settings_file() {
+        let dir = scratch("undo-empty");
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "").unwrap();
+        let data = dir.join("data");
+
+        crate::paths::with_home(&dir, || {
+            save_agentsview_url_at(Some("http://localhost:9000"), &file, &data).unwrap();
+            assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
+            assert!(file.exists(), "an existing empty file stays a file");
+            assert_eq!(std::fs::read(&file).unwrap(), b"");
         });
 
         let _ = std::fs::remove_dir_all(&dir);

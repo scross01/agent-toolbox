@@ -187,3 +187,49 @@ fn apply_then_undo_restores_the_file() {
 
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The first URL save creates the settings file; undo restores absence, so a
+/// fresh machine is not left with an empty config that looks hand-written.
+#[test]
+fn undo_creation_cli_restores_absence_after_first_url_save() {
+    let home = scratch_home("undo-creation");
+    let atb = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_atb"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let saved = atb(&["config", "--agentsview-url", "http://127.0.0.1:8080"]);
+    assert_eq!(
+        saved.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    let config = home.join(".config/agent-toolbox/config.toml");
+    assert!(config.is_file(), "the first save creates the settings file");
+    assert!(std::fs::read_to_string(&config)
+        .unwrap()
+        .contains("agentsview_url"));
+
+    let undone = atb(&["undo"]);
+    assert_eq!(
+        undone.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&undone.stderr)
+    );
+    assert!(!config.exists(), "undo restores absence");
+    assert_eq!(
+        std::fs::read_dir(home.join(".agent-toolbox/backups"))
+            .unwrap()
+            .count(),
+        0,
+        "the spent backup is removed"
+    );
+
+    let _ = std::fs::remove_dir_all(&home);
+}

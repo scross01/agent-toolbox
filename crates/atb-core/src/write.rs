@@ -55,6 +55,11 @@ pub struct JournalEntry {
     /// overwriting the newer work. Old journals carry no field and are accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
+    /// Whether the target was absent before a text write: `Some(true)` is an
+    /// explicit creation whose undo removes the file, `Some(false)` was an
+    /// existing file. Old journals, vendor writes and moves carry no field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<bool>,
     /// A vendor action is recorded before it runs and marked `done` after. Undo
     /// ignores an entry whose vendor never finished.
     #[serde(default)]
@@ -108,6 +113,9 @@ pub struct Plan {
     pub target: PathBuf,
     pub body: PlanBody,
     pub op: String,
+    /// True when the preview saw no file and the plan creates one. Kept apart
+    /// from an empty `before` so undo restores absence instead of an empty file.
+    pub create: bool,
 }
 
 impl Plan {
@@ -124,6 +132,21 @@ impl Plan {
                 after: after.into(),
             },
             op: op.to_string(),
+            create: false,
+        }
+    }
+
+    /// A plan that creates a file the preview found absent. Absence is carried
+    /// explicitly so an empty existing file is never treated as a creation.
+    pub fn create(target: impl AsRef<Path>, after: impl Into<String>, op: &str) -> Self {
+        Self {
+            target: target.as_ref().to_path_buf(),
+            body: PlanBody::Text {
+                before: String::new(),
+                after: after.into(),
+            },
+            op: op.to_string(),
+            create: true,
         }
     }
 
@@ -134,6 +157,7 @@ impl Plan {
             target: target.as_ref().to_path_buf(),
             body: PlanBody::Remove { paths },
             op: op.to_string(),
+            create: false,
         }
     }
 
@@ -324,12 +348,21 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
     // The plan is bound to the bytes it was built from. An editor or a vendor
     // that wrote the file after the preview wins; this apply is refused.
     let current = match fs::read_to_string(&plan.target) {
-        Ok(text) => text,
-        // A new file is previewed against an empty string, so its absence is
-        // expected. A missing file a preview saw is stale.
-        Err(error) if error.kind() == io::ErrorKind::NotFound && before.is_empty() => String::new(),
+        Ok(text) => {
+            // The preview saw this path absent; a file that appeared since is
+            // a presence mismatch, even when its bytes are empty.
+            if plan.create {
+                return Err(stale_error(&plan.target));
+            }
+            text
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(stale_error(&plan.target))
+            // A missing existing file is stale, whether the preview saw empty
+            // bytes or not. Only an explicit creation expects absence.
+            if !plan.create {
+                return Err(stale_error(&plan.target));
+            }
+            String::new()
         }
         Err(error) => return Err(error),
     };
@@ -357,6 +390,7 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
         op: plan.op.clone(),
         kind: EntryKind::Text,
         expected: Some(fingerprint(after)),
+        created: Some(plan.create),
         state: EntryState::Done,
     };
     // Record the recovery state before the mutation. A journal write that fails
@@ -414,6 +448,7 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
                 op: plan.op.clone(),
                 kind: EntryKind::Moved,
                 expected: None,
+                created: None,
                 state: EntryState::Done,
             }
         })
@@ -580,6 +615,12 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
         let backup = Path::new(&entry.backup);
         match entry.kind {
             EntryKind::Text => {
+                // An explicit creation is checked before the legacy empty-file
+                // shortcut: undo removes the file, never writes the backup back.
+                if entry.created == Some(true) {
+                    check_undo_creation(entry)?;
+                    continue;
+                }
                 if !backup.is_file() {
                     continue;
                 }
@@ -614,6 +655,20 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
         let backup = Path::new(&entry.backup);
         match entry.kind {
             EntryKind::Text => {
+                if entry.created == Some(true) {
+                    if check_undo_creation(entry)? {
+                        match fs::remove_file(&entry.target) {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    reverted += 1;
+                    if let Some(dir) = backup.parent() {
+                        spent_dirs.insert(dir.to_path_buf());
+                    }
+                    continue;
+                }
                 if !backup.is_file() {
                     if let Some(dir) = backup.parent() {
                         spent_dirs.insert(dir.to_path_buf());
@@ -680,6 +735,76 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
         let _ = fs::remove_dir_all(dir);
     }
     Ok(reverted)
+}
+
+/// Refuse a creation undo without touching the target, naming the reason.
+fn creation_undo_refused(target: &Path, reason: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{}: {reason}; refusing to remove it", target.display()),
+    )
+}
+
+/// Check a creation entry before undo removes its target. Returns true when
+/// the target is still present and must be removed; an absent target is already
+/// undone. Requires a valid empty backup, an in-scope regular target with no
+/// symlink substitution, and bytes matching the recorded fingerprint.
+fn check_undo_creation(entry: &JournalEntry) -> io::Result<bool> {
+    let target = Path::new(&entry.target);
+    let backup = Path::new(&entry.backup);
+    let meta = match fs::symlink_metadata(backup) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(creation_undo_refused(target, "the backup is missing"))
+        }
+        Err(error) => return Err(error),
+    };
+    if !meta.is_file() {
+        return Err(creation_undo_refused(
+            target,
+            "the backup is not a regular file",
+        ));
+    }
+    let backup_content = fs::read_to_string(backup)?;
+    if !backup_content.is_empty() {
+        return Err(creation_undo_refused(
+            target,
+            "the backup for a created file is not empty",
+        ));
+    }
+
+    let meta = match fs::symlink_metadata(target) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(creation_undo_refused(target, "the target is now a symlink"));
+    }
+    if !meta.is_file() {
+        return Err(creation_undo_refused(
+            target,
+            "the target is not a regular file",
+        ));
+    }
+    if !paths::within_home(target) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is outside the home directory; Agent Toolbox does not remove it",
+                target.display()
+            ),
+        ));
+    }
+    let expected = entry
+        .expected
+        .as_deref()
+        .ok_or_else(|| stale_error(target))?;
+    let current = fs::read_to_string(target)?;
+    if fingerprint(&current) != expected {
+        return Err(stale_error(target));
+    }
+    Ok(true)
 }
 
 /// A lock beside the journal. `create_new` is atomic on every platform this
@@ -779,6 +904,7 @@ pub fn begin_external(target: &Path, op: &str) -> io::Result<ExternalWrite> {
         op: op.to_string(),
         kind: EntryKind::Text,
         expected: None,
+        created: None,
         state: EntryState::Pending,
     };
     if let Err(error) = append_journal_in(&data_dir, &entry) {
@@ -1434,29 +1560,197 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A new file has no bytes to compare, so an empty preview may create it.
+    /// A new file has no bytes to compare, so an explicit creation may create
+    /// it, and undo restores absence rather than an empty file.
     #[test]
     fn a_missing_file_may_be_created_when_the_preview_was_empty() {
         let dir = scratch("new-file");
         let target = dir.join("config.toml");
         let data = dir.join("data");
 
-        let applied = apply_in(
-            &Plan::new(&target, "", "agentsview_url = \"x\"\n", "config.set"),
-            &data,
-        )
-        .expect("a new file is writable");
+        paths::with_home(&dir, || {
+            let applied = apply_in(
+                &Plan::create(&target, "agentsview_url = \"x\"\n", "config.set"),
+                &data,
+            )
+            .expect("a new file is writable");
+
+            assert_eq!(
+                fs::read_to_string(&target).unwrap(),
+                "agentsview_url = \"x\"\n"
+            );
+            assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 1);
+            assert!(!target.exists(), "undo restores absence, not an empty file");
+            assert!(journal_in(&data).is_empty());
+        });
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A file that appears between the preview and the locked write is not
+    /// overwritten: the creation plan expects absence.
+    #[test]
+    fn creation_race_refuses_when_an_absent_file_becomes_empty() {
+        let dir = scratch("race-appear");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        let plan = Plan::create(&target, "url = \"x\"\n", "config.set");
+        fs::write(&target, "").unwrap();
+
+        let error = apply_in(&plan, &data).expect_err("the file appeared");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "");
+        assert!(journal_in(&data).is_empty(), "no entry for a refused apply");
+        assert!(!data.join("backups").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An existing empty file removed after the preview is gone: the update
+    /// plan does not recreate it as a creation.
+    #[test]
+    fn creation_race_refuses_when_an_empty_file_becomes_absent() {
+        let dir = scratch("race-vanish");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        fs::write(&target, "").unwrap();
+        let plan = Plan::new(&target, "", "url = \"x\"\n", "config.set");
+        fs::remove_file(&target).unwrap();
+
+        let error = apply_in(&plan, &data).expect_err("the file vanished");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(!target.exists());
+        assert!(journal_in(&data).is_empty(), "no entry for a refused apply");
+        assert!(!data.join("backups").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The target's bytes changed after the creation apply: undo refuses and
+    /// keeps the journal line and backup for recovery.
+    #[test]
+    fn undo_creation_guard_refuses_changed_bytes() {
+        let dir = scratch("creation-changed");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        let applied = paths::with_home(&dir, || {
+            apply_in(&Plan::create(&target, "url = \"x\"\n", "config.set"), &data).unwrap()
+        });
+        fs::write(&target, "url = \"newer\"\n").unwrap();
+
+        let error = paths::with_home(&dir, || undo_in(Some(&applied.id), &data))
+            .expect_err("the target changed");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "url = \"newer\"\n");
+        assert_eq!(journal_in(&data).len(), 1, "the recovery entry is kept");
+        assert!(Path::new(&applied.backup).is_file(), "the backup is kept");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A journal line without the presence flag is a legacy text entry: undo
+    /// writes the empty backup back and keeps the file.
+    #[test]
+    fn undo_creation_guard_keeps_legacy_text_entries() {
+        let dir = scratch("creation-legacy");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        let backup_dir = data.join("backups/legacy");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let backup = backup_dir.join("config.toml");
+        fs::write(&backup, "").unwrap();
+        fs::write(&target, "url = \"x\"\n").unwrap();
+        let line = format!(
+            "{{\"id\":\"legacy\",\"at\":\"1\",\"target\":{},\"backup\":{},\"op\":\"config.set\",\"kind\":\"text\",\"expected\":{}}}\n",
+            serde_json::to_string(&target.display().to_string()).unwrap(),
+            serde_json::to_string(&backup.display().to_string()).unwrap(),
+            serde_json::to_string(&fingerprint("url = \"x\"\n")).unwrap(),
+        );
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("journal.jsonl"), line).unwrap();
 
         assert_eq!(
-            fs::read_to_string(&target).unwrap(),
-            "agentsview_url = \"x\"\n"
+            paths::with_home(&dir, || undo_in(Some("legacy"), &data)).unwrap(),
+            1
         );
-        assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 1);
+        assert!(target.exists(), "legacy undo still restores an empty file");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "");
+        assert!(journal_in(&data).is_empty());
+        assert!(!backup_dir.exists(), "the spent backup is removed");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A deleted backup refuses the creation undo and retains the entry.
+    #[test]
+    fn undo_creation_guard_refuses_a_deleted_backup() {
+        let dir = scratch("creation-backup");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        let applied = paths::with_home(&dir, || {
+            apply_in(&Plan::create(&target, "url = \"x\"\n", "config.set"), &data).unwrap()
+        });
+        fs::remove_file(&applied.backup).unwrap();
+
+        let error = paths::with_home(&dir, || undo_in(Some(&applied.id), &data))
+            .expect_err("a missing backup refuses");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "url = \"x\"\n");
+        assert_eq!(journal_in(&data).len(), 1);
+        assert!(Path::new(&applied.backup).parent().unwrap().exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A symlink swapped in for the created file is never removed.
+    #[cfg(unix)]
+    #[test]
+    fn undo_creation_guard_refuses_a_link_substitution() {
+        let dir = scratch("creation-link");
+        let target = dir.join("config.toml");
+        let other = dir.join("other.toml");
+        let data = dir.join("data");
+        let applied = paths::with_home(&dir, || {
+            apply_in(&Plan::create(&target, "url = \"x\"\n", "config.set"), &data).unwrap()
+        });
+        fs::remove_file(&target).unwrap();
+        fs::write(&other, "keep\n").unwrap();
+        std::os::unix::fs::symlink(&other, &target).unwrap();
+
+        let error = paths::with_home(&dir, || undo_in(Some(&applied.id), &data))
+            .expect_err("a symlink refuses");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(fs::symlink_metadata(&target)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep\n");
+        assert_eq!(journal_in(&data).len(), 1);
+        assert!(Path::new(&applied.backup).is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An interrupted undo that already removed the target is finished on the
+    /// next attempt: the entry is consumed and the backup removed.
+    #[test]
+    fn undo_creation_guard_retries_after_interrupted_cleanup() {
+        let dir = scratch("creation-retry");
+        let target = dir.join("config.toml");
+        let data = dir.join("data");
+        let applied = paths::with_home(&dir, || {
+            apply_in(&Plan::create(&target, "url = \"x\"\n", "config.set"), &data).unwrap()
+        });
+        let backup_dir = Path::new(&applied.backup).parent().unwrap().to_path_buf();
+        fs::remove_file(&target).unwrap();
+
         assert_eq!(
-            fs::read_to_string(&target).unwrap(),
-            "",
-            "undo restores the empty preview"
+            paths::with_home(&dir, || undo_in(Some(&applied.id), &data)).unwrap(),
+            1
         );
+        assert!(!target.exists());
+        assert!(journal_in(&data).is_empty());
+        assert!(!backup_dir.exists(), "the spent backup is removed");
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1509,6 +1803,7 @@ mod tests {
             op: "skill.delete".into(),
             kind: EntryKind::Moved,
             expected: None,
+            created: None,
             state: EntryState::Done,
         }
     }
