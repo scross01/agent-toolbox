@@ -520,6 +520,7 @@ mod tests {
     use super::*;
     use crate::extensions::{HookReadout, PluginReadout};
     use crate::model::{AgentKind, CopyPlace, McpServer, Skill, SkillCopy, SkillState, Transport};
+    use crate::platform::Os;
     use std::collections::BTreeMap;
 
     fn agent(id: &str, state: InstallState) -> Agent {
@@ -870,6 +871,101 @@ mod tests {
             !serialized.contains("sk-test-only"),
             "the fixture token leaked"
         );
+    }
+
+    /// Copilot CLI and the GitHub Copilot app share `~/.copilot` and
+    /// `~/.agents/skills`; the app's shipped skills stay built-in rows.
+    #[test]
+    fn a_whole_scan_reads_copilot_cli_and_app_config() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-copilot-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".copilot")).expect("copilot dir");
+        std::fs::write(
+            root.join(".copilot/mcp-config.json"),
+            r#"{"mcpServers":{"context7":{"url":"https://context7.example.invalid/mcp","headers":{"Authorization":"Bearer sk-test-copilot-mcp"}}}}"#,
+        )
+        .expect("copilot mcp");
+        let shared = root.join(".agents/skills/shared-skill");
+        std::fs::create_dir_all(&shared).expect("shared skill dir");
+        std::fs::write(
+            shared.join("SKILL.md"),
+            "---\nname: shared-skill\ndescription: shared fixture\n---\nAPI_KEY: sk-test-copilot-skill\n",
+        )
+        .expect("shared skill");
+        let app_rel = match Os::current() {
+            Os::Linux => ".local/share/com.github.githubapp/app-skills/af",
+            Os::Macos => "Library/Application Support/com.github.githubapp/app-skills/af",
+            Os::Windows => "AppData/Roaming/com.github.githubapp/app-skills/af",
+        };
+        let builtin = root.join(app_rel);
+        std::fs::create_dir_all(&builtin).expect("app builtin dir");
+        std::fs::write(
+            builtin.join("SKILL.md"),
+            "---\nname: af\ndescription: app bundled fixture\n---\n# AF\n",
+        )
+        .expect("app builtin");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        let copilot = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "copilot")
+            .expect("the Copilot row");
+        assert_eq!(copilot.mcp_servers, Some(1));
+
+        let mcp = snap
+            .mcp
+            .iter()
+            .find(|row| row.name == "context7")
+            .expect("the shared context7 server");
+        assert_eq!(mcp.agent, "copilot");
+        assert_eq!(mcp.source.file, "~/.copilot/mcp-config.json");
+
+        let builtin_row = snap
+            .built_in_skills
+            .iter()
+            .find(|skill| skill.name == "af")
+            .expect("the app built-in");
+        assert_eq!(builtin_row.agent, "copilot");
+        assert!(builtin_row
+            .dir
+            .contains("com.github.githubapp/app-skills/af"));
+        assert!(
+            !snap.skills.iter().any(|skill| skill.name == "af"),
+            "the app built-in must not be an installed copy"
+        );
+
+        let shared = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "shared-skill")
+            .expect("the shared skill");
+        assert!(shared.agents.iter().any(|agent| agent == "copilot"));
+
+        assert!(snap.mcp.iter().all(|row| row.source.file.starts_with("~/")));
+        assert!(snap.skills.iter().all(|skill| {
+            skill
+                .copies
+                .iter()
+                .all(|copy| copy.dir.starts_with("~/") && copy.real_path.starts_with("~/"))
+        }));
+        assert!(snap
+            .built_in_skills
+            .iter()
+            .all(|skill| skill.dir.starts_with("~/")));
+
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(!serialized.contains("sk-test-copilot-mcp"));
+        assert!(!serialized.contains("sk-test-copilot-skill"));
     }
 
     /// Two agents declaring one endpoint in two spellings are configured

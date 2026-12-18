@@ -453,7 +453,7 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         format: ProviderFormat::ArrayProviders,
         agent: "copilot",
         auth_path: None,
-        label: "GitHub Copilot CLI",
+        label: "GitHub Copilot",
     },
     ProviderSource {
         path: unix("~/.config/nanocoder/agents.config.json"),

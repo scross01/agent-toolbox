@@ -118,6 +118,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | built-in | codex | `~/.codex/skills/.system` | flat directory |
 | built-in | antigravity-cli | `~/.gemini/antigravity-cli/builtin/skills`, `…/builtin/contrib/skills` | flat directories |
 | built-in | openinterpreter | `~/.openinterpreter/skills/.system` | flat directory |
+| built-in | copilot | `~/Library/Application Support/com.github.githubapp/app-skills` (macOS), `~/.local/share/com.github.githubapp/app-skills` (Linux), `%APPDATA%\com.github.githubapp\app-skills` (Windows) | flat directory, shipped by the GitHub Copilot app |
 
 ### Files that switch a skill off
 
@@ -128,10 +129,14 @@ switches a skill off for one app leaves the copy installed and marks it
 | Hermes | `~/.hermes/config.yaml` | `skills.disabled` | exact |
 | Antigravity CLI | `~/.gemini/settings.json` | `skills.disabled` | exact |
 | Qwen Code | `~/.qwen/settings.json` | `skills.disabled` | case-insensitive |
-| Copilot CLI | `~/.copilot/settings.json` | `disabledSkills` | case-insensitive |
+| GitHub Copilot | `~/.copilot/settings.json` | `disabledSkills` | case-insensitive |
 | Crush | `~/.config/crush/crush.json` | `options.disabled_skills` | exact |
 | Claude Code | `~/.claude/settings.json` | `skillOverrides` | only `"off"` disables |
 | Mistral Vibe | `~/.vibe/config.toml` | `disabled_skills`, `enabled_skills` | names, globs, `re:` |
+
+The GitHub Copilot app shares `~/.copilot/settings.json`; GitHub documents
+`disabledSkills` for Copilot CLI, and the app's own UI settings are opaque and
+not read.
 
 A missing toggle file is not a source with unknown contents: it means nothing
 is switched off. A file that cannot be read is a finding; a file in an
@@ -181,7 +186,7 @@ vendor only documents project-level skills.
 | codex | `~/.agents/skills/`; deprecated `~/.codex/skills/` still loads; admin `/etc/codex/skills` | the first two; the admin path is outside `$HOME` | partial | [docs](https://learn.chatgpt.com/docs/customization/overview) |
 | commandcode | `~/.commandcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://commandcode.ai/docs/skills) |
 | continue | `~/.continue/skills/` | same | match | [repo](https://github.com/continuedev/continue) |
-| copilot | `~/.copilot/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) |
+| copilot | `~/.copilot/skills/`, `~/.agents/skills/`; the GitHub Copilot app also ships flat `app-skills/` under its data dir | the two personal directories, and the app's `app-skills/` as built-ins, never counted as installed | partial: the bundled directory path is not documented by GitHub and is unverified on macOS | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app), [built-ins](https://docs.github.com/en/copilot/reference/github-copilot-app-reference/built-in-skills) |
 | crush | `~/.config/crush/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.config/agents/skills/` | all four | match | [docs](https://crush.charm.land/integrations/skills/) |
 | cursor | `~/.cursor/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` | all four | match | [docs](https://cursor.com/docs) |
 | deepseek-harness | none | — | none documented | [docs](https://deepseek-harness.github.io/deepseek-harness/) |
@@ -260,9 +265,15 @@ CLI. `~/.agent/skills` is documented as a workspace compatibility folder but is
 read at home level, which the vendor does not confirm.
 
 **Bundled libraries.** Open Interpreter's `.system` is declared as built-in.
-MiMoCode's `~/.local/share/mimocode/builtin_skills/<version>/skills` is still
-not: every release keeps its own copy and no file names the active one, so
-declaring a version would be a guess. Those skills are simply not counted.
+The GitHub Copilot app's `app-skills/` directories for all three platforms are
+declared as built-ins; GitHub lists built-ins but not the path. Linux is
+observed, Windows corroborated, and macOS derived and unverified. The app's
+WebView settings and localstorage are not read. MiMoCode's
+`~/.local/share/mimocode/builtin_skills/<version>/skills` is still not: every
+release keeps its own copy and no file names the active one, so declaring a
+version would be a guess. Those skills are simply not counted. Repository and
+project `.github/skills`, `.claude/skills` and `.agents/skills` are out of
+scope, and `XDG_DATA_HOME` relocation is not expanded.
 
 **Environment-relocated homes are not expanded.** `VIBE_HOME`,
 `KIMI_CODE_HOME`, `MIMOCODE_HOME`, `MINIMAX_DATA_DIR`, `ZOT_HOME`,
@@ -280,8 +291,8 @@ flat reader takes immediate children only, which misses grouped skills.
 |---|---|---|
 | Flat directory | most rows above | immediate children of the source |
 | Catalog | Augure CLI, Augure Desktop, MiMoCode | descend to `SKILL.md`, stop at a skill |
-| Built-in | MiniMax, Augure, Codex, Antigravity CLI | separate table, never counted as a copy |
-| Toggle names | Augure Desktop, Hermes, Antigravity CLI, Qwen, Copilot, Crush | exact or case-insensitive name list |
+| Built-in | MiniMax, Augure, Codex, Antigravity CLI, GitHub Copilot app | separate table, never counted as a copy |
+| Toggle names | Augure Desktop, Hermes, Antigravity CLI, Qwen, GitHub Copilot, Crush | exact or case-insensitive name list |
 | Toggle rules | Codex | ordered `[[skills.config]]`, last match wins |
 | Toggle overrides | Claude Code | `skillOverrides` map, `"off"` only |
 | Toggle filters | Mistral Vibe | exact, glob and `re:` patterns, allow-list wins |
@@ -308,6 +319,9 @@ Observed on the audit machine, names only:
 - `~/.jcode/skills` holds `find-skills`; `~/.gemini/antigravity/skills` is empty.
 - `~/.augure/skills/.system` exists, and `~/.augure-desktop/skills` is present.
 - `~/.minimax/.builtin-skills` exists beside the installed `~/.minimax/skills`.
+- `~/.local/share/com.github.githubapp/app-skills` exists with 15 bundled
+  skill directories on the audit machine; no value was copied and no skill
+  file was modified.
 - `~/.local/share/mimocode/builtin_skills/<version>/skills` exists for many
   versions, none declared.
 
@@ -324,6 +338,9 @@ Vendor pages, by group:
 - Cursor: [skills](https://cursor.com/docs)
 - GitHub: [Copilot CLI config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
   [add skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills),
+  [GitHub Copilot app](https://docs.github.com/en/copilot/concepts/agents/github-copilot-app),
+  [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app),
+  [built-in skills](https://docs.github.com/en/copilot/reference/github-copilot-app-reference/built-in-skills),
   [VS Code agent skills](https://code.visualstudio.com/docs/agent-customization/agent-skills)
 - Google: [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/),
   [IDE skills](https://antigravity.google/docs/ide/skills),

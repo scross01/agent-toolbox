@@ -137,14 +137,14 @@ pub const HOOK_SOURCES: &[HookSource] = &[
         format: HookFormat::JsonNested,
         keys: &["hooks"],
         owners: &["copilot"],
-        label: "Copilot",
+        label: "GitHub Copilot",
     },
     HookSource {
         path: common("~/.copilot/hooks"),
         format: HookFormat::JsonDirectory,
         keys: &["hooks"],
         owners: &["copilot"],
-        label: "Copilot",
+        label: "GitHub Copilot",
     },
     HookSource {
         path: unix(".config/devin/config.json"),

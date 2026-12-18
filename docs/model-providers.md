@@ -73,7 +73,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | codex | `~/.codex/config.toml` (+ `auth.json`) | `[model_providers.*]`, `model_provider`; built-in OpenAI from the sign-in |
 | commandcode | `~/.commandcode/providers.json` | OpenCode provider map |
 | continue | `~/.continue/config.yaml` | `models[]` with `provider` + `apiBase` (discontinued product; leftover config still counts) |
-| copilot | `~/.copilot/providers.json` | `providers[]` with `baseUrl`; subscription models are cloud-side |
+| copilot | `~/.copilot/providers.json` | `providers[]` with `baseUrl`; shared by Copilot CLI and the GitHub Copilot app, subscription models are cloud-side, and the app's BYOK connections live in app settings with credentials in the OS credential store (opaque, not read; no local provider file is documented) |
 | crush | `~/.local/share/crush/crush.json`, `~/.crush/crush.db`, `~/.config/crush/crush.json` | main config `providers.<id>` (inline key or OAuth block, incl. Charm Hyper) selected by `models.large`/`small`; session database `messages.provider`/`model`; legacy config-dir `providers.<id>` when present (current `crushrc` is executable shell, never parsed) |
 | cursor | Cursor `…/globalStorage/state.vscdb` | `openAIBaseUrl` in the `applicationUser` blob (key encrypted) |
 | deepseek-harness | `~/.dsh/settings.yaml` | `llm-pi-ai.providers`, `llm-deepseek` |
@@ -134,6 +134,12 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | Agent | File(s) | Shape |
 |---|---|---|
 | muse | `~/Library/Application Support/Muse/ChromeBridge/config.json` (macOS) | always Meta AI: the desktop agent runs on Meta's cloud VM, so no endpoint is declared; the bridge config's presence is the setup evidence (its secret is never read out) |
+
+The GitHub Copilot app adds no provider source. App-only BYOK connections are
+configured in app settings with credentials in the OS credential store; they
+are not read or counted, so the `copilot` row's count covers only the shared
+CLI file. See [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
+and [add LLM models](https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models).
 
 ## Not queryable, and why (3)
 

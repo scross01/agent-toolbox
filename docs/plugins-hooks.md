@@ -115,7 +115,7 @@ configuration, so an empty count is correct.
 | codebuddy | `~/.codebuddy/plugins/`; `settings.json` → `enabledPlugins` | both | match | [docs](https://www.codebuddy.ai/docs/cli/plugins-reference) |
 | codex | `~/.codex/config.toml` → `[plugins.<name>]`, `[marketplaces.*]` | `[plugins]` | match | [docs](https://developers.openai.com/codex/config-reference) |
 | commandcode | `~/.commandcode/plugins/`, `~/.agents/plugins/`, `settings.json` → `plugins[]` | the first and last | partial: `~/.agents/plugins/` is outside the declared root | [docs](https://commandcode.ai/docs/settings) |
-| copilot | `~/.copilot/installed-plugins/<marketplace>/<plugin>` | — | missing: a nested layout, not a direct-child directory | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) |
+| copilot | `~/.copilot/installed-plugins/<marketplace>/<plugin>` (shared by Copilot CLI and the GitHub Copilot app, which supports plugins through Customize) | — | missing: a nested layout, not a direct-child directory; no separate app plugin path is documented | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
 | crush | `~/.config/crush/plugins/*.sh` | — | missing | [docs](https://crush.charm.land/plugins/index) |
 | cursor | `~/.cursor/plugins/local/<plugin>/`; marketplace cache undocumented | `~/.cursor/plugins/local/` | match for the documented local scope | [docs](https://cursor.com/docs/plugins.md) |
 | deepseek-harness | `~/.dsh/profiles/<name>/package.json` + `cordis.patch.yml`; `~/.dsh/cordis.patch.yml` | — | missing | [docs](https://deepseek-harness.github.io/deepseek-harness/en/develop/basic/config.md) |
@@ -173,7 +173,7 @@ zencoder.
 | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` → `[hooks.*]` | both | match | [docs](https://learn.chatgpt.com/docs/hooks) |
 | commandcode | `~/.commandcode/settings.json` → `hooks` | same | match | [docs](https://commandcode.ai/docs/hooks) |
 | continue | `~/.continue/settings.json` → `hooks` (implemented, undocumented) | — | missing; treat as unverifiable | [PR](https://github.com/continuedev/continue/pull/11029) |
-| copilot | `~/.copilot/hooks/*.json`; `settings.json` → `hooks` | both | match | [docs](https://docs.github.com/en/copilot/reference/hooks-reference) |
+| copilot | `~/.copilot/hooks/*.json`; `settings.json` → `hooks` (Copilot CLI personal files); the GitHub Copilot app's hooks are repository or plugin-supplied only | both CLI sources | match for Copilot CLI; partial for the app: its documented hooks are repository-level or plugin-supplied, both out of scope | [docs](https://docs.github.com/en/copilot/reference/hooks-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
 | crush | `~/.config/crush/crushrc` (shell), legacy `crush.json` → `hooks` | — | missing; `crushrc` is code, not data | [docs](https://crush.charm.land/integrations/hooks/index) |
 | cursor | `~/.cursor/hooks.json` | same | match | [docs](https://cursor.com/docs/hooks.md) |
 | devin | `~/.config/devin/config.json` → `hooks`; project `.devin/hooks.v1.json` | the global file | match for the global scope | [docs](https://docs.devin.ai/cli/extensibility/hooks/overview.md) |
@@ -250,6 +250,12 @@ separates general plugins from `platforms/`, `image_gen/`, `delegation/`,
 `qwen-extension.json`. What remains is nesting: Copilot's
 `installed-plugins/<marketplace>/<plugin>` and Grok's marketplace installs sit
 one level below the directory the reader walks.
+
+**The GitHub Copilot app has no separate user-level plugin or hook file.** Its
+Customize plugins live in the shared nested store (not read), and its
+repository and plugin-supplied hooks are project-level or inside the plugin
+tree, both out of scope. Personal Copilot CLI hooks remain the declared shared
+sources.
 
 **Enablement is not uniform.** Hermes (allow-list, deny-list wins), Vibe and
 gptme (allow/deny lists) are read as state, not as names. Claude, Codex,
@@ -355,7 +361,8 @@ Vendor pages, by group:
 - Cursor: [plugins](https://cursor.com/docs/plugins.md),
   [hooks](https://cursor.com/docs/hooks.md)
 - GitHub: [plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference),
-  [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)
+  [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference),
+  [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
 - Qwen: [extensions](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/),
   [hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/)
 - Mistral: [Vibe plugins](https://docs.mistral.ai/vibe/code/cli/plugins),

@@ -124,14 +124,17 @@ pub const AGENTS: &[AgentDef] = &[
         app: "Ollama",
         linux_app: "",
     },
+    // GitHub Copilot is built on Copilot CLI; the CLI and the desktop app share
+    // ~/.copilot. The app's own data dir is in DESKTOP_ROOTS for its bundled
+    // skills. The display name covers both surfaces.
     AgentDef {
         id: "copilot",
-        name: "GitHub Copilot CLI",
+        name: "GitHub Copilot",
         kind: AgentKind::Cli,
         bins: &["copilot"],
         roots: &[common(".copilot")],
-        app: "",
-        linux_app: "",
+        app: "GitHub Copilot",
+        linux_app: "GitHub Copilot",
     },
     AgentDef {
         id: "qwen",

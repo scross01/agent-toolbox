@@ -107,7 +107,7 @@ pub const SKILL_SOURCES: &[SkillSource] = &[
     SkillSource {
         path: common("~/.copilot/skills"),
         owners: &["copilot"],
-        label: "Copilot CLI",
+        label: "GitHub Copilot",
     },
     SkillSource {
         path: common("~/.factory/skills"),
@@ -548,6 +548,24 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
         owners: &["openinterpreter"],
         label: "Open Interpreter",
     },
+    // The GitHub Copilot app ships its skill library under its Tauri data dir.
+    // ~/.copilot is shared with Copilot CLI for personal config; these are the
+    // app's own bundled skills, one flat directory per skill, never installed copies.
+    SkillSource {
+        path: macos("~/Library/Application Support/com.github.githubapp/app-skills"),
+        owners: &["copilot"],
+        label: "GitHub Copilot app",
+    },
+    SkillSource {
+        path: linux("~/.local/share/com.github.githubapp/app-skills"),
+        owners: &["copilot"],
+        label: "GitHub Copilot app",
+    },
+    SkillSource {
+        path: windows("AppData/Roaming/com.github.githubapp/app-skills"),
+        owners: &["copilot"],
+        label: "GitHub Copilot app",
+    },
 ];
 
 pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
@@ -600,7 +618,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::JsonNames,
         // Copilot CLI matches a skill name in any letter case.
         ignore_case: true,
-        label: "Copilot CLI",
+        label: "GitHub Copilot",
     },
     SkillToggleSource {
         path: common("~/.config/crush/crush.json"),

@@ -170,7 +170,7 @@ pub const MCP_SOURCES: &[McpSource] = &[
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["copilot"],
-        label: "Copilot CLI",
+        label: "GitHub Copilot",
     },
     McpSource {
         path: common("~/.kimi-code/mcp.json"),

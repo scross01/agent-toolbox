@@ -301,6 +301,17 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
             windows("AppData/Roaming/Jan"),
         ],
     ),
+    // GitHub Copilot is built on Copilot CLI and shares ~/.copilot, declared on
+    // the agent above. Its app-only data dir holds the shipped `app-skills/`
+    // library; the WebView storage and cookies under the same dir are never read.
+    (
+        "copilot",
+        &[
+            macos("Library/Application Support/com.github.githubapp"),
+            linux(".local/share/com.github.githubapp"),
+            windows("AppData/Roaming/com.github.githubapp"),
+        ],
+    ),
 ];
 
 /// Every root the registry declares for an agent, CLI and desktop alike: the
@@ -687,8 +698,9 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        agent, declared_roots_of, usage_agent_id, AGENTS, HOOK_SOURCES, PLUGIN_SOURCES,
-        SKILL_SOURCES, USAGE_ALIASES, USAGE_PROVIDER_ROWS,
+        agent, declared_roots_of, usage_agent_id, AGENTS, BUILTIN_MCP_SOURCES,
+        BUILTIN_SKILL_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES, SKILL_SOURCES, USAGE_ALIASES,
+        USAGE_PROVIDER_ROWS,
     };
     use crate::paths;
     use crate::platform::Os;
@@ -709,6 +721,11 @@ mod tests {
             )
             .chain(
                 HOOK_SOURCES
+                    .iter()
+                    .map(|source| (&source.path, source.owners)),
+            )
+            .chain(
+                BUILTIN_SKILL_SOURCES
                     .iter()
                     .map(|source| (&source.path, source.owners)),
             );
@@ -1572,6 +1589,85 @@ mod tests {
                 "desktop_roots names unknown agent id {id:?}"
             );
         }
+    }
+
+    /// The GitHub Copilot app shares Copilot CLI's `~/.copilot` configuration,
+    /// so it is one `copilot` row with an app data root, not a second agent.
+    #[test]
+    fn copilot_app_shares_the_copilot_row_and_declares_its_data_root() {
+        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "copilot").collect();
+        assert_eq!(rows.len(), 1, "one copilot row, no separate app row");
+        let def = rows[0];
+        assert_eq!(def.name, "GitHub Copilot");
+        assert_eq!(def.app, "GitHub Copilot");
+        assert_eq!(def.linux_app, "GitHub Copilot");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.roots.iter().any(|root| root.raw == ".copilot"));
+        assert!(
+            !AGENTS.iter().any(|def| def.id == "copilot-app"),
+            "the app must not get a second agent row"
+        );
+
+        let expected = [
+            (
+                Os::Macos,
+                "Library/Application Support/com.github.githubapp",
+            ),
+            (Os::Linux, ".local/share/com.github.githubapp"),
+            (Os::Windows, "AppData/Roaming/com.github.githubapp"),
+        ];
+        let desktop = super::desktop_roots("copilot");
+        assert_eq!(desktop.len(), 3);
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing copilot desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            for other in [Os::Macos, Os::Linux, Os::Windows] {
+                if other != os {
+                    assert!(!spec.applies_to(other));
+                }
+            }
+            assert_eq!(
+                crate::platform::resolve_on(spec, os),
+                Some(paths::root(raw))
+            );
+        }
+
+        let builtins: Vec<_> = BUILTIN_SKILL_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["copilot"])
+            .collect();
+        assert_eq!(builtins.len(), 3);
+        for (os, root) in expected {
+            let matching: Vec<_> = builtins
+                .iter()
+                .filter(|source| source.path.applies_to(os))
+                .collect();
+            assert_eq!(matching.len(), 1, "one app-skills source on {}", os.label());
+            let source = matching[0];
+            assert_eq!(source.label, "GitHub Copilot app");
+            assert!(source.path.raw.ends_with("/app-skills"));
+            assert!(
+                paths::root(source.path.raw).starts_with(paths::root(root)),
+                "{} is not under the copilot desktop root",
+                source.path.raw
+            );
+            for other in [Os::Macos, Os::Linux, Os::Windows] {
+                if other != os {
+                    assert!(!source.path.applies_to(other));
+                }
+            }
+        }
+
+        let mcp: Vec<_> = BUILTIN_MCP_SOURCES
+            .iter()
+            .filter(|source| source.path.raw == "~/.copilot/mcp-config.json")
+            .collect();
+        assert_eq!(mcp.len(), 1, "the shared Copilot MCP source stays single");
+        assert_eq!(mcp[0].owners, ["copilot"]);
+        assert!(super::shared_readers("~/.agents/skills").contains(&"copilot"));
     }
 
     /// `BRAND_FOR_AGENT` in the UI is keyed by agent id, so a typo there leaves an

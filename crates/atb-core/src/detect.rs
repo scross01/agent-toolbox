@@ -390,6 +390,112 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The GitHub Copilot app is a desktop surface of the shared `copilot` row:
+    /// a visible Linux entry or macOS bundle installs it, and on Windows its
+    /// data directory alone shows it; the desktop roots stay separate from the
+    /// shared `.copilot` CLI root.
+    #[test]
+    fn copilot_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("copilot").expect("copilot is a registry agent");
+
+        // Linux: visible desktop entry.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-copilot-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let entry = dir.join("appimagekit_copilot.desktop");
+        std::fs::write(
+            &entry,
+            "[Desktop Entry]\nName=GitHub Copilot\nExec=\"/nowhere/appimaged\" wrap \"/nowhere/GitHub-Copilot.AppImage\" %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("appimagekit_copilot.desktop")));
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/.local/share/com.github.githubapp");
+            assert!(!desktop.roots[0].label.contains(".copilot"));
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.iter().any(|root| root.path == "~/.copilot"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // macOS: application bundle.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-copilot-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("GitHub Copilot.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>GitHub Copilot</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/GitHub Copilot"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("GitHub Copilot.app")));
+            assert!(desktop.roots.iter().any(|root| {
+                root.path
+                    .ends_with("Library/Application Support/com.github.githubapp")
+            }));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: the data directory is the only evidence.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-copilot-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("AppData/Roaming/com.github.githubapp/app-skills"))
+            .unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert!(desktop
+                .roots
+                .iter()
+                .any(|root| root.path.ends_with("AppData/Roaming/com.github.githubapp")));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn root(exists: bool) -> RootInfo {
         RootInfo {
             path: "~/.thing".into(),

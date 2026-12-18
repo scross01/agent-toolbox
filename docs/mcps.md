@@ -86,7 +86,7 @@ syntax only for a HIGH row.
 | Claude Code | `~/.claude.json` user/local server `env`/`headers` | `${VAR}` / `${VAR:-default}` in command, args, env, url, headers; OAuth for remote; OS keychain for OAuth | HIGH |
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
 | Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
-| Copilot CLI | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
+| GitHub Copilot (CLI and app) | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
 | VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads (profile files are not read) | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
 | Qwen Code | `~/.qwen/settings.json` | `$VAR` / `${VAR}` in env values | HIGH |
 | Amp | `~/.config/amp/settings.json` `amp.mcpServers` | `${VAR_NAME}` in settings values | HIGH |
@@ -145,7 +145,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | codex | `~/.codex/config.toml` → `[mcp_servers]` | same | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
 | commandcode | `~/.commandcode/mcp.json` (user), `settings.json` → inline `mcp.servers` (an array), `~/.commandcode/projects/<p>/mcp.json` (local) | user `mcp.json` only | partial: the inline form is an array the reader does not accept, and the per-project form is out of scope | [docs](https://commandcode.ai/docs/mcp) |
 | continue | `~/.continue/config.yaml` → `mcpServers` sequence; legacy `config.json` | both | match | [docs](https://docs.continue.dev/reference) |
-| copilot | `~/.copilot/mcp-config.json` → `mcpServers` | same | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) |
+| copilot | `~/.copilot/mcp-config.json` → `mcpServers` (shared by Copilot CLI and the GitHub Copilot app) | same | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
 | crush | legacy `~/.config/crush/crush.json` → `mcp`; current `crushrc` is Bash | the legacy JSON | partial: `crushrc` is a program, never parsed | [docs](https://crush.charm.land/configuration/) |
 | cursor | `~/.cursor/mcp.json` → `mcpServers` | same | match | [docs](https://cursor.com/docs) |
 | deepseek-harness | none | — | none documented | [docs](https://deepseek-harness.github.io/deepseek-harness/) |
@@ -247,6 +247,12 @@ registry declares `~/.forge`.
 **One file, two meanings.** `~/.claude.json` holds Claude Code's own servers and
 is also a compatibility source for MiMoCode, Warp, gptme and jcode.
 `~/.codex/config.toml` is Codex's, shared with the ChatGPT app, Warp and gptme.
+
+**The GitHub Copilot app shares Copilot CLI's local MCP file.** GitHub
+documents that Copilot CLI's local MCP configuration is available in the app;
+no separate app MCP file is documented or scanned. GitHub-verified MCP
+connectors are cloud-side and are not local config; repository MCP settings are
+out of scope. `COPILOT_HOME` and `XDG_DATA_HOME` relocation remain unexpanded.
 The rows are marked shared; the owner stays the file's product.
 
 **Environment-relocated homes are not expanded.** `CODEX_HOME`,
@@ -323,6 +329,8 @@ copied out:
   `~/.kilocode/cli/global/settings/mcp_settings.json`, `~/.jcode/mcp.json`
   (`servers`: computer-use, node_repl), Cline's and Roo Code's VS Code
   `mcp_settings.json` (Roo Code has two servers).
+- `~/.copilot/mcp-config.json` was modified when the installed GitHub Copilot
+  app started; no value was copied.
 - Present but not declared: `~/.gemini/settings.json` (`mcpServers`: context7,
   solidcraft), `~/.gemini/mcp-server-enablement.json`, `~/.hanzo/mcp/*.json`,
   a VS Code profile `mcp.json`.
@@ -346,6 +354,9 @@ Vendor pages, by group:
   [config](https://opencode.ai/docs/config)
 - Cursor: [MCP](https://cursor.com/docs)
 - GitHub: [Copilot CLI config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference),
+  [GitHub Copilot app](https://docs.github.com/en/copilot/concepts/agents/github-copilot-app),
+  [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app),
+  [MCP customizations](https://docs.github.com/en/copilot/concepts/customizations/mcp),
   [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 - Qwen: [MCP](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/)
 - Amp: [MCP](https://ampcode.com/docs/customize/mcp)

@@ -102,6 +102,39 @@ fn a_builtin_source_reports_its_skills_without_a_copy() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// The GitHub Copilot app ships its skills in its Tauri data dir; they are
+/// built-ins reported apart from installed copies.
+#[test]
+fn a_copilot_app_builtin_skill_is_reported_without_a_copy() {
+    let rel = match crate::platform::Os::current() {
+        crate::platform::Os::Linux => ".local/share/com.github.githubapp/app-skills/af",
+        crate::platform::Os::Macos => {
+            "Library/Application Support/com.github.githubapp/app-skills/af"
+        }
+        crate::platform::Os::Windows => "AppData/Roaming/com.github.githubapp/app-skills/af",
+    };
+    let home = std::env::temp_dir().join(format!("atb-skills-copilot-app-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(rel), "af");
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let builtin = read_builtin();
+        let row = builtin
+            .skills
+            .iter()
+            .find(|skill| skill.name == "af")
+            .expect("the app built-in is reported");
+        assert_eq!(row.agent, "copilot");
+        assert!(row.dir.starts_with("~/"));
+        assert!(row.dir.contains("com.github.githubapp"));
+        assert!(row.dir.ends_with("af"));
+
+        let installed = read_all(&tables);
+        assert!(!installed.skills.iter().any(|skill| skill.name == "af"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// A catalog groups skills into category folders and must stop at a skill
 /// root, or an example skill under `references/` would be counted as
 /// installed. A hidden `.system` folder is still walked here; `read_all`
