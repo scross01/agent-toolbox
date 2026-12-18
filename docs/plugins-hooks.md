@@ -18,8 +18,8 @@ Two rules frame every row:
   is not addable without first correcting the registry.
 - A directory source lists immediate children. A vendor-aware directory reader
   filters reserved child names (`ignore`) and can require a manifest
-  (`manifest`), but a plugin that lives one level deeper still needs a nested
-  reader.
+  (`manifest`); a plugin one level deeper uses a nested reader (see Reader
+  shapes).
 
 Paths marked **(local)** existed on the audit machine. That is evidence a
 scan of this home would find something there, not a documentation citation.

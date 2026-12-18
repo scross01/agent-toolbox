@@ -61,7 +61,8 @@ label = "My Agent"      # optional
 [[plugins]]
 path = "~/.my-agent/plugins.json"
 format = "json_array"   # json_array | json_map | toml_table | toml_array |
-                        # toml_allow_list | yaml_map | yaml_allow_list | directory
+                        # toml_allow_list | yaml_map | yaml_allow_list | directory |
+                        # nested_directory | vscode_installed
 keys = ["plugins"]
 owners = ["my-agent"]
 ```
