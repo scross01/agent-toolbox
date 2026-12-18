@@ -230,7 +230,7 @@ vendor only documents project-level skills.
 | trae | `~/.trae/skills/`; `~/.trae-cn/skills/` (China build); `~/.agents/skills` when enabled | all three | match | [docs](https://docs.trae.cn/ide_skills) |
 | unsloth | skills stored in `studio.db` | none | unknown: a database surface, not a directory | [docs](https://unsloth.ai/docs/basics/mcp) |
 | vibe | `~/.vibe/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.mistral.ai/vibe/code/cli/skills) |
-| vscode | through the Copilot harness: `~/.copilot/skills/`, `~/.agents/skills/` | via the copilot sources | match | [docs](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
+| vscode | through the Copilot harness: `~/.copilot/skills/`, `~/.agents/skills/` | through the copilot sources; these are not attributed to `vscode` | partial: Local harness profile skills and configured `chat.agentSkillsLocations` are not read; current Copilot harness paths are read | [docs](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
 | warp | `~/.warp/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all three | match | [docs](https://docs.warp.dev/agents/capabilities/skills/) |
 | windsurf | `~/.codeium/windsurf/skills/`, `~/.config/devin/skills/`, `~/.agents/skills/` | the first two | partial: the shared-hub reader is not recorded | [docs](https://docs.devin.ai/cli/extensibility/skills/overview) |
 | zcode | `~/.zcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://www.zcode.network/en/docs/skill/) |
@@ -280,6 +280,13 @@ scope, and `XDG_DATA_HOME` relocation is not expanded.
 `PI_CODING_AGENT_DIR`, `JCODE_HOME`, `GOOSE_PATH_ROOT`, `NANOCODER_CONFIG_DIR`
 and `AIDER_DESK_HOME_DIR` all move a declared source. The scan reads the
 default location.
+
+**VS Code shares the Copilot harness paths.** `~/.copilot/skills` and
+`~/.agents/skills` stay owned by `copilot`; `vscode` is not a shared reader.
+VS Code's Copilot harness uses the native harness folders;
+`chat.agentSkillsLocations` and profile-local skill locations are
+deprecated/not read; project `.github/skills` and `.agents/skills` are out of
+scope. The Local harness is deprecated and removed by February 2027.
 
 **Recursive vendors are read one level deep.** Codex, MiMoCode, Factory,
 Command Code, Pi and OMP document recursive discovery under a skills root; the
@@ -341,7 +348,9 @@ Vendor pages, by group:
   [GitHub Copilot app](https://docs.github.com/en/copilot/concepts/agents/github-copilot-app),
   [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app),
   [built-in skills](https://docs.github.com/en/copilot/reference/github-copilot-app-reference/built-in-skills),
-  [VS Code agent skills](https://code.visualstudio.com/docs/agent-customization/agent-skills)
+  [VS Code agent skills](https://code.visualstudio.com/docs/agent-customization/agent-skills),
+  [Agent Skills reference](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference),
+  [migrate customizations](https://code.visualstudio.com/docs/agent-customization/migrate-customizations)
 - Google: [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/),
   [IDE skills](https://antigravity.google/docs/ide/skills),
   [CLI migration](https://antigravity.google/docs/cli/gcli-migration/)

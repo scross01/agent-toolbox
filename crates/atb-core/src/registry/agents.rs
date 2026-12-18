@@ -358,13 +358,15 @@ pub const AGENTS: &[AgentDef] = &[
     },
     // The editor itself, which is what holds an MCP list and hosts the Copilot,
     // Cline and Roo Code extensions below. Its `code` launcher is not a second
-    // CLI surface, so no binary is declared.
+    // CLI surface, so no binary is declared. `~/.vscode` holds VS Code's managed
+    // agent plugin store; `Code/User` holds editor settings and legacy config.
     AgentDef {
         id: "vscode",
         name: "Visual Studio Code",
         kind: AgentKind::IdeExtension,
         bins: &[],
         roots: &[
+            common(".vscode"),
             macos("Library/Application Support/Code/User"),
             linux(".config/Code/User"),
             windows("AppData/Roaming/Code/User"),

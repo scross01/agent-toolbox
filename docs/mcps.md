@@ -87,7 +87,7 @@ syntax only for a HIGH row.
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
 | Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
 | GitHub Copilot (CLI and app) | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
-| VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads (profile files are not read) | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
+| VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads from the deprecated Local harness (profile `mcp.json` files are not read); the Copilot harness uses `~/.copilot/mcp-config.json`, read under the `copilot` row | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
 | Qwen Code | `~/.qwen/settings.json` | `$VAR` / `${VAR}` in env values | HIGH |
 | Amp | `~/.config/amp/settings.json` `amp.mcpServers` | `${VAR_NAME}` in settings values | HIGH |
 | Goose | `~/.config/goose/config.yaml` `envs` | `secrets.yaml` file-based secret storage; env references | MED |
@@ -187,7 +187,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | trae | `~/.trae/mcp.json` → `mcpServers` | same | match | [docs](https://docs.trae.ai/ide/mcp-server-install-links) |
 | unsloth | `studio.db` MCP server table | none | missing | [PR](https://github.com/unslothai/unsloth/pull/5750) |
 | vibe | `~/.vibe/config.toml` → `[[mcp_servers]]` | same | match | [docs](https://docs.mistral.ai/vibe/code/cli/mcp-servers) |
-| vscode | user profile `mcp.json` (deprecated Local harness); Copilot Global is `~/.copilot/mcp-config.json` | default `Code/User/mcp.json` | partial: profiles are not read; the Copilot file is read under copilot | [docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+| vscode | user profile `mcp.json` (deprecated Local harness); Copilot Global is `~/.copilot/mcp-config.json` | default `Code/User/mcp.json` from the deprecated Local harness; the Copilot harness global file is read under `copilot` and is not duplicated on `vscode`; profile files are not read | partial | [docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
 | warp | `~/.warp/.mcp.json`; `~/.agents/.mcp.json`; `~/.claude.json`; `~/.codex/config.toml`; CLI `~/.warp_cli/.mcp.json` | all five | match | [docs](https://docs.warp.dev/agents/capabilities/mcp/) |
 | windsurf | `~/.codeium/windsurf/mcp_config.json`; renamed engine `~/.config/devin/mcp_config.json` | both | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
 | zcode | `~/.zcode/cli/config.json` → `mcp.servers`; `~/.agents/mcp.json` fallback | both | match | [docs](https://www.zcode.network/en/docs/mcp-services/) |
@@ -265,7 +265,10 @@ the default location only.
 **VS Code has two eras in one directory.** `Code/User/mcp.json` (`servers`) is
 the deprecated Local harness format; the Copilot harness reads
 `~/.copilot/mcp-config.json` (`mcpServers`). Profile `mcp.json` files under
-`Code/User/profiles/<id>/` are a third copy and are not read.
+`Code/User/profiles/<id>/` are a third copy and are not read. The `vscode` row
+is not a shared reader for the Copilot file; the `copilot` row owns it.
+`COPILOT_HOME` relocation remains unexpanded. Project `.vscode/mcp.json` is out
+of scope.
 
 **JSON5 is read as JSONC.** OpenClaw documents JSON5 for `openclaw.json`. The
 JSONC parser strips comments and trailing commas but not unquoted keys or

@@ -154,6 +154,13 @@ pub enum PluginFormat {
     TomlAllowList,
     /// A directory: each immediate child is one installed plugin.
     Directory,
+    /// A directory of bucket directories, each holding plugin directories:
+    /// `~/.copilot/installed-plugins/<marketplace>/<plugin>` and
+    /// `installed-plugins/_direct/<plugin>`.
+    NestedDirectory,
+    /// VS Code `agent-plugins/installed.json`: an object whose `installed`
+    /// array lists installed plugins. Enablement is not in this file.
+    VsCodeInstalled,
 }
 
 #[derive(Clone)]
@@ -1705,6 +1712,49 @@ mod tests {
                 "agent {id:?} points at mark {mark:?}, which agent-marks.ts does not declare"
             );
         }
+    }
+
+    /// The shared Copilot plugin store stays owned by `copilot`; `vscode` owns
+    /// only its own plugin manifest and is not a shared reader of Copilot files.
+    #[test]
+    fn vscode_copilot_sources_keep_their_owner() {
+        for os in [Os::Macos, Os::Linux, Os::Windows] {
+            assert!(
+                declared_roots_of(&super::tables(), "vscode", os).contains(&".vscode"),
+                "vscode declares ~/.vscode on {}",
+                os.label()
+            );
+        }
+        let copilot = PLUGIN_SOURCES
+            .iter()
+            .find(|source| source.path.raw == "~/.copilot/installed-plugins")
+            .expect("the shared Copilot plugin source");
+        assert_eq!(copilot.format, super::PluginFormat::NestedDirectory);
+        assert_eq!(copilot.owners, ["copilot"]);
+        assert_eq!(copilot.label, "GitHub Copilot");
+
+        let vscode = PLUGIN_SOURCES
+            .iter()
+            .find(|source| source.path.raw == "~/.vscode/agent-plugins/installed.json")
+            .expect("the VS Code installed plugin source");
+        assert_eq!(vscode.format, super::PluginFormat::VsCodeInstalled);
+        assert_eq!(vscode.owners, ["vscode"]);
+        assert_eq!(vscode.label, "VS Code");
+
+        for path in [
+            "~/.copilot/mcp-config.json",
+            "~/.copilot/skills",
+            "~/.copilot/hooks",
+            "~/.copilot/settings.json",
+            "~/.copilot/installed-plugins",
+            "~/.agents/skills",
+        ] {
+            assert!(
+                !super::shared_readers(path).contains(&"vscode"),
+                "vscode must not be a shared reader of {path}"
+            );
+        }
+        assert!(super::shared_readers("~/.agents/skills").contains(&"copilot"));
     }
 
     /// The entries of the UI's `BRAND_FOR_AGENT` map, as (agent id, mark) pairs.

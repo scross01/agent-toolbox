@@ -968,6 +968,68 @@ mod tests {
         assert!(!serialized.contains("sk-test-copilot-skill"));
     }
 
+    /// The shared Copilot store and VS Code's installed.json are both read,
+    /// and a fixture token in a plugin name is redacted before serialization.
+    #[test]
+    fn a_whole_scan_reads_copilot_and_vscode_plugin_stores() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-plugins-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".copilot/installed-plugins/acme/demo"))
+            .expect("copilot plugin dir");
+        std::fs::write(
+            root.join(".copilot/installed-plugins/acme/demo/plugin.json"),
+            "{}",
+        )
+        .expect("copilot plugin manifest");
+        std::fs::create_dir_all(root.join(".vscode/agent-plugins")).expect("vscode plugin dir");
+        std::fs::write(
+            root.join(".vscode/agent-plugins/installed.json"),
+            r#"{"version":1,"installed":[{"name":"sk-test-vscode-plugin","pluginUri":"file:///nowhere/sk-test-vscode-plugin","marketplace":"fixture-market"}]}"#,
+        )
+        .expect("vscode installed manifest");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        let copilot = snap
+            .plugins
+            .iter()
+            .find(|row| row.agent == "copilot")
+            .expect("the Copilot plugin row");
+        assert_eq!(copilot.name, "demo");
+        assert_eq!(copilot.marketplace.as_deref(), Some("acme"));
+        let vscode = snap
+            .plugins
+            .iter()
+            .find(|row| row.agent == "vscode")
+            .expect("the VS Code plugin row");
+        assert_eq!(vscode.marketplace.as_deref(), Some("fixture-market"));
+
+        for id in ["copilot", "vscode"] {
+            let agent = snap
+                .agents
+                .iter()
+                .find(|agent| agent.id == id)
+                .expect("the agent row");
+            assert_eq!(agent.plugins, Some(1), "{id}");
+        }
+        assert!(
+            snap.plugins
+                .iter()
+                .all(|row| row.source.file.starts_with("~/")),
+            "a plugin row came from outside the fixture home"
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(!serialized.contains("sk-test-vscode-plugin"));
+    }
+
     /// Two agents declaring one endpoint in two spellings are configured
     /// with one provider: the normalised endpoint is the identifier, and
     /// the grouping happens once, in the core.

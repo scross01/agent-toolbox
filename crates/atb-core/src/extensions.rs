@@ -500,6 +500,115 @@ mod tests {
     }
 
     #[test]
+    fn copilot_plugin_store_reads_nested_marketplace_and_direct() {
+        let home = scratch("copilot-plugins");
+        write(
+            &home,
+            ".copilot/installed-plugins/acme/demo/plugin.json",
+            "{}",
+        );
+        write(
+            &home,
+            ".copilot/installed-plugins/_direct/local/.claude-plugin/plugin.json",
+            "{}",
+        );
+        write(
+            &home,
+            ".copilot/installed-plugins/acme/notes/README.md",
+            "no manifest here\n",
+        );
+        write(
+            &home,
+            ".copilot/installed-plugins/.cache/hidden/plugin.json",
+            "{}",
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        let demo = read
+            .plugins
+            .iter()
+            .find(|row| row.name == "demo")
+            .expect("the marketplace plugin");
+        assert_eq!(demo.agent, "copilot");
+        assert_eq!(demo.marketplace.as_deref(), Some("acme"));
+        assert_eq!(demo.enabled, None);
+        let local = read
+            .plugins
+            .iter()
+            .find(|row| row.name == "local")
+            .expect("the direct plugin");
+        assert_eq!(local.agent, "copilot");
+        assert_eq!(local.marketplace, None);
+        assert_eq!(local.enabled, None);
+        assert!(!read.plugins.iter().any(|row| row.name == "notes"));
+        assert!(!read.plugins.iter().any(|row| row.name == "hidden"));
+        assert_eq!(read.own_count("copilot"), Some(2));
+        assert!(read.plugins.iter().all(|row| {
+            row.source.file.starts_with("~/")
+                && row.source.file.contains(".copilot/installed-plugins")
+        }));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn vscode_installed_plugins_read_names_and_relative_paths() {
+        let home = scratch("vscode-installed");
+        write(
+            &home,
+            ".vscode/agent-plugins/installed.json",
+            r#"{"version":1,"installed":[{"name":"alpha","relativePath":"plugins/alpha-1.0","pluginUri":"file:///tmp/alpha-1.0","marketplace":"acme"},{"pluginUri":"file:///home/u/.vscode/agent-plugins/beta-2.0/","marketplace":"vscode-market"}]}"#,
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        let alpha = read
+            .plugins
+            .iter()
+            .find(|row| row.name == "alpha")
+            .expect("the explicit-name plugin");
+        assert_eq!(alpha.agent, "vscode");
+        assert_eq!(alpha.marketplace.as_deref(), Some("acme"));
+        assert_eq!(alpha.enabled, None);
+        let beta = read
+            .plugins
+            .iter()
+            .find(|row| row.name == "beta-2.0")
+            .expect("the pluginUri fallback plugin");
+        assert_eq!(beta.agent, "vscode");
+        assert_eq!(beta.marketplace.as_deref(), Some("vscode-market"));
+        assert_eq!(beta.enabled, None);
+        assert_eq!(read.own_count("vscode"), Some(2));
+        assert!(read
+            .plugins
+            .iter()
+            .all(|row| row.source.file == "~/.vscode/agent-plugins/installed.json"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn vscode_installed_plugins_wrong_shape_is_unknown() {
+        let home = scratch("vscode-shape");
+        write(
+            &home,
+            ".vscode/agent-plugins/installed.json",
+            r#"{"installed":{}}"#,
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.own_count("vscode"), None);
+        let finding = read
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::ConfigUnrecognised)
+            .expect("the shape finding");
+        assert!(
+            finding.detail.contains("installed.json"),
+            "{}",
+            finding.detail
+        );
+        assert!(finding.detail.contains("installed"), "{}", finding.detail);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
     fn nested_hooks_keep_presence_and_declared_state() {
         let home = scratch("nested");
         write(

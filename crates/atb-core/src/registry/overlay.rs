@@ -42,7 +42,7 @@
 //! path = "~/.my-agent/plugins.json"
 //! format = "json_array"  # json_array | json_map | toml_table | toml_array |
 //!                        # yaml_map | yaml_allow_list | toml_allow_list |
-//!                        # directory
+//!                        # directory | nested_directory | vscode_installed
 //! keys = ["plugins"]      # or one `key`
 //! disabled_keys = []      # allow-list formats only
 //! ignore = []             # directory children that are not plugins
@@ -813,6 +813,8 @@ fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
         "yaml_allow_list" => Some(PluginFormat::YamlAllowList),
         "toml_allow_list" => Some(PluginFormat::TomlAllowList),
         "directory" => Some(PluginFormat::Directory),
+        "nested_directory" => Some(PluginFormat::NestedDirectory),
+        "vscode_installed" => Some(PluginFormat::VsCodeInstalled),
         _ => None,
     }
 }
@@ -1101,6 +1103,19 @@ owners = ["nobody"]
         assert!(refused
             .iter()
             .all(|problem| problem.message.contains("nobody")));
+    }
+
+    #[test]
+    fn new_plugin_formats_are_available_to_the_overlay() {
+        use super::PluginFormat;
+        assert_eq!(
+            plugin_format_of("nested_directory"),
+            Some(PluginFormat::NestedDirectory)
+        );
+        assert_eq!(
+            plugin_format_of("vscode_installed"),
+            Some(PluginFormat::VsCodeInstalled)
+        );
     }
 
     #[test]

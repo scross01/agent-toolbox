@@ -115,7 +115,7 @@ configuration, so an empty count is correct.
 | codebuddy | `~/.codebuddy/plugins/`; `settings.json` → `enabledPlugins` | both | match | [docs](https://www.codebuddy.ai/docs/cli/plugins-reference) |
 | codex | `~/.codex/config.toml` → `[plugins.<name>]`, `[marketplaces.*]` | `[plugins]` | match | [docs](https://developers.openai.com/codex/config-reference) |
 | commandcode | `~/.commandcode/plugins/`, `~/.agents/plugins/`, `settings.json` → `plugins[]` | the first and last | partial: `~/.agents/plugins/` is outside the declared root | [docs](https://commandcode.ai/docs/settings) |
-| copilot | `~/.copilot/installed-plugins/<marketplace>/<plugin>` (shared by Copilot CLI and the GitHub Copilot app, which supports plugins through Customize) | — | missing: a nested layout, not a direct-child directory; no separate app plugin path is documented | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
+| copilot | `~/.copilot/installed-plugins/<marketplace>/<plugin>/` and `~/.copilot/installed-plugins/_direct/<plugin>/` (shared by Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness) | the nested store, read under `copilot` | partial: installed copies are read; the CLI enablement state in `config.json` / `settings.json` is not read | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
 | crush | `~/.config/crush/plugins/*.sh` | — | missing | [docs](https://crush.charm.land/plugins/index) |
 | cursor | `~/.cursor/plugins/local/<plugin>/`; marketplace cache undocumented | `~/.cursor/plugins/local/` | match for the documented local scope | [docs](https://cursor.com/docs/plugins.md) |
 | deepseek-harness | `~/.dsh/profiles/<name>/package.json` + `cordis.patch.yml`; `~/.dsh/cordis.patch.yml` | — | missing | [docs](https://deepseek-harness.github.io/deepseek-harness/en/develop/basic/config.md) |
@@ -148,13 +148,14 @@ configuration, so an empty count is correct.
 | smallcode | `~/.smallcode/plugins/<name>/`, `~/.config/smallcode/plugins/<name>/` | both | match | [repo](https://github.com/Doorman11991/smallcode) |
 | tabnine | `~/.tabnine/extensions/<name>/` | same | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/extensions.md) |
 | vibe | `~/.vibe/plugins/<name>/`; `enabled_plugins` / `disabled_plugins` | directory and both lists | match | [docs](https://docs.mistral.ai/vibe/code/cli/plugins) |
+| vscode | VS Code-managed `~/.vscode/agent-plugins/installed.json` (`installed[]` entries), plus CLI-discovered plugins through the Copilot harness | `~/.vscode/agent-plugins/installed.json`; CLI-discovered plugins via the `copilot` source, not a second source | partial: VS Code enablement (`agentPlugins.enablement` in application storage and `chat.plugins.enabledPlugins`), local plugin folders (`chat.pluginLocations`), workspace overrides and Local harness plugin behavior are not read | [docs](https://code.visualstudio.com/docs/agent-customization/agent-plugins) |
 | zcode | `~/.zcode/cli/plugins/` (marketplace/cache/data); runtime config `plugins` block (`enabled`, `dirs`) | `data/` directories | partial: the runtime config block is not read | [docs](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/10-plugins.md) |
 | zot | `$ZOT_HOME/extensions/<name>/extension.json` | — | missing | [docs](https://github.com/patriceckhart/zot/blob/main/docs/extensions.md) |
 
 No documented user-level plugin surface (a missing row is correct): aider,
 augment, chatgpt, cherry, codebuff, continue, devin, freebuff, freebuff-cli,
 hanzo, iflow, jcode, kimi, kiro, nod, ollama, openhands, openworker,
-poolside, roocode, rovodev, trae, unsloth, vscode, warp, windsurf, zed,
+poolside, roocode, rovodev, trae, unsloth, warp, windsurf, zed,
 zencoder.
 
 ## Hooks
@@ -209,6 +210,7 @@ zencoder.
 | smallcode | plugin manifest `hooks`; `[hooks]` in `smallcode.toml` | — | missing | [repo](https://github.com/Doorman11991/smallcode) |
 | tabnine | `~/.tabnine/agent/settings.json` → `hooks`, `hooksConfig` | `hooks` | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/hooks/configuration) |
 | vibe | `~/.vibe/hooks.toml` → `[[hooks]]` | same | match | [docs](https://docs.mistral.ai/vibe/code/cli/hooks) |
+| vscode | Copilot harness personal hooks in `~/.copilot/hooks/*.json` and `~/.copilot/settings.json` → `hooks` | via the `copilot` sources; owned by `copilot`, not attributed to `vscode`; Local harness hooks are deprecated and not read | match for the Copilot harness; Local harness hooks are deprecated and not read | [docs](https://code.visualstudio.com/docs/agent-customization/hooks) |
 | windsurf | legacy `~/.codeium/windsurf/hooks.json`; the vendor docs now redirect to Devin Local | — | missing; legacy path, no current vendor page | [docs](https://docs.windsurf.com/windsurf/cascade/hooks) |
 | zcode | plugin-carried hooks only; no global hook file documented | — | none documented | [docs](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/10-plugins.md) |
 | zot | none: extension JSON-RPC `subscribe` events | — | none documented | [docs](https://github.com/patriceckhart/zot/blob/main/docs/extensions.md) |
@@ -216,7 +218,7 @@ zencoder.
 No documented user-level hook surface (a missing row is correct): aider,
 amp, augure-desktop, chatgpt, cherry, codebuff, deepseek-harness, forge,
 freebuff-cli, goose, kilo, nod, ollama, opencode, openworker, pi, roocode,
-trae, unsloth, vscode, warp, zcode, zed, zencoder, zot.
+trae, unsloth, warp, zcode, zed, zencoder, zot.
 
 ## Where discovery diverges
 
@@ -247,23 +249,33 @@ reserved child names and an optional manifest. Hermes uses both: `plugin.yaml`
 separates general plugins from `platforms/`, `image_gen/`, `delegation/`,
 `memory/`, `context_engine/` and `model-providers/`; Grok ignores
 `marketplaces/` and `known_marketplaces.json`; Qwen requires
-`qwen-extension.json`. What remains is nesting: Copilot's
-`installed-plugins/<marketplace>/<plugin>` and Grok's marketplace installs sit
-one level below the directory the reader walks.
+`qwen-extension.json`. The nested reader now reads Copilot's two-level store:
+it treats the bucket as marketplace, treats `_direct` as no marketplace, and
+requires a plugin manifest. Grok's marketplace installs still sit one level
+below the directory the reader walks and remain absent.
 
 **The GitHub Copilot app has no separate user-level plugin or hook file.** Its
-Customize plugins live in the shared nested store (not read), and its
-repository and plugin-supplied hooks are project-level or inside the plugin
-tree, both out of scope. Personal Copilot CLI hooks remain the declared shared
-sources.
+Customize plugins live in the shared nested store, read under `copilot`, and
+its repository and plugin-supplied hooks are project-level or inside the
+plugin tree, both out of scope. Personal Copilot CLI hooks remain the declared
+shared sources.
+
+**VS Code shares the Copilot store.** The Copilot harness files under
+`~/.copilot` stay owned by `copilot`; `vscode` is not a shared reader. The
+`vscode` row owns only its own MCP/provider files and
+`~/.vscode/agent-plugins/installed.json`. Profile selection, Local harness
+files, workspace/repository settings and SecretStorage are out of scope. The
+Local harness is deprecated and removed by February 2027.
 
 **Enablement is not uniform.** Hermes (allow-list, deny-list wins), Vibe and
 gptme (allow/deny lists) are read as state, not as names. Claude, Codex,
-CodeBuddy, Qoder and Factory read a per-entry flag. A plain directory source
-still leaves `enabled` unknown: Cursor, Cline, Tabnine, Jan, Devin and the
-marketplace caches have their own enable/disable storage that this build does
-not read, and Vibe's manifest-level `defaultEnabled` is not visible from the
-directory alone.
+CodeBuddy, Qoder and Factory read a per-entry flag. VS Code `installed.json`
+has no enabled field, and Copilot CLI installed-plugin enablement is in
+settings/config files this build does not read; both keep `enabled: None`. A
+plain directory source still leaves `enabled` unknown: Cursor, Cline, Tabnine,
+Jan, Devin and the marketplace caches have their own enable/disable storage
+that this build does not read, and Vibe's manifest-level `defaultEnabled` is
+not visible from the directory alone.
 
 **Paths outside a declared root.** Muse declares no roots, so
 `~/.local/share/muse/plugins` and `~/.config/muse/settings.json` cannot be
@@ -296,6 +308,8 @@ Added for this pass, in `crates/atb-core/src/extensions.rs`:
 | Antigravity hook sets | Antigravity CLI | `JsonHookSet`, one level of named sets |
 | TOML array of plugin specifiers | (available for future sources) | `TomlArray` via `array_plugin_name` |
 | Directory filters | Hermes, Grok, Qwen | `ignore`, `manifest`, `default_enabled` |
+| Nested plugin directories | Copilot | `NestedDirectory`; bucket then plugin directory, manifest check; `_direct` has no marketplace |
+| Installed-plugin manifest | VS Code | `VsCodeInstalled`; `installed[]` entries, name from `name` / `relativePath` / `pluginUri` |
 
 Hook rows are presence, not payload: each row names the event, the declared
 `enabled` state when the source has one, and the file it is in. The command,
@@ -309,7 +323,7 @@ Still absent:
 |---|---|---|
 | JSON5 | OpenClaw `openclaw.json` | JSON5 (comments, trailing commas); JSONC is not enough |
 | Executable / code hooks | Cline, MiMoCode, AiderDesk, OMP, Pi | inventory by path; never parse or execute |
-| Nested marketplace layout | Copilot plugins, Grok marketplace installs | one more directory level, with the marketplace as a display dimension |
+| Nested marketplace layout | Grok marketplace installs | one more directory level, with the marketplace as a display dimension |
 | Plugin-tree manifests | Factory `.factory-plugin/`, Cursor marketplace | a manifest check per installed tree |
 | `projects.<path>` keyed hooks | Hanzo | a keyed-project reader, and a root decision |
 
@@ -363,6 +377,10 @@ Vendor pages, by group:
 - GitHub: [plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference),
   [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference),
   [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
+- VS Code: [agent plugins](https://code.visualstudio.com/docs/agent-customization/agent-plugins),
+  [hooks](https://code.visualstudio.com/docs/agent-customization/hooks),
+  [move to Copilot](https://code.visualstudio.com/docs/agents/run/move-to-copilot),
+  [migrate customizations](https://code.visualstudio.com/docs/agent-customization/migrate-customizations)
 - Qwen: [extensions](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/),
   [hooks](https://qwenlm.github.io/qwen-code-docs/en/users/features/hooks/)
 - Mistral: [Vibe plugins](https://docs.mistral.ai/vibe/code/cli/plugins),

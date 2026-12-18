@@ -103,7 +103,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | qwen | `~/.qwen/settings.json` | `modelProviders.<family>[]`, `security.auth.selectedType` |
 | smallcode | `~/.config/smallcode/config.toml` | `[model]{provider, name, baseUrl}` |
 | vibe | `~/.vibe/config.toml` | `[[providers]]` with `api_base`, `api_key_env_var`; `active_model` matches a model name or alias |
-| vscode | `…/Code/User/chatLanguageModels.json` | custom-endpoint entries, per-model `url` |
+| vscode | `…/Code/User/chatLanguageModels.json` | custom-endpoint entries with a per-model `url`; only the default profile is read (`Code/User/profiles/<id>/chatLanguageModels.json` is not read); built-in providers and `${input:...}` credentials stay in VS Code SecretStorage and are not read |
 | zcode | `~/.zcode/v2/provider_config.json` | `providerConfigRules.providerRules[]` |
 | zed | `~/.config/zed/settings.json` | `language_models.openai_compatible.<name>.api_url` (+ built-in `api_url` overrides) |
 | zencoder | `~/.zencoder/settings.json` | `providers.<id>` (Pi shape) |
@@ -140,6 +140,14 @@ configured in app settings with credentials in the OS credential store; they
 are not read or counted, so the `copilot` row's count covers only the shared
 CLI file. See [customize the app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
 and [add LLM models](https://docs.github.com/en/copilot/how-tos/github-copilot-app/add-llm-models).
+
+**VS Code providers are editor-side.** VS Code BYOK uses
+`chatLanguageModels.json`; the file is per profile and this build reads the
+default profile only. `~/.copilot/providers.json` belongs to the `copilot` row
+and is not a VS Code provider source. On-device model files under
+`~/.copilot/azureml-models` are not provider configuration. Credentials in VS
+Code SecretStorage are not read. See [VS Code model
+providers](https://code.visualstudio.com/docs/agent-customization/model-providers).
 
 ## Not queryable, and why (3)
 

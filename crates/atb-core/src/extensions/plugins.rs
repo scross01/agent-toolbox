@@ -30,8 +30,22 @@ fn plugin_spec(raw_name: &str, enabled: Option<bool>, source: Provenance) -> Plu
         // a version, which is not a marketplace and is not identity.
         (name, suffix.filter(|suffix| !looks_like_version(suffix)))
     };
+    // `plugin_key` strips a version but keeps a marketplace, so two
+    // marketplaces of one plugin stay two rows.
+    named_plugin_spec(&name, marketplace, enabled, plugin_key(raw_name), source)
+}
+
+/// Build a spec from a name and marketplace that are already separate, applying
+/// the same redaction and identity rules as `plugin_spec`.
+fn named_plugin_spec(
+    name: &str,
+    marketplace: Option<String>,
+    enabled: Option<bool>,
+    raw_key: String,
+    source: Provenance,
+) -> PluginSpec {
     let mut redacted = Vec::new();
-    let clean_name = redact_command(&name);
+    let clean_name = redact_command(name);
     if clean_name != name {
         redacted.push("name".to_string());
     }
@@ -43,9 +57,7 @@ fn plugin_spec(raw_name: &str, enabled: Option<bool>, source: Provenance) -> Plu
         clean
     });
     PluginSpec {
-        // `plugin_key` strips a version but keeps a marketplace, so two
-        // marketplaces of one plugin stay two rows.
-        raw_key: plugin_key(raw_name),
+        raw_key,
         name: clean_name,
         marketplace: clean_marketplace,
         enabled,
@@ -193,6 +205,10 @@ pub fn read_plugins_with(
             read_plugin_directory(&mut out, &mut rows, source, &path, &display);
             continue;
         }
+        if source.format == PluginFormat::NestedDirectory {
+            read_plugin_nested_directory(&mut out, &mut rows, source, &path, &display);
+            continue;
+        }
 
         let Some(file) = read_source(
             &mut Sinks {
@@ -213,12 +229,14 @@ pub fn read_plugins_with(
         };
 
         let syntax = match source.format {
-            PluginFormat::JsonArray | PluginFormat::JsonMap => Syntax::Json,
+            PluginFormat::JsonArray | PluginFormat::JsonMap | PluginFormat::VsCodeInstalled => {
+                Syntax::Json
+            }
             PluginFormat::TomlTable | PluginFormat::TomlArray | PluginFormat::TomlAllowList => {
                 Syntax::Toml
             }
             PluginFormat::YamlMap | PluginFormat::YamlAllowList => Syntax::Yaml,
-            PluginFormat::Directory => unreachable!(),
+            PluginFormat::Directory | PluginFormat::NestedDirectory => unreachable!(),
         };
         let document = match parse_document(&file.raw, syntax) {
             Ok(document) => document,
@@ -303,7 +321,14 @@ pub fn read_plugins_with(
                     &mut bad_keys,
                 );
             }
-            PluginFormat::Directory => unreachable!(),
+            PluginFormat::VsCodeInstalled => push_vscode_installed(
+                &document,
+                source.keys,
+                &provenance,
+                &mut specs,
+                &mut bad_keys,
+            ),
+            PluginFormat::Directory | PluginFormat::NestedDirectory => unreachable!(),
         }
 
         if let Some(default_enabled) = source.default_enabled {
@@ -512,6 +537,220 @@ fn read_plugin_directory(
             entries,
             &fields,
         );
+    }
+}
+
+/// A bucket's child is a plugin only when it holds one of the documented
+/// manifests; cache and stray directories have none.
+fn has_plugin_manifest(path: &Path) -> bool {
+    [
+        "plugin.json",
+        ".plugin/plugin.json",
+        ".github/plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+    ]
+    .iter()
+    .any(|manifest| path.join(manifest).is_file())
+}
+
+/// The shared Copilot store is two levels deep: a marketplace bucket (or
+/// `_direct`) then the plugin directory. Only directory names and manifest
+/// existence are read; nothing inside a plugin is opened.
+fn read_plugin_nested_directory(
+    out: &mut PluginReadout,
+    rows: &mut Vec<(String, Plugin)>,
+    source: &registry::PluginSource,
+    path: &Path,
+    display: &str,
+) {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            return;
+        }
+        Err(err) => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Unreadable,
+                detail: Some(err.to_string()),
+            });
+            out.findings.push(
+                Finding::new(
+                    FindingCategory::Plugin,
+                    FindingKind::ConfigUnreadable,
+                    format!("{} plugins config cannot be read", source.label),
+                    format!("{display}: {err}. Its plugins are unknown, not zero."),
+                    Provenance::new(display.to_string(), None),
+                    None,
+                )
+                .about(source.owners.iter().copied())
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                }),
+            );
+            note_unknown(&mut out.unknown, source.owners);
+            return;
+        }
+    };
+
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Found,
+        detail: None,
+    });
+
+    let mut buckets: Vec<(std::ffi::OsString, std::path::PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| (entry.file_name(), entry.path()))
+        .collect();
+    buckets.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut specs = Vec::new();
+    for (bucket_name, bucket_path) in buckets {
+        let bucket_name = bucket_name.to_string_lossy().into_owned();
+        if bucket_name.starts_with('.')
+            || bucket_name == "node_modules"
+            || source.ignore.contains(&bucket_name.as_str())
+        {
+            continue;
+        }
+        match bucket_path.metadata() {
+            Ok(metadata) if metadata.is_dir() => {}
+            _ => continue,
+        }
+        let Ok(children) = fs::read_dir(&bucket_path) else {
+            continue;
+        };
+        let mut plugins: Vec<(std::ffi::OsString, std::path::PathBuf)> = children
+            .filter_map(|entry| entry.ok())
+            .map(|entry| (entry.file_name(), entry.path()))
+            .collect();
+        plugins.sort_by(|a, b| a.0.cmp(&b.0));
+        let marketplace = if bucket_name == "_direct" {
+            None
+        } else {
+            Some(bucket_name.clone())
+        };
+        for (plugin_name, plugin_path) in plugins {
+            let plugin_name = plugin_name.to_string_lossy().into_owned();
+            if plugin_name.starts_with('.') {
+                continue;
+            }
+            match plugin_path.metadata() {
+                Ok(metadata) if metadata.is_dir() => {}
+                _ => continue,
+            }
+            if !has_plugin_manifest(&plugin_path) {
+                continue;
+            }
+            let raw_key = match &marketplace {
+                Some(marketplace) => format!("{plugin_name}@{marketplace}"),
+                None => plugin_name.clone(),
+            };
+            let child_display = crate::paths::display(&plugin_path);
+            specs.push(named_plugin_spec(
+                &plugin_name,
+                marketplace.clone(),
+                None,
+                raw_key,
+                provenance(&child_display, &plugin_path),
+            ));
+        }
+    }
+
+    let (entries, fields) = redacted_fields(&specs);
+    publish_plugins(rows, specs, source.owners);
+    if entries > 0 {
+        secret_finding(
+            &mut out.findings,
+            source.label,
+            "plugin entries",
+            display,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
+            entries,
+            &fields,
+        );
+    }
+}
+
+/// The last non-empty path segment, trimming trailing separators first.
+fn last_path_segment(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim_end_matches(['/', '\\']);
+    let segment = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    (!segment.is_empty()).then_some(segment)
+}
+
+/// VS Code's `agent-plugins/installed.json`: an `installed` array of entries.
+/// The file carries no enablement, so every row keeps `enabled: None`.
+fn push_vscode_installed(
+    document: &Value,
+    keys: &[&str],
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let Some(key) = keys.first().copied() else {
+        return;
+    };
+    let Some(value) = document.get(key) else {
+        bad_keys.push(key.to_string());
+        return;
+    };
+    let Some(entries) = value.as_array() else {
+        bad_keys.push(key.to_string());
+        return;
+    };
+    for entry in entries {
+        let Some(map) = entry.as_object() else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        let explicit_name = map
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty());
+        let name = explicit_name
+            .or_else(|| {
+                map.get("relativePath")
+                    .and_then(Value::as_str)
+                    .and_then(last_path_segment)
+            })
+            .or_else(|| {
+                map.get("pluginUri")
+                    .and_then(Value::as_str)
+                    .and_then(last_path_segment)
+            });
+        let Some(name) = name else {
+            bad_keys.push(key.to_string());
+            continue;
+        };
+        let marketplace = map
+            .get("marketplace")
+            .and_then(Value::as_str)
+            .filter(|marketplace| !marketplace.is_empty())
+            .map(str::to_string);
+        let raw_key = match &marketplace {
+            Some(marketplace) => format!("{name}@{marketplace}"),
+            None => name.to_string(),
+        };
+        specs.push(named_plugin_spec(
+            name,
+            marketplace,
+            None,
+            raw_key,
+            provenance.clone(),
+        ));
     }
 }
 

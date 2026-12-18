@@ -360,4 +360,23 @@ pub const PLUGIN_SOURCES: &[PluginSource] = &[
         &["factory"],
         "Factory Droid"
     ),
+    // Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness share
+    // this nested store: <marketplace>/<plugin> and _direct/<plugin>.
+    source!(
+        common("~/.copilot/installed-plugins"),
+        PluginFormat::NestedDirectory,
+        &[],
+        &["copilot"],
+        "GitHub Copilot"
+    ),
+    // VS Code's own marketplace plugin store. `installed.json` is an
+    // externally readable installed list; enablement and local plugin folders
+    // live in VS Code storage/settings and are not read.
+    source!(
+        common("~/.vscode/agent-plugins/installed.json"),
+        PluginFormat::VsCodeInstalled,
+        &["installed"],
+        &["vscode"],
+        "VS Code"
+    ),
 ];
