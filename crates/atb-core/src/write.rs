@@ -257,10 +257,37 @@ fn ensure_owned(plan: &Plan) -> io::Result<()> {
 /// journal in a scratch folder instead of the user's `~/.agent-toolbox`.
 pub fn apply_in(plan: &Plan, data_dir: &Path) -> io::Result<Applied> {
     if plan.is_noop() {
+        return Err(no_change());
+    }
+    let lock = lock_journal(data_dir)?;
+    apply_locked_in(plan, data_dir, &lock)
+}
+
+/// Apply a plan while the caller already holds the journal lock for
+/// `data_dir`. Used by settings updates that must write two files under one
+/// lock without re-entering the journal.
+pub(crate) fn apply_owned_locked_in(
+    plan: &Plan,
+    data_dir: &Path,
+    lock: &JournalLock,
+) -> io::Result<Applied> {
+    ensure_owned(plan)?;
+    apply_locked_in(plan, data_dir, lock)
+}
+
+fn no_change() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "no change to apply")
+}
+
+fn apply_locked_in(plan: &Plan, data_dir: &Path, lock: &JournalLock) -> io::Result<Applied> {
+    if lock.path != data_dir.join(".journal.lock") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "no change to apply",
+            "the journal lock does not cover this data directory",
         ));
+    }
+    if plan.is_noop() {
+        return Err(no_change());
     }
     match &plan.body {
         PlanBody::Text { before, after } => apply_text(plan, before, after, data_dir),
@@ -341,10 +368,9 @@ fn stale_error(target: &Path) -> io::Error {
     )
 }
 
+/// The caller already holds the journal lock across the stale check, backup,
+/// journal append and replacement.
 fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Result<Applied> {
-    // The lock is held before the check and through the write, so two applies
-    // cannot both pass against the same old bytes.
-    let _lock = lock_journal(data_dir)?;
     // The plan is bound to the bytes it was built from. An editor or a vendor
     // that wrote the file after the preview wins; this apply is refused.
     let current = match fs::read_to_string(&plan.target) {
@@ -419,7 +445,6 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
 /// so far go back; the backup folder is dropped only when every restore
 /// succeeded, because a failed restore is recoverable from nothing else.
 fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<Applied> {
-    let _lock = lock_journal(data_dir)?;
     for path in paths {
         if fs::symlink_metadata(path).is_err() {
             return Err(io::Error::new(
@@ -810,7 +835,7 @@ fn check_undo_creation(entry: &JournalEntry) -> io::Result<bool> {
 /// A lock beside the journal. `create_new` is atomic on every platform this
 /// build supports; a lock left by a killed process goes stale after five
 /// minutes and is cleared.
-struct JournalLock {
+pub(crate) struct JournalLock {
     path: PathBuf,
 }
 
@@ -820,7 +845,7 @@ impl Drop for JournalLock {
     }
 }
 
-fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
+pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
     fs::create_dir_all(data_dir)?;
     #[cfg(unix)]
     restrict(data_dir, 0o700)?;

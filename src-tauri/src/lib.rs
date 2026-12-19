@@ -277,3 +277,39 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Agent Toolbox");
 }
+
+#[cfg(test)]
+mod tests {
+    use atb_core::config::{SaveConfigRequest, SettingPatch};
+
+    #[test]
+    fn settings_adapter_desktop_request_preserves_omission() {
+        let omitted: SaveConfigRequest =
+            serde_json::from_str(r#"{"agentsview_url":"http://127.0.0.1:8090"}"#)
+                .expect("a desktop config request decodes");
+        let patch = omitted.patch();
+        assert_eq!(
+            patch.agentsview_url,
+            SettingPatch::Set("http://127.0.0.1:8090".into())
+        );
+        assert_eq!(
+            patch.agentsview_token,
+            SettingPatch::Keep,
+            "an omitted token leaves the stored token intact"
+        );
+
+        let nulls: SaveConfigRequest =
+            serde_json::from_str(r#"{"agentsview_url":null,"agentsview_token":null}"#)
+                .expect("null fields decode");
+        let patch = nulls.patch();
+        assert_eq!(patch.agentsview_url, SettingPatch::Clear);
+        assert_eq!(patch.agentsview_token, SettingPatch::Keep);
+
+        let cleared: SaveConfigRequest =
+            serde_json::from_str(r#"{"agentsview_url":"","agentsview_token":""}"#)
+                .expect("blank fields decode");
+        let patch = cleared.patch();
+        assert_eq!(patch.agentsview_url, SettingPatch::Clear);
+        assert_eq!(patch.agentsview_token, SettingPatch::Clear);
+    }
+}

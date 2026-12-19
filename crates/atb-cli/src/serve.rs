@@ -679,8 +679,8 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::{
-        authorised, host_allowed, journal_response, new_token, normalise_path, serve_static,
-        undo_response,
+        authorised, decode, host_allowed, journal_response, new_token, normalise_path,
+        serve_static, undo_response,
     };
 
     /// One capability and the name it has on each shell. Both shells call the
@@ -900,6 +900,45 @@ mod tests {
         assert_eq!(status, 400);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_adapter_http_decode_preserves_wire_contract() {
+        use atb_core::config::{SaveConfigRequest, SettingPatch};
+        let patch = |body: &str| {
+            decode::<SaveConfigRequest>(body.as_bytes())
+                .expect("a config request decodes")
+                .patch()
+        };
+
+        let omitted = patch("{}");
+        assert_eq!(
+            omitted.agentsview_url,
+            SettingPatch::Clear,
+            "a missing URL clears the override"
+        );
+        assert_eq!(
+            omitted.agentsview_token,
+            SettingPatch::Keep,
+            "an omitted token leaves the stored token intact"
+        );
+
+        let nulls = patch(r#"{"agentsview_url":null,"agentsview_token":null}"#);
+        assert_eq!(nulls.agentsview_url, SettingPatch::Clear);
+        assert_eq!(nulls.agentsview_token, SettingPatch::Keep);
+
+        let blank = patch(r#"{"agentsview_url":"  ","agentsview_token":""}"#);
+        assert_eq!(blank.agentsview_url, SettingPatch::Clear);
+        assert_eq!(blank.agentsview_token, SettingPatch::Clear);
+
+        let set = patch(r#"{"agentsview_url":"http://127.0.0.1:9000","agentsview_token":"tok"}"#);
+        assert_eq!(
+            set.agentsview_url,
+            SettingPatch::Set("http://127.0.0.1:9000".into())
+        );
+        assert_eq!(set.agentsview_token, SettingPatch::Set("tok".into()));
+
+        assert!(decode::<SaveConfigRequest>(br#"{"agentsview_url":42}"#).is_err());
     }
 
     #[test]

@@ -233,3 +233,114 @@ fn undo_creation_cli_restores_absence_after_first_url_save() {
 
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The CLI shares the core patch: a token-only save keeps the endpoint, writes
+/// no journal entry, and a read-only display never echoes the token.
+#[test]
+fn settings_adapter_cli_token_only_preserves_url_and_adds_no_journal() {
+    let home = scratch_home("settings-adapter-token");
+    let atb = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_atb"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let config = home.join(".config/agent-toolbox/config.toml");
+    let token = home.join(".config/agent-toolbox/agentsview.token");
+    let journal = home.join(".agent-toolbox/journal.jsonl");
+
+    let saved = atb(&["config", "--agentsview-url", "http://127.0.0.1:9100"]);
+    assert_eq!(
+        saved.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    let config_before = std::fs::read_to_string(&config).unwrap();
+    let journal_before = std::fs::read_to_string(&journal).unwrap();
+
+    let token_saved = atb(&["config", "--agentsview-token", "secret-token"]);
+    assert_eq!(
+        token_saved.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&token_saved.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        config_before,
+        "a token-only save preserves the endpoint"
+    );
+    assert_eq!(std::fs::read_to_string(&token).unwrap(), "secret-token");
+    assert_eq!(
+        std::fs::read_to_string(&journal).unwrap(),
+        journal_before,
+        "a token-only save adds no journal entry"
+    );
+
+    // Omitting both flags is Keep for both fields: a read-only display.
+    let shown = atb(&["config"]);
+    assert_eq!(shown.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), config_before);
+    let stdout = String::from_utf8_lossy(&shown.stdout);
+    assert!(!stdout.contains("secret-token"), "{stdout}");
+
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A failed URL write after the token write restores the previous token and
+/// exits 3, with no token value in the diagnostics.
+#[test]
+fn settings_adapter_cli_failed_combined_change_exits_3_and_restores_token() {
+    let home = scratch_home("settings-adapter-fail");
+    let config = home.join(".config/agent-toolbox/config.toml");
+    let token = home.join(".config/agent-toolbox/agentsview.token");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let before = "agentsview_url = \"http://127.0.0.1:8080\"\n";
+    std::fs::write(&config, before).unwrap();
+    std::fs::write(&token, "old-token").unwrap();
+    // A directory where the journal file belongs makes the URL write fail after
+    // the token write has succeeded.
+    let data = home.join(".agent-toolbox");
+    std::fs::create_dir_all(data.join("journal.jsonl")).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args([
+            "config",
+            "--agentsview-url",
+            "http://127.0.0.1:9999",
+            "--agentsview-token",
+            "new-secret-token",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the previous token was restored"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("new-secret-token"), "{stderr}");
+    assert!(!stderr.contains("old-token"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&token).unwrap(),
+        "old-token",
+        "the previous token is restored"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        before,
+        "the URL stays unchanged"
+    );
+
+    let _ = std::fs::remove_dir_all(&home);
+}

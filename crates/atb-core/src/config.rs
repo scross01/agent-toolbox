@@ -89,6 +89,25 @@ pub fn view() -> ConfigView {
     }
 }
 
+/// One setting's change, independent of the wire or command-line shape.
+/// `Keep` leaves the stored value alone, `Clear` removes it and `Set` replaces
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingPatch<T> {
+    Keep,
+    Clear,
+    Set(T),
+}
+
+/// The change both settings receive. The HTTP and desktop wire shape always
+/// carries a URL field, so a missing URL clears the override; the CLI omits a
+/// field it was not given, so omission there maps to `Keep`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsPatch {
+    pub agentsview_url: SettingPatch<String>,
+    pub agentsview_token: SettingPatch<String>,
+}
+
 /// What a save request carries, in the shell's own words. Both shells decode
 /// this one shape, so the field name cannot drift between them.
 #[derive(Debug, serde::Deserialize)]
@@ -100,53 +119,206 @@ pub struct SaveConfigRequest {
     pub agentsview_token: Option<String>,
 }
 
-/// Save both settings. The URL is validated before anything is written, so a
-/// refused endpoint cannot half-apply a token.
-pub fn save(request: &SaveConfigRequest) -> Result<(), crate::error::CoreError> {
-    if let Some(raw) = request.agentsview_url.as_deref() {
-        // An empty value clears the override, exactly as the save below does;
-        // only a real address is validated.
-        if !raw.trim().is_empty() {
-            normalize_url(raw).map_err(crate::error::CoreError::Refused)?;
+impl SaveConfigRequest {
+    /// Map the shared wire shape onto the core patch. Missing, null or blank
+    /// URL clears the override; an absent or null token leaves it intact, and
+    /// an empty token clears it.
+    pub fn patch(&self) -> SettingsPatch {
+        SettingsPatch {
+            agentsview_url: match self.agentsview_url.as_deref() {
+                Some(raw) if !raw.trim().is_empty() => SettingPatch::Set(raw.to_string()),
+                _ => SettingPatch::Clear,
+            },
+            agentsview_token: match self.agentsview_token.as_deref() {
+                None => SettingPatch::Keep,
+                Some(raw) if raw.trim().is_empty() => SettingPatch::Clear,
+                Some(raw) => SettingPatch::Set(raw.to_string()),
+            },
         }
     }
-    if let Some(token) = request.agentsview_token.as_deref() {
-        save_agentsview_token(token).map_err(crate::error::CoreError::Refused)?;
+}
+
+/// Save both settings through the one validated transaction.
+pub fn save(request: &SaveConfigRequest) -> Result<(), crate::error::CoreError> {
+    apply_patch(&request.patch())
+}
+
+/// Apply one settings patch to the user's files.
+pub fn apply_patch(patch: &SettingsPatch) -> Result<(), crate::error::CoreError> {
+    apply_settings_at(patch, &path(), &token_path(), &write::data_dir())
+}
+
+fn validate_url_patch(
+    patch: &SettingPatch<String>,
+) -> Result<SettingPatch<String>, crate::error::CoreError> {
+    match patch {
+        SettingPatch::Keep => Ok(SettingPatch::Keep),
+        SettingPatch::Clear => Ok(SettingPatch::Clear),
+        SettingPatch::Set(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Ok(SettingPatch::Clear)
+            } else {
+                normalize_url(trimmed)
+                    .map(SettingPatch::Set)
+                    .map_err(crate::error::CoreError::Refused)
+            }
+        }
     }
-    save_agentsview_url(request.agentsview_url.as_deref())
 }
 
-/// Set or clear the endpoint. `None` (or an empty string) removes the key so the
-/// probe falls back to the daemon's own record.
-pub fn save_agentsview_url(raw: Option<&str>) -> Result<(), crate::error::CoreError> {
-    save_agentsview_url_at(raw, &path(), &write::data_dir())
+fn validate_token_patch(
+    patch: &SettingPatch<String>,
+) -> Result<SettingPatch<String>, crate::error::CoreError> {
+    match patch {
+        SettingPatch::Keep => Ok(SettingPatch::Keep),
+        SettingPatch::Clear => Ok(SettingPatch::Clear),
+        SettingPatch::Set(raw) => {
+            let token = raw.trim();
+            if token.is_empty() {
+                Ok(SettingPatch::Clear)
+            } else if token.contains('\r') || token.contains('\n') {
+                Err(crate::error::CoreError::Refused(
+                    "the token contains a line break".into(),
+                ))
+            } else {
+                Ok(SettingPatch::Set(token.to_string()))
+            }
+        }
+    }
 }
 
-/// The save itself, with the config file and the data directory handed in: the
-/// settings write is a write like any other, so it goes through the same
-/// backup, atomic replace and journal entry as a toggle. A test keeps both in a
-/// scratch directory instead of the user's `$HOME`.
-pub fn save_agentsview_url_at(
-    raw: Option<&str>,
+/// Inject one failure point in a settings transaction. Production always uses
+/// the default (no injected failure).
+#[derive(Debug, Clone, Copy, Default)]
+struct SettingsFaults {
+    fail_token_write: bool,
+    fail_url_write: bool,
+    fail_token_restore: bool,
+}
+
+/// Apply one patch to `file` (the URL TOML) and `token_file` under one journal
+/// lock. The token is written first and the URL second. An ordinary failure of
+/// the URL write restores the previous token from memory and reports the
+/// compensation separately; no token value enters an error string or a file.
+///
+/// Interruption window: there is no process-crash atomicity guarantee. A
+/// process that dies after the token write and before the URL write leaves the
+/// new token beside the old endpoint. That narrow window is the only unpaired
+/// state; ordinary write failures restore the previous token before returning.
+fn apply_settings_at(
+    patch: &SettingsPatch,
     file: &Path,
+    token_file: &Path,
     data_dir: &Path,
 ) -> Result<(), crate::error::CoreError> {
-    let normalized = match raw.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(raw) => Some(normalize_url(raw).map_err(crate::error::CoreError::Refused)?),
-        None => None,
-    };
+    apply_settings_at_with(patch, file, token_file, data_dir, SettingsFaults::default())
+}
 
-    if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(|error| {
-            crate::error::CoreError::Refused(format!(
-                "cannot create {}: {error}",
-                paths::display(parent)
-            ))
-        })?;
+fn apply_settings_at_with(
+    patch: &SettingsPatch,
+    file: &Path,
+    token_file: &Path,
+    data_dir: &Path,
+    faults: SettingsFaults,
+) -> Result<(), crate::error::CoreError> {
+    // Validate both values before any lock, directory or file changes.
+    let url_action = validate_url_patch(&patch.agentsview_url)?;
+    let token_action = validate_token_patch(&patch.agentsview_token)?;
+    if matches!(url_action, SettingPatch::Keep) && matches!(token_action, SettingPatch::Keep) {
+        return Ok(());
     }
 
-    // Only `NotFound` means an empty file. A file this build cannot decode is
-    // left alone; treating that error as empty would replace its bytes.
+    // One journal guard covers the token write, the URL write and any token
+    // compensation, so no other apply can observe or interleave with half of a
+    // paired change.
+    let lock = write::lock_journal(data_dir).map_err(|error| {
+        crate::error::CoreError::Refused(format!(
+            "cannot lock {}: {error}",
+            paths::display(data_dir)
+        ))
+    })?;
+
+    // Parse the original TOML and bind the URL plan before mutation. A file
+    // that does not parse is refused before the token is touched.
+    let url_plan = match &url_action {
+        SettingPatch::Keep => None,
+        action => {
+            let plan = build_url_plan(file, action)?;
+            (!plan.is_noop()).then_some(plan)
+        }
+    };
+
+    let token_changes = !matches!(token_action, SettingPatch::Keep);
+    let previous_token = if token_changes {
+        read_previous_token(token_file)?
+    } else {
+        None
+    };
+
+    let mut token_applied = false;
+    if token_changes {
+        if faults.fail_token_write {
+            return Err(crate::error::CoreError::Refused(format!(
+                "cannot write {}: simulated failure",
+                paths::display(token_file)
+            )));
+        }
+        apply_token_action(token_file, &token_action)?;
+        token_applied = true;
+    }
+
+    if let Some(plan) = url_plan {
+        let apply_url = || -> Result<(), crate::error::CoreError> {
+            if faults.fail_url_write {
+                return Err(crate::error::CoreError::Refused(format!(
+                    "cannot write {}: simulated failure",
+                    paths::display(&plan.target)
+                )));
+            }
+            if let Some(parent) = plan.target.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    crate::error::CoreError::Refused(format!(
+                        "cannot create {}: {error}",
+                        paths::display(parent)
+                    ))
+                })?;
+            }
+            write::apply_owned_locked_in(&plan, data_dir, &lock)
+                .map(|_applied| ())
+                .map_err(|error| {
+                    crate::error::CoreError::Refused(format!(
+                        "cannot write {}: {error}",
+                        paths::display(&plan.target)
+                    ))
+                })
+        };
+        if let Err(url_error) = apply_url() {
+            if token_applied {
+                return match restore_token(
+                    token_file,
+                    previous_token.as_deref(),
+                    faults.fail_token_restore,
+                ) {
+                    Ok(()) => Err(crate::error::CoreError::Refused(format!(
+                        "{url_error}; the previous token was restored"
+                    ))),
+                    Err(restore_error) => Err(crate::error::CoreError::Refused(format!(
+                        "{url_error}; restoring the previous token failed: {restore_error}"
+                    ))),
+                };
+            }
+            return Err(url_error);
+        }
+    }
+
+    Ok(())
+}
+
+fn build_url_plan(
+    file: &Path,
+    action: &SettingPatch<String>,
+) -> Result<Plan, crate::error::CoreError> {
     let (existing, created) = match fs::read_to_string(file) {
         Ok(text) => (text, false),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), true),
@@ -165,34 +337,103 @@ pub fn save_agentsview_url_at(
                 paths::display(file)
             ))
         })?;
-    match normalized {
-        Some(url) => {
-            doc["agentsview_url"] = toml_edit::value(url);
+    match action {
+        SettingPatch::Set(url) => {
+            doc["agentsview_url"] = toml_edit::value(url.clone());
         }
-        None => {
+        SettingPatch::Clear => {
             doc.remove("agentsview_url");
         }
+        SettingPatch::Keep => {
+            return Err(crate::error::CoreError::Refused(
+                "an internal settings plan cannot keep every URL while building a write".into(),
+            ))
+        }
     }
-
     let target = paths::resolve_target(file);
-    let plan = if created {
+    Ok(if created {
         Plan::create(target, doc.to_string(), "agentsview_url")
     } else {
         Plan::new(target, existing, doc.to_string(), "agentsview_url")
-    };
-    // Clearing a key that is not there, or saving the same endpoint: nothing to
-    // back up, and `apply_in` would refuse the no-op.
-    if plan.is_noop() {
-        return Ok(());
+    })
+}
+
+fn read_previous_token(file: &Path) -> Result<Option<String>, crate::error::CoreError> {
+    match fs::read_to_string(file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(crate::error::CoreError::Refused(format!(
+            "cannot read {}: {error}",
+            paths::display(file)
+        ))),
     }
-    write::apply_owned_in(&plan, data_dir)
-        .map(|_applied| ())
-        .map_err(|error| {
+}
+
+fn apply_token_action(
+    file: &Path,
+    action: &SettingPatch<String>,
+) -> Result<(), crate::error::CoreError> {
+    match action {
+        SettingPatch::Keep => Ok(()),
+        SettingPatch::Clear => match fs::remove_file(file) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(crate::error::CoreError::Refused(format!(
+                "cannot remove {}: {error}",
+                paths::display(file)
+            ))),
+        },
+        SettingPatch::Set(token) => write::replace_private(file, token).map_err(|error| {
             crate::error::CoreError::Refused(format!(
                 "cannot write {}: {error}",
-                paths::display(&plan.target)
+                paths::display(file)
             ))
-        })
+        }),
+    }
+}
+
+fn restore_token(file: &Path, previous: Option<&str>, fail: bool) -> Result<(), String> {
+    if fail {
+        return Err(format!(
+            "cannot write {}: simulated failure",
+            paths::display(file)
+        ));
+    }
+    match previous {
+        Some(content) => write::replace_private(file, content)
+            .map_err(|error| format!("cannot write {}: {error}", paths::display(file))),
+        None => match fs::remove_file(file) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("cannot remove {}: {error}", paths::display(file))),
+        },
+    }
+}
+
+/// Set or clear the endpoint. `None` (or an empty string) removes the key so the
+/// probe falls back to the daemon's own record.
+pub fn save_agentsview_url(raw: Option<&str>) -> Result<(), crate::error::CoreError> {
+    save_agentsview_url_at(raw, &path(), &write::data_dir())
+}
+
+/// The save itself, with the config file and the data directory handed in: the
+/// settings write is a write like any other, so it goes through the same
+/// backup, atomic replace and journal entry as a toggle. A test keeps both in a
+/// scratch directory instead of the user's `$HOME`.
+pub fn save_agentsview_url_at(
+    raw: Option<&str>,
+    file: &Path,
+    data_dir: &Path,
+) -> Result<(), crate::error::CoreError> {
+    let agentsview_url = match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => SettingPatch::Set(value.to_string()),
+        None => SettingPatch::Clear,
+    };
+    let patch = SettingsPatch {
+        agentsview_url,
+        agentsview_token: SettingPatch::Keep,
+    };
+    apply_settings_at(&patch, file, &token_path(), data_dir)
 }
 
 /// Store the token in its private file, or remove the file when `raw` is empty.
@@ -205,20 +446,10 @@ pub fn save_agentsview_token(raw: &str) -> Result<(), String> {
 /// The token save with the file handed in, so a test stays in a scratch
 /// directory. One line, `0600`, replaced atomically.
 pub fn save_agentsview_token_at(raw: &str, file: &Path) -> Result<(), String> {
-    let token = raw.trim();
-    if token.is_empty() {
-        return match fs::remove_file(file) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("cannot remove {}: {error}", paths::display(file))),
-        };
-    }
-    // The token becomes a header value: a line break would end the header.
-    if token.contains('\r') || token.contains('\n') {
-        return Err("the token contains a line break".into());
-    }
-    write::replace_private(file, token)
-        .map_err(|error| format!("cannot write {}: {error}", paths::display(file)))
+    // The token becomes a header value: validate it before touching the file.
+    let action = validate_token_patch(&SettingPatch::Set(raw.to_string()))
+        .map_err(|error| error.to_string())?;
+    apply_token_action(file, &action).map_err(|error| error.to_string())
 }
 
 /// Split an authority into its host and optional port. `None` when it is not
@@ -287,7 +518,10 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_url, save_agentsview_token_at, save_agentsview_url_at};
+    use super::{
+        apply_settings_at, apply_settings_at_with, normalize_url, save_agentsview_token_at,
+        save_agentsview_url_at, SaveConfigRequest, SettingPatch, SettingsFaults, SettingsPatch,
+    };
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("atb-config-{name}-{}", std::process::id()));
@@ -464,5 +698,459 @@ mod tests {
         assert!(normalize_url("http://[::1]").is_ok());
         assert!(normalize_url("http://localhost").is_ok());
         assert!(normalize_url("http://127.0.0.1:1").is_ok());
+    }
+
+    #[test]
+    fn settings_request_missing_null_and_blank_url_clear() {
+        for raw in [
+            r#"{}"#,
+            r#"{"agentsview_url":null}"#,
+            r#"{"agentsview_url":"   "}"#,
+        ] {
+            let request: SaveConfigRequest = serde_json::from_str(raw).unwrap();
+            let patch = request.patch();
+            assert_eq!(patch.agentsview_url, SettingPatch::Clear, "{raw}");
+        }
+    }
+
+    #[test]
+    fn settings_request_absent_and_null_token_keep_it() {
+        for raw in [
+            r#"{"agentsview_url":"http://127.0.0.1:8080"}"#,
+            r#"{"agentsview_url":"http://127.0.0.1:8080","agentsview_token":null}"#,
+        ] {
+            let request: SaveConfigRequest = serde_json::from_str(raw).unwrap();
+            assert_eq!(
+                request.patch().agentsview_token,
+                SettingPatch::Keep,
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn settings_request_empty_token_clears_and_a_value_sets() {
+        let cleared: SaveConfigRequest =
+            serde_json::from_str(r#"{"agentsview_token":""}"#).unwrap();
+        assert_eq!(cleared.patch().agentsview_token, SettingPatch::Clear);
+
+        let blank: SaveConfigRequest =
+            serde_json::from_str(r#"{"agentsview_token":"  "}"#).unwrap();
+        assert_eq!(blank.patch().agentsview_token, SettingPatch::Clear);
+
+        let set: SaveConfigRequest = serde_json::from_str(
+            r#"{"agentsview_url":"http://localhost:9000","agentsview_token":"secret-token"}"#,
+        )
+        .unwrap();
+        let patch = set.patch();
+        assert_eq!(
+            patch.agentsview_url,
+            SettingPatch::Set("http://localhost:9000".into())
+        );
+        assert_eq!(
+            patch.agentsview_token,
+            SettingPatch::Set("secret-token".into())
+        );
+    }
+
+    fn paired(
+        name: &str,
+        before_url: Option<&str>,
+        token: Option<&str>,
+    ) -> (
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        String,
+    ) {
+        let dir = scratch(name);
+        let file = dir.join("config.toml");
+        let token_file = dir.join("agentsview.token");
+        let data = dir.join("data");
+        let config = match before_url {
+            Some(url) => format!("# hand edit\nagentsview_url = \"{url}\"\n"),
+            None => "# hand edit\nother = 1\n".to_string(),
+        };
+        std::fs::write(&file, &config).unwrap();
+        if let Some(token) = token {
+            std::fs::write(&token_file, token).unwrap();
+        }
+        (dir, file, token_file, data, config)
+    }
+
+    fn patch(url: SettingPatch<String>, token: SettingPatch<String>) -> SettingsPatch {
+        SettingsPatch {
+            agentsview_url: url,
+            agentsview_token: token,
+        }
+    }
+
+    #[test]
+    fn settings_patch_invalid_url_changes_nothing() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-bad-url",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let bad = patch(
+            SettingPatch::Set("https://example.com:8080".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at(&bad, &file, &token_file, &data)
+                .expect_err("an off-machine endpoint is refused");
+            assert!(error.to_string().contains("loopback"), "{error}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "old-token");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_invalid_token_changes_nothing() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-bad-token",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let bad = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("a\r\nX-Injected: 1".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at(&bad, &file, &token_file, &data)
+                .expect_err("a line break in a token is refused");
+            assert!(error.to_string().contains("line break"), "{error}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "old-token");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_malformed_toml_changes_nothing() {
+        let dir = scratch("patch-bad-toml");
+        let file = dir.join("config.toml");
+        let token_file = dir.join("agentsview.token");
+        let data = dir.join("data");
+        std::fs::write(&file, "[[[not toml\n").unwrap();
+        std::fs::write(&token_file, "old-token").unwrap();
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at(&change, &file, &token_file, &data)
+                .expect_err("malformed TOML is refused before the token is touched");
+            assert!(error.to_string().contains("does not parse"), "{error}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[[[not toml\n");
+        assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "old-token");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_token_write_failure_changes_nothing() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-token-fail",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at_with(
+                &change,
+                &file,
+                &token_file,
+                &data,
+                SettingsFaults {
+                    fail_token_write: true,
+                    ..SettingsFaults::default()
+                },
+            )
+            .expect_err("the injected token write fails");
+            assert!(error.to_string().contains("simulated failure"), "{error}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "old-token");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_url_write_failure_restores_previous_token() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-url-fail",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at_with(
+                &change,
+                &file,
+                &token_file,
+                &data,
+                SettingsFaults {
+                    fail_url_write: true,
+                    ..SettingsFaults::default()
+                },
+            )
+            .expect_err("the URL write fails after the token write");
+            let text = error.to_string();
+            assert!(text.contains("the previous token was restored"), "{text}");
+            assert!(!text.contains("old-token"), "{text}");
+            assert!(!text.contains("new-secret-token"), "{text}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "old-token");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_url_write_failure_restores_absent_token() {
+        let (dir, file, token_file, data, config) =
+            paired("patch-url-fail-absent", Some("http://127.0.0.1:8080"), None);
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at_with(
+                &change,
+                &file,
+                &token_file,
+                &data,
+                SettingsFaults {
+                    fail_url_write: true,
+                    ..SettingsFaults::default()
+                },
+            )
+            .expect_err("the URL write fails after the token write");
+            assert!(error
+                .to_string()
+                .contains("the previous token was restored"));
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert!(!token_file.exists(), "the newly created token is removed");
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_failed_recovery_surfaces_separately_without_values() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-restore-fail",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            let error = apply_settings_at_with(
+                &change,
+                &file,
+                &token_file,
+                &data,
+                SettingsFaults {
+                    fail_url_write: true,
+                    fail_token_restore: true,
+                    ..SettingsFaults::default()
+                },
+            )
+            .expect_err("both the URL write and the recovery fail");
+            let text = error.to_string();
+            assert!(
+                text.contains("restoring the previous token failed"),
+                "{text}"
+            );
+            assert!(!text.contains("old-token"), "{text}");
+            assert!(!text.contains("new-secret-token"), "{text}");
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(
+            std::fs::read_to_string(&token_file).unwrap(),
+            "new-secret-token"
+        );
+        assert!(crate::write::journal_in(&data).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_successful_paired_change_writes_both_and_journals_url_only() {
+        let dir = scratch("patch-paired");
+        let file = dir.join(".config/agent-toolbox/config.toml");
+        let token_file = dir.join(".config/agent-toolbox/agentsview.token");
+        let data = dir.join("data");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let config = "# hand edit\nagentsview_url = \"http://127.0.0.1:8080\"\n";
+        std::fs::write(&file, config).unwrap();
+        std::fs::write(&token_file, "old-token").unwrap();
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:9000".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            apply_settings_at(&change, &file, &token_file, &data).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                "# hand edit\nagentsview_url = \"http://127.0.0.1:9000\"\n"
+            );
+            assert_eq!(
+                std::fs::read_to_string(&token_file).unwrap(),
+                "new-secret-token"
+            );
+            let view_json = serde_json::to_string(&super::view()).unwrap();
+            assert!(view_json.contains("\"agentsview_token_set\":true"));
+            assert!(
+                !view_json.contains("new-secret-token"),
+                "the serialised view never returns the token: {view_json}"
+            );
+            let journal = crate::write::journal_in(&data);
+            assert_eq!(journal.len(), 1, "only the URL write is journaled");
+            let journal_text = std::fs::read_to_string(data.join("journal.jsonl")).unwrap();
+            assert!(!journal_text.contains("new-secret-token"));
+            assert!(!journal_text.contains("old-token"));
+            assert_eq!(crate::write::undo_in(None, &data).unwrap(), 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+            assert_eq!(
+                std::fs::read_to_string(&token_file).unwrap(),
+                "new-secret-token",
+                "undo restores the URL and leaves the token alone"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_token_only_change_adds_no_journal_or_url_change() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-token-only",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let change = patch(
+            SettingPatch::Keep,
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            apply_settings_at(&change, &file, &token_file, &data).unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(
+            std::fs::read_to_string(&token_file).unwrap(),
+            "new-secret-token"
+        );
+        assert!(crate::write::journal_in(&data).is_empty());
+        assert!(!data.join("backups").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_unchanged_url_is_noop_but_token_still_saves() {
+        let (dir, file, token_file, data, config) = paired(
+            "patch-same-url",
+            Some("http://127.0.0.1:8080"),
+            Some("old-token"),
+        );
+        let change = patch(
+            SettingPatch::Set("http://127.0.0.1:8080".into()),
+            SettingPatch::Set("new-secret-token".into()),
+        );
+        crate::paths::with_home(&dir, || {
+            apply_settings_at(&change, &file, &token_file, &data).unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
+        assert_eq!(
+            std::fs::read_to_string(&token_file).unwrap(),
+            "new-secret-token"
+        );
+        assert!(crate::write::journal_in(&data).is_empty());
+        assert!(!data.join("backups").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_clear_removes_endpoint_and_token() {
+        let dir = scratch("patch-clear");
+        let file = dir.join("config.toml");
+        let token_file = dir.join("agentsview.token");
+        let data = dir.join("data");
+        std::fs::write(
+            &file,
+            "other = 1\nagentsview_url = \"http://127.0.0.1:8080\"\n",
+        )
+        .unwrap();
+        std::fs::write(&token_file, "old-token").unwrap();
+        let change = patch(SettingPatch::Clear, SettingPatch::Clear);
+        crate::paths::with_home(&dir, || {
+            apply_settings_at(&change, &file, &token_file, &data).unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "other = 1\n");
+        assert!(!token_file.exists());
+        assert_eq!(crate::write::journal_in(&data).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_patch_concurrent_saves_keep_url_and_token_paired() {
+        let (dir, file, token_file, data, _config) = paired(
+            "patch-concurrent",
+            Some("http://127.0.0.1:8000"),
+            Some("seed-token"),
+        );
+        let urls = ["http://127.0.0.1:9001", "http://127.0.0.1:9002"];
+        for _ in 0..8 {
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let handles: Vec<_> = (0..2)
+                .map(|index| {
+                    let dir = dir.clone();
+                    let file = file.clone();
+                    let token_file = token_file.clone();
+                    let data = data.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        let change = patch(
+                            SettingPatch::Set(urls[index].to_string()),
+                            SettingPatch::Set(format!("token-{index}")),
+                        );
+                        crate::paths::with_home(&dir, || {
+                            barrier.wait();
+                            apply_settings_at(&change, &file, &token_file, &data)
+                                .expect("a concurrent save succeeds");
+                        });
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().unwrap();
+            }
+            let saved_url = std::fs::read_to_string(&file).unwrap();
+            let token = std::fs::read_to_string(&token_file).unwrap();
+            let expected = if saved_url.contains("9001") {
+                "token-0"
+            } else {
+                "token-1"
+            };
+            assert_eq!(token, expected, "the URL and token come from one save");
+        }
+        let journal_text = std::fs::read_to_string(data.join("journal.jsonl")).unwrap();
+        assert!(!journal_text.contains("token-0"));
+        assert!(!journal_text.contains("token-1"));
+        assert!(!journal_text.contains("seed-token"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

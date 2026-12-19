@@ -6,7 +6,7 @@
 //! private file and only reported as set or not.
 
 use crate::out::*;
-use atb_core::config;
+use atb_core::config::{self, SettingPatch, SettingsPatch};
 use std::io::Read;
 
 pub(crate) fn run(
@@ -39,27 +39,10 @@ pub(crate) fn run(
         other => other.map(str::to_string),
     };
 
-    let change = if clear {
-        Some(None)
-    } else {
-        url.as_deref().map(Some)
-    };
-    if let Some(value) = change {
-        if let Err(error) = config::save_agentsview_url(value) {
-            eprintln!("atb: {error}");
-            return 3;
-        }
-    }
-    if clear_token || token.is_some() {
-        let value = if clear_token {
-            String::new()
-        } else {
-            token.unwrap_or_default()
-        };
-        if let Err(error) = config::save_agentsview_token(&value) {
-            eprintln!("atb: {error}");
-            return 3;
-        }
+    let patch = settings_patch(url.as_deref(), clear, token.as_deref(), clear_token);
+    if let Err(error) = config::apply_patch(&patch) {
+        eprintln!("atb: {error}");
+        return 3;
     }
 
     let view = config::view();
@@ -88,4 +71,61 @@ pub(crate) fn run(
     );
     println!("{}  {}", p.dim("default"), view.default_url);
     0
+}
+
+/// Map the CLI flags onto the shared core patch. Omission is `Keep`; an
+/// explicit `--clear` or `--clear-token` is `Clear`.
+fn settings_patch(
+    url: Option<&str>,
+    clear: bool,
+    token: Option<&str>,
+    clear_token: bool,
+) -> SettingsPatch {
+    let agentsview_url = if clear {
+        SettingPatch::Clear
+    } else {
+        match url {
+            Some(value) => SettingPatch::Set(value.to_string()),
+            None => SettingPatch::Keep,
+        }
+    };
+    let agentsview_token = if clear_token {
+        SettingPatch::Clear
+    } else {
+        match token {
+            Some(value) => SettingPatch::Set(value.to_string()),
+            None => SettingPatch::Keep,
+        }
+    };
+    SettingsPatch {
+        agentsview_url,
+        agentsview_token,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::settings_patch;
+    use atb_core::config::SettingPatch;
+
+    #[test]
+    fn settings_adapter_cli_omission_maps_to_keep() {
+        let patch = settings_patch(None, false, None, false);
+        assert_eq!(patch.agentsview_url, SettingPatch::Keep);
+        assert_eq!(patch.agentsview_token, SettingPatch::Keep);
+    }
+
+    #[test]
+    fn settings_adapter_cli_clear_and_values_map_to_patch() {
+        let cleared = settings_patch(None, true, None, true);
+        assert_eq!(cleared.agentsview_url, SettingPatch::Clear);
+        assert_eq!(cleared.agentsview_token, SettingPatch::Clear);
+
+        let set = settings_patch(Some("http://127.0.0.1:8080"), false, Some("tok"), false);
+        assert_eq!(
+            set.agentsview_url,
+            SettingPatch::Set("http://127.0.0.1:8080".into())
+        );
+        assert_eq!(set.agentsview_token, SettingPatch::Set("tok".into()));
+    }
 }

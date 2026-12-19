@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { emptySnapshot, loadSnapshot, mergeUsage, shellMessage, takeToken } from "./api";
+import { emptySnapshot, loadSnapshot, mergeUsage, saveConfig, shellMessage, takeToken } from "./api";
 
 describe("takeToken", () => {
   it("reads this run's token out of the fragment", () => {
@@ -81,5 +81,44 @@ describe("loadSnapshot", () => {
       }),
     );
     expect((await loadSnapshot()).source).toBe("empty");
+  });
+});
+
+describe("saveConfig", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("sends a null URL and omits an absent token", async () => {
+    vi.stubGlobal("window", {});
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+    await saveConfig(null);
+    expect(bodies).toEqual([{ agentsview_url: null }]);
+  });
+
+  it("distinguishes an omitted token from a blank token", async () => {
+    vi.stubGlobal("window", {});
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+    await saveConfig("http://127.0.0.1:8080", "");
+    await saveConfig("http://127.0.0.1:8080", "tok");
+    expect(bodies).toEqual([
+      { agentsview_url: "http://127.0.0.1:8080", agentsview_token: "" },
+      { agentsview_url: "http://127.0.0.1:8080", agentsview_token: "tok" },
+    ]);
   });
 });
