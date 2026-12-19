@@ -12,11 +12,23 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+mod atomic;
+mod diff;
+mod journal;
+
+use atomic::atomic_write;
+pub(crate) use atomic::replace_private;
+pub use diff::diff_lines;
+use diff::trim_context;
+use journal::{append_journal_in, drop_entries_in, rewrite_journal_in};
+pub use journal::{journal, journal_checked, journal_in, journal_in_checked};
+pub(crate) use journal::{lock_journal, JournalLock};
 
 /// Suffix for the temp file of an atomic write, so two applies to one file in
 /// one process cannot collide on the same name.
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+pub(super) static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -324,7 +336,7 @@ fn create_backup_dir(data_dir: &Path, id: &str) -> io::Result<PathBuf> {
 /// Create or replace a private file. It is created with mode `0600` on unix
 /// before the first byte is written, so a backup or journal never sits
 /// world-readable, even for a moment.
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
+pub(super) fn write_private(path: &Path, text: &str) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -334,28 +346,13 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn restrict(path: &Path, mode: u32) -> io::Result<()> {
+pub(super) fn restrict(path: &Path, mode: u32) -> io::Result<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
 }
 
 #[cfg(not(unix))]
-fn restrict(_path: &Path, _mode: u32) -> io::Result<()> {
+pub(super) fn restrict(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
-}
-
-/// The mode a replaced file must keep. A new file holds credentials as often as
-/// an old one, so it starts private.
-#[cfg(unix)]
-fn target_mode(target: &Path) -> Option<u32> {
-    match fs::symlink_metadata(target) {
-        Ok(meta) => Some(meta.permissions().mode() & 0o777),
-        Err(_) => Some(0o600),
-    }
-}
-
-#[cfg(not(unix))]
-fn target_mode(_target: &Path) -> Option<u32> {
-    None
 }
 
 fn stale_error(target: &Path) -> io::Error {
@@ -534,74 +531,6 @@ fn rollback_moves(
             ),
         )
     }
-}
-
-/// Append one line and nothing else. A read-modify-write of the whole file lost
-/// an entry whenever two applies overlapped; every journal write is one entry.
-fn append_journal_in(data_dir: &Path, entry: &JournalEntry) -> io::Result<()> {
-    let mut line = serde_json::to_string(entry)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    line.push('\n');
-    let mut file = open_private_append(&data_dir.join("journal.jsonl"))?;
-    file.write_all(line.as_bytes())
-}
-
-/// Create the data directory private, and open a state file `0600` (an
-/// existing file is tightened too). The journal records paths and content
-/// fingerprints, so it is never world-readable, even for a moment.
-fn open_private_append(path: &Path) -> io::Result<std::fs::File> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-        #[cfg(unix)]
-        restrict(parent, 0o700)?;
-    }
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let file = options.open(path)?;
-    #[cfg(unix)]
-    restrict(path, 0o600)?;
-    Ok(file)
-}
-
-pub fn journal() -> Vec<JournalEntry> {
-    journal_in(&data_dir())
-}
-
-pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
-    let Ok(text) = fs::read_to_string(data_dir.join("journal.jsonl")) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<JournalEntry>(l).ok())
-        .collect()
-}
-
-/// The journal, with a read or parse failure reported instead of hidden.
-/// The shell surfaces it; internal callers keep `journal_in`.
-pub fn journal_checked() -> io::Result<Vec<JournalEntry>> {
-    journal_in_checked(&data_dir())
-}
-
-pub fn journal_in_checked(data_dir: &Path) -> io::Result<Vec<JournalEntry>> {
-    let text = match fs::read_to_string(data_dir.join("journal.jsonl")) {
-        Ok(text) => text,
-        // A journal that was never written is empty, not an error.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    text.lines()
-        .enumerate()
-        .map(|(index, line)| {
-            serde_json::from_str::<JournalEntry>(line).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("journal line {}: {error}", index + 1),
-                )
-            })
-        })
-        .collect()
 }
 
 /// Restore one plan: the newest, or the one this id names. A removal plan wrote
@@ -832,61 +761,6 @@ fn check_undo_creation(entry: &JournalEntry) -> io::Result<bool> {
     Ok(true)
 }
 
-/// A lock beside the journal. `create_new` is atomic on every platform this
-/// build supports; a lock left by a killed process goes stale after five
-/// minutes and is cleared.
-pub(crate) struct JournalLock {
-    path: PathBuf,
-}
-
-impl Drop for JournalLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
-    fs::create_dir_all(data_dir)?;
-    #[cfg(unix)]
-    restrict(data_dir, 0o700)?;
-    let path = data_dir.join(".journal.lock");
-    for _ in 0..200 {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        match options.open(&path) {
-            Ok(mut file) => {
-                let _ = writeln!(file, "{}", std::process::id());
-                return Ok(JournalLock { path });
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let stale = fs::metadata(&path)
-                    .and_then(|meta| meta.modified())
-                    .ok()
-                    .and_then(|at| at.elapsed().ok())
-                    .is_some_and(|age| age > Duration::from_secs(300));
-                if stale {
-                    let _ = fs::remove_file(&path);
-                    continue;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::WouldBlock,
-        "another Agent Toolbox write is running; try again",
-    ))
-}
-
-fn drop_entries_in(data_dir: &Path, id: &str) -> io::Result<()> {
-    let entries = journal_in(data_dir);
-    let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
-    rewrite_journal_in(data_dir, &keep)
-}
-
 /// A vendor command is about to change a file Agent Toolbox does not write. The
 /// file and a pending journal line are saved first, so a failed vendor run and
 /// a finished one both have a recovery path.
@@ -973,33 +847,6 @@ impl ExternalWrite {
     }
 }
 
-/// Write the journal without the plans that undo consumed. The old file is
-/// replaced whole, so a reader never sees half a journal.
-fn rewrite_journal_in(data_dir: &Path, keep: &[&JournalEntry]) -> io::Result<()> {
-    let mut text = String::new();
-    for entry in keep {
-        let line = serde_json::to_string(entry)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        text.push_str(&line);
-        text.push('\n');
-    }
-    fs::create_dir_all(data_dir)?;
-    let path = data_dir.join("journal.jsonl");
-    let tmp = data_dir.join(format!(
-        ".journal.{}-{}.atb-tmp",
-        std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    write_private(&tmp, &text)?;
-    match fs::rename(&tmp, &path) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = fs::remove_file(&tmp);
-            Err(error)
-        }
-    }
-}
-
 /// Move a path to its backup, falling back to copy and delete when the two sit
 /// on different volumes (a rename cannot cross one). A symlink is moved as the
 /// link itself, never followed: `rename` acts on the link, which is what a
@@ -1056,196 +903,10 @@ fn symlink(target: &Path, at: &Path) -> io::Result<()> {
     }
 }
 
-/// Replace `path` with `text` as a private file: `0600` on unix whether or not
-/// it existed, and no backup or journal entry. For the one credential the user
-/// chooses to keep (the Agents View token): a settings write would copy it into
-/// both, and those are never a place for a secret.
-pub(crate) fn replace_private(path: &Path, text: &str) -> io::Result<()> {
-    // The mode is set before the rename, not after: a pre-existing 0644 file
-    // must never be world-readable for the moment between the two.
-    atomic_write_as(path, text, Some(0o600))
-}
-
-/// Write beside the target, then rename over it. A symlink is refused rather
-/// than followed: renaming over it would replace the user's link with a regular
-/// file, and writing through it would edit a file the plan never named.
-fn atomic_write(target: &Path, content: &str) -> io::Result<()> {
-    atomic_write_as(target, content, target_mode(target))
-}
-
-fn atomic_write_as(target: &Path, content: &str, mode: Option<u32>) -> io::Result<()> {
-    if fs::symlink_metadata(target).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "{} is a symlink; resolve it and target the real file",
-                target.display()
-            ),
-        ));
-    }
-    let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
-    let name = target
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "file".into());
-    // The temp file is created with the umask, and the rename would carry that
-    // mode onto the target: a private config would become readable by others.
-    let tmp = parent.join(format!(
-        ".{name}.{}-{}.atb-tmp",
-        std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    // Create the temporary file private, before any configuration bytes land
-    // in it. The umask is not trusted to hide credentials, even briefly.
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(&tmp)?;
-    file.write_all(content.as_bytes())?;
-    drop(file);
-    if let Some(mode) = mode {
-        if let Err(error) = restrict(&tmp, mode) {
-            let _ = fs::remove_file(&tmp);
-            return Err(error);
-        }
-    }
-    match fs::rename(&tmp, target) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = fs::remove_file(&tmp);
-            Err(error)
-        }
-    }
-}
-
-fn trim_context(lines: Vec<DiffLine>, context: usize) -> Vec<DiffLine> {
-    if !lines.iter().any(|line| line.kind != DiffKind::Context) {
-        return Vec::new();
-    }
-    let mut keep = vec![false; lines.len()];
-    for (index, line) in lines.iter().enumerate() {
-        if line.kind == DiffKind::Context {
-            continue;
-        }
-        let low = index.saturating_sub(context);
-        let high = (index + context).min(lines.len() - 1);
-        for slot in &mut keep[low..=high] {
-            *slot = true;
-        }
-    }
-    let mut out = Vec::with_capacity(lines.len());
-    let mut skipped = false;
-    for (index, line) in lines.into_iter().enumerate() {
-        if keep[index] {
-            out.push(line);
-            skipped = false;
-        } else if !skipped {
-            out.push(DiffLine {
-                kind: DiffKind::Skip,
-                text: "⋯".into(),
-                old_line: None,
-                new_line: None,
-            });
-            skipped = true;
-        }
-    }
-    out
-}
-
-/// Line diff via longest-common-subsequence. Files here are configuration-sized.
-pub fn diff_lines(before: &str, after: &str) -> Vec<DiffLine> {
-    let a: Vec<&str> = before.lines().collect();
-    let b: Vec<&str> = after.lines().collect();
-
-    if a.len() * b.len() > 4_000_000 {
-        // Pathological size: fall back to a whole-file replacement view.
-        let mut out = Vec::new();
-        for (i, line) in a.iter().enumerate() {
-            out.push(DiffLine {
-                kind: DiffKind::Remove,
-                text: (*line).into(),
-                old_line: Some(i + 1),
-                new_line: None,
-            });
-        }
-        for (i, line) in b.iter().enumerate() {
-            out.push(DiffLine {
-                kind: DiffKind::Add,
-                text: (*line).into(),
-                old_line: None,
-                new_line: Some(i + 1),
-            });
-        }
-        return out;
-    }
-
-    let mut dp = vec![vec![0u32; b.len() + 1]; a.len() + 1];
-    for i in (0..a.len()).rev() {
-        for j in (0..b.len()).rev() {
-            dp[i][j] = if a[i] == b[j] {
-                dp[i + 1][j + 1] + 1
-            } else {
-                dp[i + 1][j].max(dp[i][j + 1])
-            };
-        }
-    }
-
-    let mut out = Vec::new();
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        if a[i] == b[j] {
-            out.push(DiffLine {
-                kind: DiffKind::Context,
-                text: a[i].into(),
-                old_line: Some(i + 1),
-                new_line: Some(j + 1),
-            });
-            i += 1;
-            j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
-            out.push(DiffLine {
-                kind: DiffKind::Remove,
-                text: a[i].into(),
-                old_line: Some(i + 1),
-                new_line: None,
-            });
-            i += 1;
-        } else {
-            out.push(DiffLine {
-                kind: DiffKind::Add,
-                text: b[j].into(),
-                old_line: None,
-                new_line: Some(j + 1),
-            });
-            j += 1;
-        }
-    }
-    while i < a.len() {
-        out.push(DiffLine {
-            kind: DiffKind::Remove,
-            text: a[i].into(),
-            old_line: Some(i + 1),
-            new_line: None,
-        });
-        i += 1;
-    }
-    while j < b.len() {
-        out.push(DiffLine {
-            kind: DiffKind::Add,
-            text: b[j].into(),
-            old_line: None,
-            new_line: Some(j + 1),
-        });
-        j += 1;
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     /// Every shell serializes this one shape, so all three name the journal
     /// entry and the backup the same way.
