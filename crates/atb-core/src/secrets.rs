@@ -265,12 +265,18 @@ fn take_value(rest: &str) -> &str {
 fn userinfo_is_placeholder(userinfo: &str) -> bool {
     userinfo
         .split(':')
-        .any(|part| !part.is_empty() && (is_reference(part) || is_placeholder(part)))
+        .any(|part| part.chars().count() > 1 && (is_reference(part) || is_placeholder(part)))
 }
 
 /// Whether a URL carries a credential: userinfo, or a credential-shaped query
 /// parameter. A bare URL is not a secret.
 fn url_has_credential(value: &str) -> bool {
+    // A shell or regex pattern such as `s|https://[^:]*:\([^@]*\)@.*|\1|` is
+    // not a literal URL: no credential is quoted in it. `[` alone stays
+    // allowed so an IPv6 host (`postgres://u:p@[::1]/db`) is still read.
+    if value.contains('\\') || value.contains("[^") {
+        return false;
+    }
     let after_scheme = value.split_once("://").map(|(_, rest)| rest).unwrap_or("");
     let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
@@ -285,7 +291,11 @@ fn url_has_credential(value: &str) -> bool {
         return query.split('&').any(|pair| {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             let key = key.to_ascii_lowercase();
-            !value.is_empty() && (is_secret_key(&key) || key.contains("sig") || key.contains("key"))
+            let value = unquote(value);
+            !value.is_empty()
+                && !is_reference(value)
+                && !is_placeholder(value)
+                && (is_secret_key(&key) || key.contains("sig") || key.contains("key"))
         });
     }
     false
@@ -316,6 +326,16 @@ fn plausible(value: &str) -> bool {
     true
 }
 
+/// Whether a spot on a line can start a value: the start of the line, or just
+/// after a separator. Prose ("use Bearer auth") and a markdown heading
+/// ("### Basic Generation") do not start a credential.
+fn at_value_start(line: &str, at: usize) -> bool {
+    match line[..at].trim_end().chars().next_back() {
+        None => true,
+        Some(ch) => matches!(ch, ':' | '=' | '"' | '\'' | '(' | '[' | '{' | ','),
+    }
+}
+
 /// A credential by shape alone: an auth scheme, a known token prefix, or a
 /// capability URL whose path is the credential.
 fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
@@ -323,6 +343,10 @@ fn shape_hit(line: &str, field: &str) -> Option<PlaintextSecret> {
         let mut search = 0;
         while let Some(offset) = line[search..].find(scheme) {
             let at = search + offset;
+            if !at_value_start(line, at) {
+                search = at + scheme.len();
+                continue;
+            }
             // The scheme is a wrapper: the value is what follows it.
             let value = take_value(&line[at + scheme.len()..]);
             if plausible(value) {
@@ -1226,6 +1250,70 @@ mod tests {
             assert!(
                 !find_plaintext(text).is_empty(),
                 "{text} should be a credential"
+            );
+        }
+    }
+
+    /// A sed expression that matches a URL is a pattern, not a credential.
+    #[test]
+    fn a_url_pattern_in_a_shell_expression_is_not_a_credential() {
+        for text in [
+            "grep \"github.com\" ~/.git-credentials | sed 's|https://[^:]*:\\([^@]*\\)@.*|\\1|'",
+            "GITHUB_TOKEN=$(sed 's|https://[^:]*:\\([^@]*\\)@.*|\\1|')",
+        ] {
+            assert!(
+                find_plaintext(text).is_empty(),
+                "{text} -> {:?}",
+                find_plaintext(text)
+            );
+        }
+    }
+
+    /// A query parameter that is an environment reference is not a credential.
+    #[test]
+    fn a_placeholder_query_parameter_is_not_a_credential() {
+        for text in [
+            "curl \"https://tenor.googleapis.com/v2/search?q=x&key=${TENOR_API_KEY}\"",
+            "https://example.com/api?token=<token>",
+        ] {
+            assert!(
+                find_plaintext(text).is_empty(),
+                "{text} -> {:?}",
+                find_plaintext(text)
+            );
+        }
+        assert!(!find_plaintext("https://example.com/api?key=abc123opaque").is_empty());
+    }
+
+    /// A literal credential in an IPv6 URL and a one-letter user are still
+    /// credentials: the pattern and placeholder guards must not hide them.
+    #[test]
+    fn a_literal_ipv6_and_short_userinfo_are_still_credentials() {
+        for text in [
+            "postgres://user:hunter2@[::1]:5432/db",
+            "postgres://u:hunter2@db.example/app",
+        ] {
+            assert!(
+                !find_plaintext(text).is_empty(),
+                "{text} should be a credential"
+            );
+        }
+    }
+
+    /// A heading or sentence that starts with a scheme word is prose, not an
+    /// authorization header.
+    #[test]
+    fn a_prose_line_that_starts_with_a_scheme_word_is_not_a_credential() {
+        for text in [
+            "### Basic Generation",
+            "# Basic spectrogram",
+            "### Basic Authentication",
+            "Use Basic authentication for this endpoint.",
+        ] {
+            assert!(
+                find_plaintext(text).is_empty(),
+                "{text} -> {:?}",
+                find_plaintext(text)
             );
         }
     }
