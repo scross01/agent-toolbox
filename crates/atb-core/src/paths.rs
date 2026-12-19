@@ -226,6 +226,13 @@ const WRAPPER_ROOTS: &[&str] = &[
     "/Applications/cmux.app/Contents/Resources/bin",
 ];
 
+/// Path segments that carry per-terminal wrapper scripts inside a mounted
+/// application image. seance (an AppImage) puts its launch scripts under
+/// `/usr/share/seance/bin` inside its mount
+/// (`/tmp/.mount_seance*/usr/share/seance/bin`), and the mount suffix changes
+/// on every run, so the path is matched by these segments rather than a root.
+const WRAPPER_SEGMENTS: &[&[&str]] = &[&["usr", "share", "seance", "bin"]];
+
 /// Resolve a binary as the registry declares it: a bare name is looked for on
 /// `$PATH` and in Homebrew's `bin`, while a path (`~/…` or absolute) is checked
 /// where it stands — which is how a vendor's own install directory is named. A
@@ -275,6 +282,17 @@ fn executable_candidates(path: &Path, os: Os) -> Vec<PathBuf> {
     out
 }
 
+fn in_wrapper_image(parts: &[String]) -> bool {
+    WRAPPER_SEGMENTS.iter().any(|segments| {
+        parts.windows(segments.len()).any(|window| {
+            window
+                .iter()
+                .zip(segments.iter())
+                .all(|(part, want)| part == want)
+        })
+    })
+}
+
 /// Homebrew's prefix, as `HOMEBREW_PREFIX` gives it and from nothing else. A
 /// prefix is a property of the installation, so any path tried in its absence
 /// would be a guess on a machine that may not have Homebrew at all. `brew
@@ -294,6 +312,12 @@ fn is_wrapper(path: &Path) -> bool {
         WRAPPER_ROOTS
             .iter()
             .any(|raw| candidate.starts_with(root(raw)))
+            || in_wrapper_image(
+                &candidate
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>(),
+            )
     };
     under_wrapper(path) || std::fs::canonicalize(path).is_ok_and(|real| under_wrapper(&real))
 }
@@ -423,6 +447,23 @@ mod tests {
             );
             assert!(!is_wrapper(Path::new("/Users/tester/.local/bin/codex")));
             assert!(!is_wrapper(Path::new("/opt/homebrew/bin/codex")));
+        });
+    }
+
+    /// seance runs as an AppImage and puts its launch scripts under
+    /// `/usr/share/seance/bin` inside the mount, whose random suffix changes
+    /// per run. Any such mount path is a wrapper, never an agent binary.
+    #[test]
+    fn seance_mount_wrapper_paths_are_not_agent_binaries() {
+        with_home(Path::new("/home/tester"), || {
+            assert!(is_wrapper(Path::new(
+                "/tmp/.mount_seanceonhJPh/usr/share/seance/bin/claude"
+            )));
+            assert!(is_wrapper(Path::new(
+                "/tmp/.mount_seanceAbCdEf/usr/share/seance/bin/codex"
+            )));
+            assert!(!is_wrapper(Path::new("/usr/share/seance/other/claude")));
+            assert!(!is_wrapper(Path::new("/home/tester/.local/bin/claude")));
         });
     }
 

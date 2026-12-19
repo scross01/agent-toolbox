@@ -56,6 +56,25 @@ the binary points at the dev URL and renders blank.
 `cargo fmt --check` and `cargo clippy` both run clean; keep them that way rather
 than reformatting unrelated files.
 
+## Do not lose hand-written content
+
+The `plans/` directory is hand-written and is not in git. It holds active
+plans, spikes and the `README.md` index with run history and notes. Treat
+those files as irreplaceable.
+
+- Read a file before you change it. Never replace a file you have not read.
+- Use an exact-match edit (`str_replace`) for edits to existing files. Use a
+  full-file write only for a new file, or when the user asks to replace the
+  file.
+- Before any full replacement of a hand-written file, copy it to a
+  timestamped backup (for example `README.md.bak-2026-12-19`) and tell the
+  user the backup path.
+- `plans` is in `.gitignore` and is a symlink to a sync folder. Be careful:
+  writing through the symlink changes the real file outside the repository.
+  Check the link target before edits under `plans/`.
+- When you rebuild an index or summary, keep all existing history and notes.
+  Add new items; do not drop old ones.
+
 ## Non-negotiables
 
 The invariants skill has the full list and the reasoning. The short version:
