@@ -258,6 +258,16 @@ fn take_value(rest: &str) -> &str {
     &rest[..end]
 }
 
+/// Whether a URL's userinfo is documentation: `<username>:<token>`,
+/// `${USER}:${PASS}`, `user:<password>`, `your-user:your-token`.
+/// One placeholder part is enough: the same rule that already skips `${...}`
+/// userinfo.
+fn userinfo_is_placeholder(userinfo: &str) -> bool {
+    userinfo
+        .split(':')
+        .any(|part| !part.is_empty() && (is_reference(part) || is_placeholder(part)))
+}
+
 /// Whether a URL carries a credential: userinfo, or a credential-shaped query
 /// parameter. A bare URL is not a secret.
 fn url_has_credential(value: &str) -> bool {
@@ -265,8 +275,9 @@ fn url_has_credential(value: &str) -> bool {
     let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
         let userinfo = authority.split('@').next().unwrap_or("");
-        // `https://${USER}:${PASS}@host` is a reference, not a literal.
-        if userinfo.contains(':') && !userinfo.contains('$') {
+        // `https://${USER}:${PASS}@host` and `https://<user>:<token>@host` are
+        // references, not literals.
+        if userinfo.contains(':') && !userinfo_is_placeholder(userinfo) {
             return true;
         }
     }
@@ -1183,6 +1194,39 @@ mod tests {
             "Authorization: Bearer <token>",
         ] {
             assert!(find_plaintext(text).is_empty(), "{text}");
+        }
+    }
+
+    /// A documentation URL with placeholder userinfo is not a credential.
+    /// `<username>:<token>@github.com` was reported from a real SKILL.md.
+    #[test]
+    fn a_url_with_placeholder_userinfo_is_not_a_credential() {
+        for text in [
+            "git remote set-url origin https://<username>:<token>@github.com/<owner>/<repo>.git",
+            "DATABASE_URL=postgres://<user>:<password>@db.example/app",
+            "postgres://${USER}:${PASS}@db.example/app",
+            "remote: https://user:<token>@github.com/org/repo.git",
+            "remote: https://your-user:your-token@github.com/org/repo.git",
+        ] {
+            assert!(
+                find_plaintext(text).is_empty(),
+                "{text} -> {:?}",
+                find_plaintext(text)
+            );
+        }
+    }
+
+    /// A literal userinfo on the same URL shape stays a credential.
+    #[test]
+    fn a_url_with_literal_userinfo_is_still_a_credential() {
+        for text in [
+            "git remote set-url origin https://user:hunter2@github.com/org/repo.git",
+            "DATABASE_URL=postgres://user:hunter2@db.example/app",
+        ] {
+            assert!(
+                !find_plaintext(text).is_empty(),
+                "{text} should be a credential"
+            );
         }
     }
 
