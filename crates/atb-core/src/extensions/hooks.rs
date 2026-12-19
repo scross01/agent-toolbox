@@ -34,6 +34,7 @@ fn hook_spec(event: &str, enabled: Option<bool>, source: Provenance) -> HookSpec
 fn walk_nested(
     root: &Value,
     provenance: &Provenance,
+    ignore: &[&str],
     specs: &mut Vec<HookSpec>,
     bad_events: &mut Vec<String>,
 ) {
@@ -42,6 +43,9 @@ fn walk_nested(
         return;
     };
     for (event, groups) in events {
+        if ignore.contains(&event.as_str()) {
+            continue;
+        }
         let Some(groups) = groups.as_array() else {
             bad_events.push(event.clone());
             continue;
@@ -87,18 +91,21 @@ fn walk_flat(
         return;
     };
     for (event, entries) in events {
-        let Some(entries) = entries.as_array() else {
-            bad_events.push(event.clone());
-            continue;
-        };
-        for entry in entries {
-            match entry {
-                Value::String(_) => specs.push(hook_spec(event, None, provenance.clone())),
-                Value::Object(map) => {
-                    specs.push(hook_spec(event, enabled_of(map), provenance.clone()))
+        match entries {
+            // Jcode maps an event to one command string.
+            Value::String(_) => specs.push(hook_spec(event, None, provenance.clone())),
+            Value::Array(entries) => {
+                for entry in entries {
+                    match entry {
+                        Value::String(_) => specs.push(hook_spec(event, None, provenance.clone())),
+                        Value::Object(map) => {
+                            specs.push(hook_spec(event, enabled_of(map), provenance.clone()))
+                        }
+                        _ => bad_events.push(event.clone()),
+                    }
                 }
-                _ => bad_events.push(event.clone()),
             }
+            _ => bad_events.push(event.clone()),
         }
     }
 }
@@ -123,6 +130,7 @@ fn walk_hook_set(
         walk_nested(
             &Value::Object(events.clone()),
             provenance,
+            &[],
             specs,
             &mut inner,
         );
@@ -172,6 +180,7 @@ fn collect_hooks(
     syntax: Syntax,
     format: HookFormat,
     keys: &[&str],
+    ignore: &[&str],
     provenance: &Provenance,
 ) -> Result<HookCollection, ParseError> {
     let document = parse_document(raw, syntax)?;
@@ -185,7 +194,7 @@ fn collect_hooks(
             if !root.is_object() {
                 bad_events.push("the document".to_string());
             } else {
-                walk_nested(root, provenance, &mut specs, &mut bad_events);
+                walk_nested(root, provenance, ignore, &mut specs, &mut bad_events);
             }
         }
         HookFormat::JsonFlat | HookFormat::TomlFlat => {
@@ -278,7 +287,14 @@ fn read_hook_file(
         return false;
     };
     let provenance = provenance(&file.display, path);
-    match collect_hooks(&file.raw, syntax, format, source.keys, &provenance) {
+    match collect_hooks(
+        &file.raw,
+        syntax,
+        format,
+        source.keys,
+        source.ignore,
+        &provenance,
+    ) {
         Err(_) => {
             unparseable(
                 &mut out.findings,

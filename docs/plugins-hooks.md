@@ -64,7 +64,7 @@ agent reads that path, not that it has no plugin system.
 | plugins | qoder | `~/.qoder/settings.json` | `enabledPlugins` map |
 | plugins | factory | `~/.factory/settings.json` | `enabledPlugins` map |
 | hooks | claude | `~/.claude/settings.json` | `hooks` nested |
-| hooks | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | `hooks` nested / TOML |
+| hooks | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | `hooks` nested / TOML (`[hooks.state]` trust metadata skipped) |
 | hooks | cursor | `~/.cursor/hooks.json` | `hooks` flat |
 | hooks | factory | `~/.factory/hooks.json`, `settings.json` | flat / nested |
 | hooks | antigravity-cli | `~/.gemini/config/hooks.json` | top-level hook-set map |
@@ -186,7 +186,7 @@ zencoder.
 | hermes | `~/.hermes/hooks/<name>/HOOK.yaml` + `handler.py`; `hooks:` in `config.yaml` | both; gateway hooks are `handler` rows | match | [docs](https://hermesagent.com/docs/user-guide/features/hooks) |
 | iflow | `~/.iflow/settings.json` → `hooks` | same | match | [docs](https://platform.iflow.cn/en/cli/configuration/settings) |
 | jan | `~/.jan/config.toml` → `[[hooks]]` | same | match | [docs](https://docs.jan.ai/agent/hooks) |
-| jcode | `~/.jcode/config.toml` → `[hooks]` | same | match | [docs](https://jcode.sh/docs) |
+| jcode | `~/.jcode/config.toml` → `[hooks]` (event → command string) | same | match | [docs](https://jcode.sh/docs) |
 | junie | `~/.junie/config.json` → `hooks` | same | match | [docs](https://junie.jetbrains.com/docs/junie-cli-hooks.html) |
 | kilo | none: plugin code returns a `Hooks` object | — | none documented | [docs](https://kilo.ai/docs/automate/extending/plugins) |
 | kimi | `~/.kimi/config.toml`, `~/.kimi-code/config.toml` → `[[hooks]]` | both | match | [docs](https://moonshotai.github.io/kimi-cli/en/customization/hooks) |
@@ -302,7 +302,7 @@ Added for this pass, in `crates/atb-core/src/extensions.rs`:
 | YAML allow-list | Hermes `plugins.enabled` / `plugins.disabled` | `YamlAllowList`, deny-list wins |
 | TOML allow-list | Vibe `enabled_plugins` / `disabled_plugins`, gptme `plugins.enabled` | `TomlAllowList` |
 | TOML array of hook tables | Kimi, Kimi Code, Vibe, Jan | `TomlArray`, event in `event`/`type` |
-| TOML flat hook map | Jcode | `TomlFlat` |
+| TOML flat hook map | Jcode | `TomlFlat`, one command string or an array per event |
 | Directory of hook files | Grok, Copilot | `JsonDirectory`, one provenance line per file |
 | Directory of manifests | Hermes gateway hooks | `YamlEventDirectory`, `HOOK.yaml` `events:` |
 | Antigravity hook sets | Antigravity CLI | `JsonHookSet`, one level of named sets |

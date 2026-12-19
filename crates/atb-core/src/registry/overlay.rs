@@ -636,6 +636,7 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
             path: common(leak(&source.path)),
             format: source.format,
             keys: leak_list(source.keys),
+            ignore: &[],
             owners,
             label,
         });

@@ -218,6 +218,9 @@ pub struct HookSource {
     pub path: ScanPath,
     pub format: HookFormat,
     pub keys: &'static [&'static str],
+    /// Keys under the hook map that are metadata, not events. Codex writes
+    /// `[hooks.state]` trust records beside its inline hooks.
+    pub ignore: &'static [&'static str],
     pub owners: &'static [&'static str],
     pub label: &'static str,
 }

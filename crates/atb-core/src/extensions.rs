@@ -1026,6 +1026,39 @@ owners = ["claude", "codex"]
     }
 
     #[test]
+    fn toml_flat_hooks_read_a_string_value() {
+        let home = scratch("toml-flat-string-hooks");
+        write(
+            &home,
+            ".jcode/config.toml",
+            "[hooks]\nsession_start = \"'/path/hook.sh'\"\npre_tool = \"'/path/hook.sh'\"\n",
+        );
+        let read = hooks_in(&home);
+        let mut events: Vec<&str> = read.hooks.iter().map(|hook| hook.event.as_str()).collect();
+        events.sort_unstable();
+        assert_eq!(events, ["pre_tool", "session_start"]);
+        assert_eq!(read.own_count("jcode"), Some(2));
+        assert!(read.findings.is_empty(), "{:?}", read.findings);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn codex_hooks_state_metadata_is_not_an_event() {
+        let home = scratch("codex-hooks-state");
+        write(
+            &home,
+            ".codex/config.toml",
+            "[hooks.state.\"~/.codex/hooks.json:session_start:0:0\"]\nenabled = true\ntrusted_hash = \"sha256:test\"\n\n[[hooks.SessionStart]]\nmatcher = \"startup\"\n\n[[hooks.SessionStart.hooks]]\ntype = \"command\"\ncommand = \"echo start\"\n",
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        assert_eq!(read.hooks[0].event, "SessionStart");
+        assert_eq!(read.own_count("codex"), Some(1));
+        assert!(read.findings.is_empty(), "{:?}", read.findings);
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
     fn a_json_hook_directory_reads_each_file() {
         let home = scratch("json-hook-dir");
         write(
