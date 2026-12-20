@@ -468,7 +468,7 @@ mod tests {
             dir: String::new(),
             real_path: String::new(),
             hash: String::new(),
-            bytes: 0,
+            bytes: Some(0),
             agents: vec![],
             owners: vec![],
             is_symlink: true,

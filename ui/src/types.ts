@@ -195,8 +195,8 @@ interface SkillCopyBase {
   dir: string;
   real_path: string;
   hash: string;
-  /** The real folder's size in bytes; 0 for a broken link, shared by its links. */
-  bytes: number;
+  /** The real folder's size in bytes; absent when the walk failed, 0 for a broken link, shared by its links. */
+  bytes?: number;
   agents: string[];
   owners: string[];
   is_symlink: boolean;

@@ -274,7 +274,7 @@ fn only_the_real_hub_copy_is_checked_against_the_record() {
         dir: dir.into(),
         real_path: dir.into(),
         hash: String::new(),
-        bytes: 0,
+        bytes: Some(0),
         agents: Vec::new(),
         owners: Vec::new(),
         is_symlink: symlink,
@@ -311,7 +311,7 @@ fn a_record_without_a_comparable_hash_is_unverified() {
         dir: raw.clone(),
         real_path: raw,
         hash: String::new(),
-        bytes: 0,
+        bytes: Some(0),
         agents: Vec::new(),
         owners: Vec::new(),
         is_symlink: false,
@@ -712,7 +712,10 @@ fn a_copy_carries_its_folder_size_and_a_link_shares_it() {
     crate::paths::with_home(&home, || {
         let (_, hub) =
             copy_at(&paths::display(&home.join(".agents/skills/foo"))).expect("the hub is a copy");
-        assert!(hub.bytes > 0, "a real folder has a size");
+        assert!(
+            hub.bytes.is_some_and(|bytes| bytes > 0),
+            "a real folder has a size"
+        );
         #[cfg(unix)]
         {
             let (_, link) = copy_at(&paths::display(&home.join(".codex/skills/foo")))
@@ -722,8 +725,87 @@ fn a_copy_carries_its_folder_size_and_a_link_shares_it() {
             let (_, broken) = copy_at(&paths::display(&home.join(".claude/skills/gone")))
                 .expect("a broken link is still a row");
             assert!(broken.broken);
-            assert_eq!(broken.bytes, 0, "a broken link has no content");
+            assert_eq!(broken.bytes, Some(0), "a broken link has no content");
         }
     });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A SKILL.md that exists but is not UTF-8 text is evidence, not a missing
+/// skill: the directory is probed and a finding names the file.
+#[test]
+fn an_unreadable_skill_md_is_a_finding_not_a_missing_skill() {
+    let home = std::env::temp_dir().join(format!("atb-skills-unreadable-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let dir = home.join(".claude/skills/broken");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("SKILL.md"), [0xff, 0xfe, 0x00]).unwrap();
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        assert!(
+            !out.skills.iter().any(|skill| skill.name == "broken"),
+            "an unreadable manifest is not a row"
+        );
+        let probe = out
+            .probes
+            .iter()
+            .find(|probe| probe.path.ends_with("broken/SKILL.md"))
+            .expect("the manifest is probed");
+        assert_eq!(probe.result, ProbeResult::Unreadable);
+        let finding = out
+            .findings
+            .iter()
+            .find(|finding| {
+                finding.kind == FindingKind::ConfigUnreadable
+                    && finding.detail.contains("broken/SKILL.md")
+            })
+            .expect("the finding names the file");
+        assert_eq!(finding.category, FindingCategory::Skill);
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A folder the size walk cannot enter is an unknown size, never 0, and the
+/// probe names the directory it could not read. As root the mode is not
+/// enforced, so the test says it was skipped rather than asserting a false pass.
+#[cfg(unix)]
+#[test]
+fn an_uncounted_skill_size_is_unknown_not_zero() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = std::env::temp_dir().join(format!("atb-skills-size-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let skill = home.join(".claude/skills/demo");
+    write_skill(&skill, "demo");
+    let locked = skill.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("hidden"), "x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let skill = out
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the skill is still a row");
+        match skill.copies[0].bytes {
+            Some(_) => eprintln!("skipped: this user can read a 000 directory (root?)"),
+            None => assert!(
+                out.probes
+                    .iter()
+                    .any(|probe| probe.path.ends_with("skills/demo")
+                        && probe.result == ProbeResult::Unreadable
+                        && probe.label == "Skill size"),
+                "the failed walk is probed: {:?}",
+                out.probes
+            ),
+        }
+    });
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     let _ = fs::remove_dir_all(&home);
 }

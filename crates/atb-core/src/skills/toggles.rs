@@ -520,7 +520,7 @@ mod tests {
             dir: real_path.to_string(),
             real_path: real_path.to_string(),
             hash: String::new(),
-            bytes: 0,
+            bytes: Some(0),
             agents: agents.iter().map(|s| s.to_string()).collect(),
             owners: owners.iter().map(|s| s.to_string()).collect(),
             is_symlink: false,

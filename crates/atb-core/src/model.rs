@@ -563,9 +563,10 @@ pub struct SkillCopy {
     pub real_path: String,
     pub hash: String,
     /// The size of the copy's real folder in bytes, counted with the hash
-    /// walk's rules. 0 for a broken link, which has no content; a link and its
-    /// target share the number.
-    pub bytes: u64,
+    /// walk's rules. Absent when the walk failed; a broken link has no
+    /// content, so it stays `Some(0)`. A link and its target share the number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub agents: Vec<String>,
     /// Agents whose own configuration this copy lives under.
     pub owners: Vec<String>,

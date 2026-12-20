@@ -164,7 +164,7 @@ fn shape() -> Snapshot {
                 dir: "~/.agents/skills/contract-skill".into(),
                 real_path: "~/.agents/skills/contract-skill".into(),
                 hash: "0000".into(),
-                bytes: 12,
+                bytes: Some(12),
                 agents: vec!["contract-agent".into()],
                 owners: vec!["contract-agent".into()],
                 is_symlink: true,

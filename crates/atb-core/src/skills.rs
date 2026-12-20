@@ -406,7 +406,8 @@ fn read_scoped(
     let mut manifests = ManifestCache::default();
     // One size per real folder: a hub skill linked into twenty agents is
     // walked once, and a link reads the same number as its target.
-    let mut sizes: std::collections::HashMap<PathBuf, u64> = std::collections::HashMap::new();
+    let mut sizes: std::collections::HashMap<PathBuf, Option<u64>> =
+        std::collections::HashMap::new();
 
     for source in tables
         .skills()
@@ -531,7 +532,9 @@ fn read_scoped(
                                 dir: paths::display(&path),
                                 real_path: target,
                                 hash: String::new(),
-                                bytes: 0,
+                                // A broken link has no content: zero is a
+                                // counted answer here, not an unknown one.
+                                bytes: Some(0),
                                 agents,
                                 owners: source.owners.iter().map(|s| s.to_string()).collect(),
                                 is_symlink: true,
@@ -558,17 +561,48 @@ fn read_scoped(
             if !resolved.is_dir() {
                 continue;
             }
-            let manifest = resolved.join("SKILL.md");
-            let Some((text, hash)) =
-                manifests.get(&manifest, || fs::read_to_string(&manifest).ok())
-            else {
-                continue;
-            };
-
             let dir_name = path
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
+            let manifest = resolved.join("SKILL.md");
+            let (text, hash) = match manifests.get(&manifest, || fs::read_to_string(&manifest).ok())
+            {
+                Some(read) => read,
+                None => {
+                    // A directory with no SKILL.md is simply not a skill;
+                    // one whose SKILL.md exists but cannot be read as text
+                    // must not disappear from the inventory silently.
+                    if fs::symlink_metadata(&manifest).is_err() {
+                        continue;
+                    }
+                    out.probes.push(Probe {
+                        path: paths::display(&manifest),
+                        label: "Skill".into(),
+                        result: ProbeResult::Unreadable,
+                        detail: Some("SKILL.md is not readable as UTF-8 text".into()),
+                    });
+                    out.findings.push(
+                        Finding::new(
+                            FindingCategory::Skill,
+                            FindingKind::ConfigUnreadable,
+                            format!("skill `{dir_name}` cannot be read"),
+                            format!(
+                                "{}: SKILL.md is not readable as UTF-8 text",
+                                paths::display(&manifest)
+                            ),
+                            Provenance::new(paths::display(&manifest), None),
+                            None,
+                        )
+                        .about(source.owners.iter().copied())
+                        .targeting(FindingTarget::SkillCopy {
+                            path: paths::display(&path),
+                        }),
+                    );
+                    continue;
+                }
+            };
+
             let front = parse_frontmatter(&text, &dir_name);
             let bytes = text.len() as u64;
             let lines = text.lines().count() as u64;
@@ -638,9 +672,20 @@ fn read_scoped(
                 place: Some(place),
                 real_path: paths::display(&resolved),
                 hash,
-                bytes: *sizes
-                    .entry(resolved.clone())
-                    .or_insert_with(|| size::folder_size(&resolved).unwrap_or(0)),
+                bytes: *sizes.entry(resolved.clone()).or_insert_with(|| {
+                    match size::folder_size(&resolved) {
+                        Ok(bytes) => Some(bytes),
+                        Err(error) => {
+                            out.probes.push(Probe {
+                                path: paths::display(&resolved),
+                                label: "Skill size".into(),
+                                result: ProbeResult::Unreadable,
+                                detail: Some(error.to_string()),
+                            });
+                            None
+                        }
+                    }
+                }),
                 agents,
                 owners: source.owners.iter().map(|s| s.to_string()).collect(),
                 is_symlink,
