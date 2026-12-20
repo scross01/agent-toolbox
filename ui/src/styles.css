@@ -2582,13 +2582,6 @@ button.listname:hover {
   color: var(--ink-muted);
 }
 
-/* Or that the record cannot prove it either way. Muted: not a warning. */
-.manifest-unverified {
-  margin: -8px 0 14px;
-  font-size: var(--font-small);
-  color: var(--ink-muted);
-}
-
 /* Frontmatter as written: a fixed key column, and every value shown even when
    this build does not use the field. */
 .manifest-fields {

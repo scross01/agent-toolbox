@@ -121,11 +121,6 @@ export function SkillManifestSheet({
                   The files changed after install. They no longer match the install record.
                 </p>
               ) : null}
-              {manifest.install_check === "unverified" ? (
-                <p className="manifest-unverified">
-                  The record holds no hash this build can reproduce from the files on disk.
-                </p>
-              ) : null}
               {/* Either verdict can be checked against the source tree: the
                   record's own hash cannot say which files moved. */}
               {manifest.install_check === "unverified" || manifest.install_check === "changed" ? (
