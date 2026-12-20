@@ -18,16 +18,27 @@ jobs:
       - run: cargo test -p atb-core -p atb-cli
 
   # The desktop shell is a workspace member, so a break in it must not merge
-  # green. macOS needs no extra packages; a Linux runner would need the
-  # WebKitGTK packages listed in README.md.
+  # green. Linux is a shipped desktop platform and its opener branch (xdg-open)
+  # only compiles there; macOS needs no extra packages, the Linux leg installs
+  # the WebKitGTK packages listed in README.md.
   desktop:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - run: cargo clippy -p atb-desktop --all-targets -- -D warnings
       - run: cargo test -p atb-desktop
 

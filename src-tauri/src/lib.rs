@@ -280,7 +280,20 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::open_target;
     use atb_core::config::{SaveConfigRequest, SettingPatch};
+
+    // The refusals happen before `Command::spawn`, so these tests are
+    // platform-neutral and never open a file manager.
+    #[test]
+    fn a_relative_opener_path_is_refused() {
+        assert!(open_target("relative/path", true).is_err());
+    }
+
+    #[test]
+    fn an_opener_path_outside_home_is_refused() {
+        assert!(open_target("/etc/hosts", false).is_err());
+    }
 
     #[test]
     fn settings_adapter_desktop_request_preserves_omission() {
