@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust:
@@ -53,13 +58,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            ui/package-lock.json
-            package-lock.json
+          cache-dependency-path: ui/package-lock.json
       - run: npm ci
-      - name: Root lockfile (the Tauri CLI)
-        run: npm ci
-        working-directory: .
       - run: npm run lint
       - run: npm test
       - run: npm run build
