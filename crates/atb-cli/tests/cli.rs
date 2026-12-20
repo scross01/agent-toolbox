@@ -133,6 +133,38 @@ fn delegate_refuses_a_verb_the_vendor_cannot_run() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// A delegated delete previews the exact vendor argv, scope included. The vendor
+/// table only lists vendors with a proven remove, so the no-argv refusal has no
+/// row to seed here; `remove_argv`'s unit test covers the None case.
+#[test]
+fn delegate_previews_the_scoped_remove_argv() {
+    let home = scratch_home("delegate-preview");
+    std::fs::write(
+        home.join(".claude.json"),
+        r#"{"mcpServers":{"s":{"command":"run"}}}"#,
+    )
+    .unwrap();
+
+    let delegated = Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .args(["mcp", "--agent", "claude", "--delete", "s", "--delegate"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        delegated.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&delegated.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&delegated.stdout);
+    assert!(
+        stdout.contains("claude mcp remove -s user s"),
+        "the preview names the proven scope: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// The shipped binary's write glue: apply journals the edit, undo restores the
 /// exact bytes and drops the backup, and a second undo says there is nothing.
 #[test]

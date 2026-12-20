@@ -687,15 +687,15 @@ pub fn usage_agent_id(name: &str) -> Option<&'static str> {
 ///
 /// A table rather than a match so the ids can be held to `AGENTS`: a key that
 /// names no agent delegates nothing, silently. The value is the binary to run,
-/// which need not equal the id.
+/// which need not equal the id. A vendor whose remove verb and scope are not
+/// proven is added back only with its exact remove argv (the CLI's
+/// `remove_argv` is the one table for that).
 const VENDOR_MCP_CLI: &[(&str, &str)] = &[
     ("claude", "claude"),
     ("codex", "codex"),
     // agy owns `mcp add/remove/list/enable/disable` and edits the same
-    // `~/.gemini/settings.json` this registry reads.
+    // `~/.gemini/config/mcp_config.json` this registry reads.
     ("antigravity-cli", "agy"),
-    ("copilot", "copilot"),
-    ("opencode", "opencode"),
 ];
 
 pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {

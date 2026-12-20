@@ -214,7 +214,14 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
                     );
                     return 3;
                 }
-                return delegate_delete(vendor, name, plan, apply, json, p);
+                let Some(argv) = remove_argv(vendor, name) else {
+                    eprintln!(
+                        "atb: `--delegate` has no proven `mcp remove` scope for {}; re-run without it to edit the config natively",
+                        sanitized(vendor)
+                    );
+                    return 3;
+                };
+                return delegate_delete(vendor, plan, &argv, apply, json, p);
             }
             Some(vendor) => {
                 // `mcp add` takes the server definition as its second argument,
@@ -239,13 +246,38 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
     show_and_apply(plan, apply, json, p)
 }
 
+/// The exact vendor argv for an MCP removal, or None when this build has not
+/// proven that vendor's remove verb and scope. `claude` needs `-s user`:
+/// without it the vendor removes the entry from whichever scope it exists in,
+/// which may be a project file atb never previewed or backed up.
+fn remove_argv<'a>(vendor: &str, name: &'a str) -> Option<Vec<&'a str>> {
+    // One verb for every vendor; the scope is the part that had to be proven.
+    let mut argv = vec!["mcp", "remove"];
+    match vendor {
+        "claude" => argv.extend(["-s", "user", name]),
+        "codex" | "agy" => argv.push(name),
+        _ => return None,
+    }
+    Some(argv)
+}
+
+/// The vendor command as a reader sees it. Both the dry run and the real run
+/// print this, so the preview cannot drift from what will execute.
+fn delegated_command(vendor: &str, argv: &[&str]) -> String {
+    std::iter::once(vendor)
+        .chain(argv.iter().copied())
+        .map(sanitized)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A delegated removal is still a write Agent Toolbox must be able to undo. The
 /// file is backed up and journaled before the vendor runs; a dry run runs
 /// nothing at all.
 fn delegate_delete(
     vendor: &str,
-    name: &str,
     plan: atb_core::write::Plan,
+    argv: &[&str],
     apply: bool,
     json: bool,
     p: &Paint,
@@ -256,7 +288,7 @@ fn delegate_delete(
             emit_json(&view_json(&view, false, None, None));
         } else {
             print_plan(&view, p);
-            println!("$ {} mcp remove {}", sanitized(vendor), sanitized(name));
+            println!("$ {}", delegated_command(vendor, argv));
             println!(
                 "{}",
                 p.dim("Dry run. Re-run with --apply to run it (a backup is kept and `atb undo` reverts it).")
@@ -265,6 +297,7 @@ fn delegate_delete(
         return 0;
     }
 
+    let before = std::fs::read(&plan.target).ok();
     let guard = match atb_core::write::begin_external(&plan.target, &plan.op) {
         Ok(guard) => guard,
         Err(error) => {
@@ -275,7 +308,7 @@ fn delegate_delete(
             return 3;
         }
     };
-    let code = run_delegated(vendor, &["mcp", "remove", name], json);
+    let code = run_delegated(vendor, argv, json);
     if code != 0 {
         if let Err(error) = guard.rollback() {
             eprintln!(
@@ -285,6 +318,26 @@ fn delegate_delete(
             );
         }
         return code;
+    }
+    // The vendor may have removed the entry from another scope and left this
+    // file alone. That is not a success: the backup would be committed for a
+    // change that never happened here, and undo would silently do nothing.
+    let after = std::fs::read(&plan.target).ok();
+    if before == after {
+        if let Err(error) = guard.rollback() {
+            eprintln!(
+                "atb: could not restore the file after {} changed nothing: {}",
+                sanitized(vendor),
+                sanitized(&error.to_string())
+            );
+            return 3;
+        }
+        eprintln!(
+            "atb: {} finished but {} did not change; it may have removed the entry from another scope. Check the project configuration, then re-run without --delegate to edit this file.",
+            sanitized(vendor),
+            sanitized(&plan.target.display().to_string())
+        );
+        return 3;
     }
     match guard.commit() {
         Ok(applied) => {
@@ -426,12 +479,9 @@ fn delegable(change: Change) -> bool {
 /// success: the rest is an operation that did not complete, never a finding
 /// severity this tool did not compute.
 fn run_delegated(program: &str, args: &[&str], json: bool) -> i32 {
-    let shown: Vec<&str> = std::iter::once(program)
-        .chain(args.iter().copied())
-        .collect();
     // With `--json` stdout carries the envelope alone; the command line is for
     // a reader, so it goes to stderr.
-    let shown = sanitized(&shown.join(" "));
+    let shown = delegated_command(program, args);
     if json {
         eprintln!("$ {shown}");
     } else {
@@ -472,7 +522,7 @@ fn vendor_exit(code: Option<i32>) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{delegable, vendor_exit, view_json, Change};
+    use super::{delegable, remove_argv, vendor_exit, view_json, Change};
     use atb_core::edit::PlanView;
     use atb_core::write::Applied;
 
@@ -505,6 +555,29 @@ mod tests {
         assert!(!delegable(Change::SetEnabled(true)));
         assert!(!delegable(Change::SetEnabled(false)));
         assert!(delegable(Change::Delete));
+    }
+
+    /// One table decides the argv: claude is pinned to the user scope (without
+    /// it the vendor may remove a project entry atb never backed up), and a
+    /// vendor with no proven remove verb has no argv at all.
+    #[test]
+    fn a_removal_argv_names_the_proven_scope() {
+        let command = |vendor: &str| remove_argv(vendor, "my server").map(|argv| argv.join(" "));
+        assert_eq!(
+            command("claude").as_deref(),
+            Some("mcp remove -s user my server")
+        );
+        assert_eq!(command("codex").as_deref(), Some("mcp remove my server"));
+        assert_eq!(command("agy").as_deref(), Some("mcp remove my server"));
+        assert_eq!(command("opencode"), None);
+        assert_eq!(command("copilot"), None);
+
+        let claude = remove_argv("claude", "my server").unwrap();
+        assert_eq!(
+            claude.last(),
+            Some(&"my server"),
+            "a name with a space stays one argument"
+        );
     }
 
     /// A vendor code is not an atb severity: only success is 0.
