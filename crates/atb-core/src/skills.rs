@@ -404,6 +404,10 @@ fn read_scoped(
     let mut secret_scanned: std::collections::HashSet<String> = std::collections::HashSet::new();
     // One read and one hash per real manifest, however many links reach it.
     let mut manifests = ManifestCache::default();
+    // A failed read is not cached, so remember what was already reported: a
+    // shared unreadable SKILL.md is one finding, not one per link.
+    let mut unreadable_manifests: std::collections::HashSet<PathBuf> =
+        std::collections::HashSet::new();
     // One size per real folder: a hub skill linked into twenty agents is
     // walked once, and a link reads the same number as its target.
     let mut sizes: std::collections::HashMap<PathBuf, Option<u64>> =
@@ -570,27 +574,31 @@ fn read_scoped(
             {
                 Some(read) => read,
                 None => {
-                    // A directory with no SKILL.md is simply not a skill;
-                    // one whose SKILL.md exists but cannot be read as text
-                    // must not disappear from the inventory silently.
-                    if fs::symlink_metadata(&manifest).is_err() {
+                    // The cache keeps no error, so ask the filesystem once
+                    // more: a missing SKILL.md is not a skill, any other
+                    // failure is evidence and must not disappear silently.
+                    let reason = match fs::read(&manifest) {
+                        // The bytes are not the inventory's to reinterpret:
+                        // only the fact that they are not UTF-8 text is said.
+                        Ok(_) => "SKILL.md is not readable as UTF-8 text".to_string(),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(error) => error.to_string(),
+                    };
+                    if !unreadable_manifests.insert(manifest.clone()) {
                         continue;
                     }
                     out.probes.push(Probe {
                         path: paths::display(&manifest),
                         label: "Skill".into(),
                         result: ProbeResult::Unreadable,
-                        detail: Some("SKILL.md is not readable as UTF-8 text".into()),
+                        detail: Some(reason.clone()),
                     });
                     out.findings.push(
                         Finding::new(
                             FindingCategory::Skill,
                             FindingKind::ConfigUnreadable,
                             format!("skill `{dir_name}` cannot be read"),
-                            format!(
-                                "{}: SKILL.md is not readable as UTF-8 text",
-                                paths::display(&manifest)
-                            ),
+                            format!("{}: {reason}", paths::display(&manifest)),
                             Provenance::new(paths::display(&manifest), None),
                             None,
                         )

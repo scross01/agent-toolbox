@@ -740,6 +740,12 @@ fn an_unreadable_skill_md_is_a_finding_not_a_missing_skill() {
     let dir = home.join(".claude/skills/broken");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("SKILL.md"), [0xff, 0xfe, 0x00]).unwrap();
+    // A second link to the same real file: it is still one finding.
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(home.join(".codex/skills")).unwrap();
+        std::os::unix::fs::symlink(&dir, home.join(".codex/skills/broken")).unwrap();
+    }
 
     crate::paths::with_home(&home, || {
         let tables = registry::tables_in(&crate::config::dir());
@@ -748,22 +754,67 @@ fn an_unreadable_skill_md_is_a_finding_not_a_missing_skill() {
             !out.skills.iter().any(|skill| skill.name == "broken"),
             "an unreadable manifest is not a row"
         );
-        let probe = out
+        let probes = out
             .probes
             .iter()
-            .find(|probe| probe.path.ends_with("broken/SKILL.md"))
-            .expect("the manifest is probed");
-        assert_eq!(probe.result, ProbeResult::Unreadable);
-        let finding = out
+            .filter(|probe| probe.path.ends_with("broken/SKILL.md"))
+            .collect::<Vec<_>>();
+        assert_eq!(probes.len(), 1, "one probe per real manifest: {probes:?}");
+        assert_eq!(probes[0].result, ProbeResult::Unreadable);
+        let findings = out
             .findings
             .iter()
-            .find(|finding| {
+            .filter(|finding| {
                 finding.kind == FindingKind::ConfigUnreadable
                     && finding.detail.contains("broken/SKILL.md")
             })
-            .expect("the finding names the file");
-        assert_eq!(finding.category, FindingCategory::Skill);
+            .collect::<Vec<_>>();
+        assert_eq!(findings.len(), 1, "one finding per real manifest");
+        assert_eq!(findings[0].category, FindingCategory::Skill);
     });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// A permission error on the skill directory is not "no SKILL.md": it is
+/// probed and reported. As root the mode is not enforced, so the test says it
+/// was skipped rather than asserting a false pass.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_skill_directory_is_a_finding() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = std::env::temp_dir().join(format!("atb-skills-locked-dir-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let dir = home.join(".claude/skills/locked");
+    write_skill(&dir, "locked");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        if out.skills.iter().any(|skill| skill.name == "locked") {
+            eprintln!("skipped: this user can read a 000 directory (root?)");
+        } else {
+            assert!(
+                out.probes
+                    .iter()
+                    .any(|probe| probe.path.ends_with("skills/locked/SKILL.md")
+                        && probe.result == ProbeResult::Unreadable),
+                "the manifest is probed: {:?}",
+                out.probes
+            );
+            assert!(
+                out.findings
+                    .iter()
+                    .any(|finding| finding.kind == FindingKind::ConfigUnreadable
+                        && finding.detail.contains("locked/SKILL.md")),
+                "the finding names the file: {:?}",
+                out.findings
+            );
+        }
+    });
+
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     let _ = fs::remove_dir_all(&home);
 }
 
