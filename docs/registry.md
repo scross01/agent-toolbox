@@ -84,6 +84,37 @@ keys = ["hooks"]
 owners = ["my-agent"]
 ```
 
+## Usage aliases
+
+```toml
+[[usage_aliases]]
+from = "agents-view-name" # required; the harness name Agents View reports
+to = "my-agent"           # required; a row in the merged registry
+```
+
+Agents View reports its own harness names, and one may not equal a registry id.
+An alias says which row should carry that name's sessions. It reads nothing on
+either side: an alias never adds an agent or a provider, it only changes
+attribution.
+
+- The user's aliases are consulted first, then the built-in table, then the
+  registry id itself.
+- `to` must name a registry row after the whole file is merged, so an agent
+  declared in the same file is a valid target.
+- Matching is exact and case-sensitive after trimming both sides.
+- One hop only: when `b` is also an alias source, `a -> b` is refused; name the
+  final registry id. Two names may share one target.
+- The first declaration of a `from` wins. An identical repeat is one alias; a
+  conflicting repeat is refused and reported.
+- `from = to` changes nothing and is refused, unless a built-in alias maps
+  that name elsewhere: then it cancels the built-in and the name resolves to
+  itself, which is the registry id when one has that name.
+- A refused entry becomes an Attention finding with its line; the rest of the
+  file still applies.
+
+A wrong alias moves sessions onto the wrong row, so check the name against
+Agents View's own harness list before declaring one.
+
 ## Where it shows up
 
 The merged table drives every view. An added agent appears in Agents, and its

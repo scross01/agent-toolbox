@@ -57,15 +57,21 @@
 //!                        # toml_array | yaml_nested | yaml_event_directory
 //! keys = ["hooks"]
 //! owners = ["my-agent"]
+//!
+//! [[usage_aliases]]
+//! from = "agents-view-name" # required; the name Agents View reports
+//! to = "my-agent"           # required; a row in the merged registry
 //! ```
 //!
 //! On a built-in id, `name` replaces the label and `bins`/`roots` are added to
-//! the declared ones. A new id is a full row.
+//! the declared ones. A new id is a full row. A usage alias maps another
+//! product's harness label onto a registry row and reads nothing; it is applied
+//! after every agent is merged, so it may target one this same file adds.
 
 use super::{
     AgentDef, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
     ProviderSource, SkillSource, AGENTS, BUILTIN_MCP_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES,
-    PROVIDER_SOURCES, SKILL_SOURCES,
+    PROVIDER_SOURCES, SKILL_SOURCES, USAGE_ALIASES,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -79,6 +85,7 @@ use toml_edit::{DocumentMut, Item, Table};
 /// then; the table itself is dropped when a reload replaces it.
 pub struct Merged {
     agents: Vec<AgentDef>,
+    usage_aliases: Vec<(&'static str, &'static str)>,
     mcp: Vec<McpSource>,
     skills: Vec<SkillSource>,
     plugins: Vec<PluginSource>,
@@ -109,6 +116,7 @@ impl Merged {
     fn built_in() -> Self {
         Self {
             agents: AGENTS.to_vec(),
+            usage_aliases: USAGE_ALIASES.to_vec(),
             mcp: BUILTIN_MCP_SOURCES.to_vec(),
             skills: SKILL_SOURCES.to_vec(),
             plugins: PLUGIN_SOURCES.to_vec(),
@@ -121,6 +129,11 @@ impl Merged {
     /// Every agent row, built-ins and overlay alike.
     pub fn agents(&self) -> &[AgentDef] {
         &self.agents
+    }
+
+    /// The effective Agents View name → registry id list, user aliases first.
+    pub fn usage_aliases(&self) -> &[(&'static str, &'static str)] {
+        &self.usage_aliases
     }
 
     /// Every MCP source, built-ins and overlay alike.
@@ -164,6 +177,14 @@ struct Overlay {
     skills: Vec<OverlaySkill>,
     plugins: Vec<OverlayPlugin>,
     hooks: Vec<OverlayHook>,
+    usage_aliases: Vec<OverlayAlias>,
+}
+
+struct OverlayAlias {
+    from: String,
+    to: String,
+    /// The `[[usage_aliases]]` header's line, kept so `apply` can name it.
+    line: Option<usize>,
 }
 
 struct OverlayAgent {
@@ -534,6 +555,38 @@ fn parse(text: &str) -> Parsed {
         overlay.hooks.push(source);
     }
 
+    for (index, table) in tables(&doc, "usage_aliases").enumerate() {
+        let from = string(table, "from")
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let Some(from) = from else {
+            refuse(
+                &mut problems,
+                text,
+                ("usage_aliases", index),
+                "[[usage_aliases]] needs a non-empty `from`",
+            );
+            continue;
+        };
+        let to = string(table, "to")
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let Some(to) = to else {
+            refuse(
+                &mut problems,
+                text,
+                ("usage_aliases", index),
+                format!("[[usage_aliases]] `{from}` needs a non-empty `to`"),
+            );
+            continue;
+        };
+        overlay.usage_aliases.push(OverlayAlias {
+            from,
+            to,
+            line: table_line(text, "usage_aliases", index),
+        });
+    }
+
     Parsed { overlay, problems }
 }
 
@@ -566,6 +619,75 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
         .iter()
         .map(|agent| (agent.id, agent.name))
         .collect();
+
+    // A usage alias is validated after every agent is merged, so it may target
+    // an agent this same file adds. The user's list is consulted before the
+    // built-in one, so it is stored first.
+    let mut accepted: Vec<(&'static str, &'static str)> = Vec::new();
+    // Every name some alias claims as a source. A target that is one of these
+    // would need a second hop, and resolution never takes one.
+    let declared: BTreeSet<&str> = overlay
+        .usage_aliases
+        .iter()
+        .map(|alias| alias.from.as_str())
+        .chain(USAGE_ALIASES.iter().map(|(from, _)| *from))
+        .collect();
+    for alias in &overlay.usage_aliases {
+        let (from, to) = (alias.from.as_str(), alias.to.as_str());
+        if let Some((_, first)) = accepted.iter().find(|(seen, _)| *seen == from) {
+            // First accepted declaration wins. An identical repeat is the same
+            // alias; a conflicting one is refused, never silently overridden.
+            if *first != to {
+                problems.push(OverlayProblem {
+                    kind: ProblemKind::EntryRefused,
+                    line: alias.line,
+                    message: format!(
+                        "[[usage_aliases]] `{from}` is already mapped to `{first}`; `{to}` is refused"
+                    ),
+                });
+            }
+            continue;
+        }
+        if from == to {
+            // An identity alias is a no-op, except that it cancels a built-in
+            // mapping: with user-first order that is the only way to undo one
+            // without a release.
+            let cancels = USAGE_ALIASES
+                .iter()
+                .any(|(builtin, target)| *builtin == from && *target != to);
+            if !cancels {
+                problems.push(OverlayProblem {
+                    kind: ProblemKind::EntryRefused,
+                    line: alias.line,
+                    message: format!(
+                        "[[usage_aliases]] `{from}` -> `{to}` changes nothing; an alias must rename"
+                    ),
+                });
+                continue;
+            }
+        } else if !known.contains(to) {
+            problems.push(OverlayProblem {
+                kind: ProblemKind::EntryRefused,
+                line: alias.line,
+                message: format!(
+                    "[[usage_aliases]] `{from}` -> `{to}`: `{to}` is not a registry row"
+                ),
+            });
+            continue;
+        } else if declared.contains(to) {
+            problems.push(OverlayProblem {
+                kind: ProblemKind::EntryRefused,
+                line: alias.line,
+                message: format!(
+                    "[[usage_aliases]] `{from}` -> `{to}`: `{to}` is itself an alias source; name the final registry id"
+                ),
+            });
+            continue;
+        }
+        accepted.push((leak(from), leak(to)));
+    }
+    accepted.extend(std::mem::take(&mut merged.usage_aliases));
+    merged.usage_aliases = accepted;
 
     for source in overlay.mcp {
         let Some(owners) = owners(&source.owners, &known) else {
@@ -867,6 +989,7 @@ fn boolean(table: &Table, key: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::usage_agent_id_in;
     use std::fs;
 
     fn dir(tag: &str) -> std::path::PathBuf {
@@ -1236,5 +1359,231 @@ name = "Demo Again"
             .filter(|source| source.path.raw == "~/.demo/dup")
             .count();
         assert_eq!(seen, 1, "the same declaration is one source");
+    }
+
+    fn refused<'a>(merged: &'a Merged, needle: &str) -> Vec<&'a OverlayProblem> {
+        merged
+            .problems()
+            .iter()
+            .filter(|problem| {
+                problem.kind == ProblemKind::EntryRefused && problem.message.contains(needle)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_overlay_adds_a_usage_alias() {
+        let merged = with_overlay(
+            "usage-alias",
+            r#"
+[[usage_aliases]]
+from = "view-name"
+to = "claude"
+"#,
+        );
+        // User aliases come first: they are consulted before the built-in table.
+        assert_eq!(
+            merged.usage_aliases().first(),
+            Some(&("view-name", "claude"))
+        );
+        assert!(merged.usage_aliases().len() > USAGE_ALIASES.len());
+        assert_eq!(usage_agent_id_in("view-name", &merged), Some("claude"));
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+    }
+
+    #[test]
+    fn a_usage_alias_may_target_an_agent_in_the_same_file() {
+        // The alias is written before the agent it names: validation runs after
+        // every agent is merged, so file order does not matter.
+        let merged = with_overlay(
+            "usage-alias-same-file",
+            r#"
+[[usage_aliases]]
+from = "view-name"
+to = "demo"
+
+[[agents]]
+id = "demo"
+name = "Demo Agent"
+"#,
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        assert_eq!(usage_agent_id_in("view-name", &merged), Some("demo"));
+    }
+
+    #[test]
+    fn a_usage_alias_with_an_unknown_target_is_refused() {
+        let merged = with_overlay(
+            "usage-alias-unknown",
+            r#"
+[[usage_aliases]]
+from = "view-name"
+to = "nobody"
+
+[[usage_aliases]]
+from = "other-name"
+to = "claude"
+"#,
+        );
+        let refused = refused(&merged, "not a registry row");
+        assert_eq!(refused.len(), 1, "{:?}", merged.problems());
+        assert_eq!(refused[0].line, Some(2));
+        assert_eq!(usage_agent_id_in("view-name", &merged), None);
+        // One refused entry does not drop the rest of the file.
+        assert_eq!(usage_agent_id_in("other-name", &merged), Some("claude"));
+    }
+
+    #[test]
+    fn a_duplicate_usage_alias_keeps_the_first() {
+        let merged = with_overlay(
+            "usage-alias-duplicate",
+            r#"
+[[usage_aliases]]
+from = "view-name"
+to = "claude"
+
+[[usage_aliases]]
+from = "view-name"
+to = "codex"
+
+[[usage_aliases]]
+from = "view-name"
+to = "claude"
+"#,
+        );
+        let mapped: Vec<&(&str, &str)> = merged
+            .usage_aliases()
+            .iter()
+            .filter(|(from, _)| *from == "view-name")
+            .collect();
+        assert_eq!(
+            mapped,
+            [&("view-name", "claude")],
+            "first wins, identical repeat is one"
+        );
+        assert_eq!(usage_agent_id_in("view-name", &merged), Some("claude"));
+
+        let refused = refused(&merged, "already mapped");
+        assert_eq!(refused.len(), 1, "{:?}", merged.problems());
+        assert_eq!(refused[0].line, Some(6), "the conflicting entry's line");
+    }
+
+    #[test]
+    fn an_identity_usage_alias_cancels_a_built_in_only() {
+        let merged = with_overlay(
+            "usage-alias-identity",
+            r#"
+[[usage_aliases]]
+from = "freebuff"
+to = "freebuff"
+
+[[usage_aliases]]
+from = "claude"
+to = "claude"
+"#,
+        );
+        // `freebuff` is a built-in alias source: the identity entry cancels it
+        // and resolves to the registry row of that name.
+        assert_eq!(usage_agent_id_in("freebuff", &merged), Some("freebuff"));
+
+        // Without a built-in mapping the entry would change nothing.
+        let refused = refused(&merged, "changes nothing");
+        assert_eq!(refused.len(), 1, "{:?}", merged.problems());
+        assert_eq!(refused[0].line, Some(6));
+        assert_eq!(usage_agent_id_in("claude", &merged), Some("claude"));
+    }
+
+    #[test]
+    fn a_usage_alias_chain_is_refused() {
+        // `claude` is a registry row and an alias source: `a -> claude` would
+        // need a second hop to reach codex, and resolution never takes one.
+        let merged = with_overlay(
+            "usage-alias-chain",
+            r#"
+[[usage_aliases]]
+from = "a"
+to = "claude"
+
+[[usage_aliases]]
+from = "claude"
+to = "codex"
+"#,
+        );
+        let refused = refused(&merged, "itself an alias source");
+        assert_eq!(refused.len(), 1, "{:?}", merged.problems());
+        assert_eq!(refused[0].line, Some(2));
+        assert_eq!(usage_agent_id_in("a", &merged), None);
+        assert_eq!(usage_agent_id_in("claude", &merged), Some("codex"));
+    }
+
+    #[test]
+    fn an_incomplete_usage_alias_is_refused() {
+        let merged = with_overlay(
+            "usage-alias-incomplete",
+            r#"
+[[usage_aliases]]
+from = "no-target"
+
+[[usage_aliases]]
+to = "claude"
+
+[[usage_aliases]]
+from = "good"
+to = "claude"
+"#,
+        );
+        let lines: Vec<Option<usize>> = merged
+            .problems()
+            .iter()
+            .filter(|problem| problem.kind == ProblemKind::EntryRefused)
+            .map(|problem| problem.line)
+            .collect();
+        assert_eq!(lines, [Some(2), Some(5)], "{:?}", merged.problems());
+        // The valid entry after the two refusals still applies.
+        assert_eq!(usage_agent_id_in("good", &merged), Some("claude"));
+    }
+
+    #[test]
+    fn a_usage_alias_match_is_exact_after_trimming() {
+        let merged = with_overlay(
+            "usage-alias-exact",
+            r#"
+[[usage_aliases]]
+from = "  View-Name  "
+to = "  claude  "
+"#,
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        assert_eq!(usage_agent_id_in("View-Name", &merged), Some("claude"));
+        // A label is exact: case is not normalised.
+        assert_eq!(usage_agent_id_in("view-name", &merged), None);
+    }
+
+    #[test]
+    fn every_effective_alias_points_at_a_registry_row() {
+        let merged = with_overlay(
+            "usage-alias-effective",
+            r#"
+[[usage_aliases]]
+from = "view-name"
+to = "claude"
+
+[[agents]]
+id = "demo"
+name = "Demo Agent"
+
+[[usage_aliases]]
+from = "other-name"
+to = "demo"
+
+[[usage_aliases]]
+from = "freebuff"
+to = "freebuff"
+"#,
+        );
+        let ids: Vec<&str> = merged.agents().iter().map(|agent| agent.id).collect();
+        for (from, to) in merged.usage_aliases() {
+            assert!(ids.contains(to), "alias {from} points at unknown id {to}");
+        }
     }
 }

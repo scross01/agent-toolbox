@@ -1413,6 +1413,21 @@ mod tests {
             .collect();
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].evidence.line, Some(1));
+
+        std::fs::write(
+            dir.join("registry.toml"),
+            "[[usage_aliases]]\nfrom = \"x\"\nto = \"nobody\"\n",
+        )
+        .expect("a refused usage alias");
+        let snap = scan_in(&home);
+        let refused: Vec<&Finding> = snap
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::RegistryEntryRefused)
+            .collect();
+        assert_eq!(refused.len(), 1, "one finding for one refused alias");
+        assert_eq!(refused[0].severity, Severity::Attention);
+        assert_eq!(refused[0].evidence.line, Some(1));
         std::fs::remove_dir_all(&home).ok();
     }
 }

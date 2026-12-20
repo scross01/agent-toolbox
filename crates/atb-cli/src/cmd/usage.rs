@@ -16,6 +16,10 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
         }
     }
 
+    // An alias edited since the last run must land without a restart, as it
+    // does for a scan.
+    registry::reload();
+
     // The daemon answers when it is ready, not when its parent returns.
     let usage = if start_daemon {
         atb_core::usage::fetch_when_ready()

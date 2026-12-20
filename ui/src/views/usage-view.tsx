@@ -561,7 +561,8 @@ export function UsageView({ snapshot, onRescan }: ViewProps) {
               return `${harness.name} (${harness.sessions.toLocaleString()} sessions)`;
             })
             .join(", ")}
-          . Their usage is inside the fleet totals but has no agent row here.
+          . Their usage is inside the fleet totals but has no agent row here. Map a name with a{" "}
+          <code>[[usage_aliases]]</code> entry in <code>registry.toml</code>.
         </p>
       ) : null}
 

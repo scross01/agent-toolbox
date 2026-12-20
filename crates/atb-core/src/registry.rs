@@ -645,6 +645,9 @@ pub fn reload() {
 /// registry id. These are labels for the same harness already in the registry;
 /// a name not listed here stays unmapped rather than being guessed onto an
 /// unrelated agent, because a wrong attribution is worse than a dash.
+///
+/// This is the default layer: `registry.toml` may declare `[[usage_aliases]]`
+/// entries, and those are consulted first (see `usage_agent_id`).
 pub const USAGE_ALIASES: &[(&str, &str)] = &[
     ("kilo-legacy", "kilo"),
     ("open-code-review", "opencode"),
@@ -673,14 +676,34 @@ pub fn usage_provider_rows(name: &str) -> &'static [&'static str] {
 }
 
 /// Resolve an Agents View agent name to the id of the registry row that should
-/// carry its usage. An alias wins over a registry id of the same name, so a
-/// shadowing alias must be declared on purpose; `USAGE_ALIASES` has exactly one.
+/// carry its usage. The user overlay's aliases are consulted first, then the
+/// built-in table, then the registry id itself, so a shadowing alias must be
+/// declared on purpose.
 pub fn usage_agent_id(name: &str) -> Option<&'static str> {
-    USAGE_ALIASES
+    let tables = tables();
+    resolve_usage(name, &tables)
+}
+
+/// The body against one table: overlay tests pass a scratch merge so they
+/// never install a global table.
+fn resolve_usage(name: &str, tables: &Merged) -> Option<&'static str> {
+    tables
+        .usage_aliases()
         .iter()
         .find(|(from, _)| *from == name)
         .map(|(_, to)| *to)
-        .or_else(|| agent(name).map(|def| def.id))
+        .or_else(|| {
+            tables
+                .agents()
+                .iter()
+                .find(|agent| agent.id == name)
+                .map(|agent| agent.id)
+        })
+}
+
+#[cfg(test)]
+pub(crate) fn usage_agent_id_in(name: &str, tables: &Merged) -> Option<&'static str> {
+    resolve_usage(name, tables)
 }
 
 /// Vendors whose CLI can own an MCP verb, used before native editing is chosen.

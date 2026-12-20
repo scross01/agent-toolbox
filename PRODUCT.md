@@ -272,10 +272,12 @@ existing agent (`kilo-legacy` → `kilo`, `open-code-review` → `opencode`,
 `freebuff-desktop` → `freebuff`, `vscode-copilot` → `vscode`,
 `cursor-ide` → `cursor`), so their sessions attach to the right row. An alias
 is consulted before the registry id, because Agents View's `freebuff` is the
-CLI while the registry id `freebuff` is Freebuff Desktop. A harness name that
-matches neither an alias nor a registry id is left unmapped rather than
-guessed onto an unrelated agent, and is listed in the usage response so the
-gap is visible instead of silent.
+CLI while the registry id `freebuff` is Freebuff Desktop. That table is the
+default layer: a user may declare `[[usage_aliases]]` entries in
+`registry.toml`, and those are consulted first, so a wrong built-in mapping can
+be corrected without a release. A harness name that matches neither an alias
+nor a registry id is left unmapped rather than guessed onto an unrelated agent,
+and is listed in the usage response so the gap is visible instead of silent.
 
 **Totals.** Session counts come from `/api/v1/agents?include_one_shot=1`. The
 flag is required: Agents View hides the sessions it classifies as one-shot

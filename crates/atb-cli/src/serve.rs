@@ -314,7 +314,11 @@ fn route(
             }
             // The snapshot already carries usage. This route stays for a client
             // that wants only that resource, without a scan.
-            "/api/usage" => json_checked(&atb_core::usage::fetch()),
+            "/api/usage" => {
+                // This server outlives an edit to registry.toml.
+                atb_core::registry::reload();
+                json_checked(&atb_core::usage::fetch())
+            }
             "/api/health" => json_checked(&serde_json::json!({ "ok": true })),
             // The setting the Usage panel edits, so a browser build can change
             // it without a terminal. Only this key, never the file wholesale.
