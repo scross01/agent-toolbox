@@ -1698,10 +1698,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A lock left by a killed process is cleared after five minutes.
+    /// An old lock file with no holder is acquired at once, and the file
+    /// stays: unlinking it would let two processes lock different inodes.
+    /// (The mtime heuristic is the non-Unix fallback; on Unix age means
+    /// nothing.)
+    #[cfg(unix)]
     #[test]
-    fn a_stale_journal_lock_is_recovered() {
-        let dir = scratch("lock-stale");
+    fn an_old_lock_file_is_acquired_when_nobody_holds_it() {
+        let dir = scratch("lock-old");
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();
         let path = data.join(".journal.lock");
@@ -1710,11 +1714,44 @@ mod tests {
         let old = SystemTime::now() - Duration::from_secs(600);
         file.set_times(fs::FileTimes::new().set_modified(old))
             .unwrap();
+        drop(file);
 
-        let held = lock_journal(&data).expect("a ten-minute-old lock is stale");
-        assert!(path.exists(), "the recovered lock is held");
+        let held = lock_journal(&data).expect("an old lock with no holder is free");
+        assert!(path.exists(), "the lock file stays");
         drop(held);
-        assert!(!path.exists(), "the lock is released");
+        assert!(path.exists(), "releasing the lock keeps the file");
+        let again = lock_journal(&data).expect("the lock is free again");
+        drop(again);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The lock is the `flock`, not the file's age: a second descriptor is
+    /// refused even when the mtime says ten minutes old.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_lock_is_not_stolen_when_its_file_looks_old() {
+        use super::journal::try_lock;
+
+        let dir = scratch("lock-held-old");
+        let data = dir.join("data");
+        let held = lock_journal(&data).unwrap();
+        let path = data.join(".journal.lock");
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(600);
+        file.set_times(fs::FileTimes::new().set_modified(old))
+            .unwrap();
+        drop(file);
+
+        assert!(
+            try_lock(&data).unwrap().is_none(),
+            "a held lock is not stolen because its file looks old"
+        );
+        drop(held);
+        assert!(
+            try_lock(&data).unwrap().is_some(),
+            "the freed lock is acquired"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

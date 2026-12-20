@@ -3,6 +3,8 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 #[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -10,33 +12,73 @@ use std::time::Duration;
 
 use super::{data_dir, restrict, write_private, JournalEntry, TEMP_COUNTER};
 
-/// A lock beside the journal. `create_new` is atomic on every platform this
-/// build supports; a lock left by a killed process goes stale after five
-/// minutes and is cleared.
+/// A lock beside the journal.
+///
+/// On Unix it is an advisory `flock` on an open descriptor: the kernel releases
+/// it when the holder exits, so age is never a reason to steal it, and the file
+/// must not be unlinked because a second process would then lock a new inode
+/// while the first still "held" the old one. Windows keeps the old
+/// `create_new` + mtime heuristic as a best-effort fallback; it is not a tested
+/// host.
+#[cfg(unix)]
+pub(crate) struct JournalLock {
+    /// The file the lock covers; `apply_locked_in` checks it against its data
+    /// directory. It is never removed.
+    pub(super) path: PathBuf,
+    /// Dropping the descriptor releases the `flock`.
+    _file: std::fs::File,
+}
+
+#[cfg(not(unix))]
 pub(crate) struct JournalLock {
     pub(super) path: PathBuf,
 }
 
+#[cfg(not(unix))]
 impl Drop for JournalLock {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
     }
 }
 
-pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
+/// One acquisition attempt. `None` means another process (or another
+/// descriptor) holds it.
+pub(super) fn try_lock(data_dir: &Path) -> io::Result<Option<JournalLock>> {
     fs::create_dir_all(data_dir)?;
     #[cfg(unix)]
     restrict(data_dir, 0o700)?;
     let path = data_dir.join(".journal.lock");
-    for _ in 0..200 {
+
+    #[cfg(unix)]
+    {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true);
+        options.mode(0o600);
+        let mut file = options.open(&path)?;
+        restrict(&path, 0o600)?;
+        // SAFETY: `file` is a live descriptor for the whole call, and `flock`
+        // touches nothing in this process's memory.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let error = io::Error::last_os_error();
+            return match error.kind() {
+                io::ErrorKind::WouldBlock => Ok(None),
+                _ => Err(error),
+            };
+        }
+        // Held: the pid is diagnostics only, never the lock's authority.
+        file.set_len(0)?;
+        let _ = writeln!(file, "{}", std::process::id());
+        Ok(Some(JournalLock { path, _file: file }))
+    }
+
+    #[cfg(not(unix))]
+    {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
         match options.open(&path) {
             Ok(mut file) => {
                 let _ = writeln!(file, "{}", std::process::id());
-                return Ok(JournalLock { path });
+                Ok(Some(JournalLock { path }))
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 let stale = fs::metadata(&path)
@@ -46,12 +88,20 @@ pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
                     .is_some_and(|age| age > Duration::from_secs(300));
                 if stale {
                     let _ = fs::remove_file(&path);
-                    continue;
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                Ok(None)
             }
-            Err(error) => return Err(error),
+            Err(error) => Err(error),
         }
+    }
+}
+
+pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
+    for _ in 0..200 {
+        if let Some(lock) = try_lock(data_dir)? {
+            return Ok(lock);
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
     Err(io::Error::new(
         io::ErrorKind::WouldBlock,
