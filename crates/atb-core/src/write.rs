@@ -544,7 +544,9 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
     // One lock covers read, restore and rewrite, so a concurrent apply cannot
     // append between the read and the rewrite and lose its entry.
     let _lock = lock_journal(data_dir)?;
-    let entries = journal_in(data_dir);
+    // A line this build cannot read is not skipped: restoring an older plan and
+    // rewriting the journal from the lossy list would erase it for good.
+    let entries = journal_in_checked(data_dir)?;
     let done: Vec<&JournalEntry> = entries
         .iter()
         .filter(|entry| entry.state == EntryState::Done)
@@ -824,7 +826,9 @@ impl ExternalWrite {
     /// Mark the vendor action complete and bind undo to what the vendor left.
     pub fn commit(mut self) -> io::Result<Applied> {
         let after = fs::read_to_string(&self.target).unwrap_or_default();
-        let mut entries = journal_in(&self.data_dir);
+        // This rewrites the journal, so an unreadable line must stop it rather
+        // than be dropped by the rewrite.
+        let mut entries = journal_in_checked(&self.data_dir)?;
         for entry in entries.iter_mut().filter(|entry| entry.id == self.id) {
             entry.state = EntryState::Done;
             entry.expected = Some(fingerprint(&after));
@@ -1107,7 +1111,7 @@ mod tests {
         )
         .unwrap();
 
-        let entries = journal_in(&data);
+        let entries = journal_in_checked(&data).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].op, "mcp.enable");
         assert_eq!(entries[1].op, "mcp.disable");
@@ -1184,6 +1188,55 @@ mod tests {
 
         assert_eq!(undo_in(Some(&applied.id), &data).unwrap(), 1);
         assert!(!backup_dir.exists(), "the spent backup is removed");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A half-written journal line is exactly the crash the journal exists for.
+    /// Undo refuses it instead of restoring an older plan and rewriting the
+    /// journal from the lossy list, which would erase the unreadable line.
+    #[test]
+    fn undo_refuses_a_journal_with_an_unreadable_line() {
+        let dir = scratch("undo-corrupt-journal");
+        let target = dir.join("config.json");
+        fs::write(&target, "0\n").unwrap();
+        let data = dir.join("data");
+        apply_in(&Plan::new(&target, "0\n", "1\n", "mcp.enable"), &data).unwrap();
+        let journal = data.join("journal.jsonl");
+        let mut text = fs::read_to_string(&journal).unwrap();
+        text.push_str("not json\n");
+        fs::write(&journal, &text).unwrap();
+
+        let error = undo_in(None, &data).expect_err("an unreadable line is refused");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("journal line"), "{error}");
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "1\n",
+            "nothing was restored"
+        );
+        assert_eq!(
+            fs::read_to_string(&journal).unwrap(),
+            text,
+            "the journal still holds both lines"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Dropping a spent plan rewrites the journal too: an unreadable line stops
+    /// it instead of being erased by it.
+    #[test]
+    fn dropping_entries_refuses_a_journal_with_an_unreadable_line() {
+        let dir = scratch("drop-corrupt-journal");
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let journal = data.join("journal.jsonl");
+        fs::write(&journal, "not json\n").unwrap();
+
+        let error = drop_entries_in(&data, "any").expect_err("an unreadable line is refused");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&journal).unwrap(), "not json\n");
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1600,7 +1653,7 @@ mod tests {
 
         assert_eq!(fs::read_to_string(&first).unwrap(), "1\n");
         assert_eq!(fs::read_to_string(&second).unwrap(), "1\n");
-        let entries = journal_in(&data);
+        let entries = journal_in_checked(&data).unwrap();
         assert_eq!(entries.len(), 2, "one line per apply");
         assert_ne!(entries[0].id, entries[1].id, "each apply has its own id");
 
@@ -1757,6 +1810,29 @@ mod tests {
 
             assert_eq!(undo_in(Some(&applied.id), &data_dir()).unwrap(), 1);
             assert_eq!(fs::read_to_string(&target).unwrap(), "before\n");
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A commit rewrites the journal, so an unreadable line stops it instead of
+    /// being erased; the pending line and backup stay as the recovery path.
+    #[test]
+    fn a_vendor_commit_refuses_a_journal_with_an_unreadable_line() {
+        let home = scratch("external-corrupt");
+        paths::with_home(&home, || {
+            let target = home.join("config.json");
+            fs::write(&target, "before\n").unwrap();
+            let guard = begin_external(&target, "mcp.delete").unwrap();
+            fs::write(&target, "after\n").unwrap();
+            let journal = data_dir().join("journal.jsonl");
+            let mut text = fs::read_to_string(&journal).unwrap();
+            text.push_str("not json\n");
+            fs::write(&journal, &text).unwrap();
+
+            let error = guard.commit().expect_err("an unreadable line is refused");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read_to_string(&journal).unwrap(), text);
+            assert_eq!(fs::read_to_string(&target).unwrap(), "after\n");
         });
         let _ = fs::remove_dir_all(&home);
     }

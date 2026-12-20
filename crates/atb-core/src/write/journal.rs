@@ -60,7 +60,8 @@ pub(crate) fn lock_journal(data_dir: &Path) -> io::Result<JournalLock> {
 }
 
 pub(super) fn drop_entries_in(data_dir: &Path, id: &str) -> io::Result<()> {
-    let entries = journal_in(data_dir);
+    // A rewrite cannot keep what it cannot parse: refuse instead.
+    let entries = journal_in_checked(data_dir)?;
     let keep: Vec<&JournalEntry> = entries.iter().filter(|entry| entry.id != id).collect();
     rewrite_journal_in(data_dir, &keep)
 }
