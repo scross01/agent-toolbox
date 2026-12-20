@@ -424,7 +424,18 @@ fn apply_text(plan: &Plan, before: &str, after: &str, data_dir: &Path) -> io::Re
     }
 
     if let Err(error) = atomic_write(&plan.target, after) {
-        let _ = drop_entries_in(data_dir, &id);
+        // The target was not written, but its journal line and backup are the
+        // recovery path: drop the line first, and keep the backup if that
+        // fails rather than leaving a line that points nowhere.
+        if let Err(drop_error) = drop_entries_in(data_dir, &id) {
+            return Err(io::Error::new(
+                error.kind(),
+                format!(
+                    "{error}; its journal entry could not be dropped ({drop_error}), so the backup was kept at {}",
+                    dir.display()
+                ),
+            ));
+        }
         let _ = fs::remove_dir_all(&dir);
         return Err(error);
     }
@@ -480,7 +491,17 @@ fn apply_remove(plan: &Plan, paths: &[PathBuf], data_dir: &Path) -> io::Result<A
     // all of them where they are.
     for entry in &entries {
         if let Err(error) = append_journal_in(data_dir, entry) {
-            let _ = drop_entries_in(data_dir, &id);
+            // Entries already appended are dropped together; a journal that
+            // cannot be rewritten keeps the backup it still points at.
+            if let Err(drop_error) = drop_entries_in(data_dir, &id) {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!(
+                        "{error}; its journal entries could not be dropped ({drop_error}), so the backup was kept at {}",
+                        dir.display()
+                    ),
+                ));
+            }
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
@@ -517,7 +538,17 @@ fn rollback_moves(
         }
     }
     if failed.is_empty() {
-        let _ = drop_entries_in(data_dir, id);
+        // Everything is back where it was. The lines are dropped next, and a
+        // journal that cannot be rewritten keeps the backup it still names.
+        if let Err(drop_error) = drop_entries_in(data_dir, id) {
+            return io::Error::new(
+                cause.kind(),
+                format!(
+                    "{cause}; its journal entries could not be dropped ({drop_error}), so the backup was kept at {}",
+                    dir.display()
+                ),
+            );
+        }
         let _ = fs::remove_dir_all(dir);
         cause
     } else {
@@ -843,11 +874,18 @@ impl ExternalWrite {
         })
     }
 
-    /// Put the file back after a vendor failure, then forget the pending line.
-    /// A restore that fails keeps the line, so the file is not left unaccounted.
+    /// Put the file back after a vendor failure (or a vendor run that changed
+    /// nothing), then forget the pending line. A restore or journal failure
+    /// keeps the line and the backup, so the file is not left unaccounted.
     pub fn rollback(self) -> io::Result<()> {
         atomic_write(&self.target, &self.before)?;
-        drop_entries_in(&self.data_dir, &self.id)
+        drop_entries_in(&self.data_dir, &self.id)?;
+        // The line is gone, so nothing can reach the backup any more; remove
+        // it with the same best effort as the native rollback.
+        if let Some(dir) = self.backup.parent() {
+            let _ = fs::remove_dir_all(dir);
+        }
+        Ok(())
     }
 }
 
