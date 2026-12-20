@@ -129,7 +129,7 @@ async fn mcp_apply(
 /// Every reversible write this machine has applied, newest last.
 #[tauri::command]
 async fn journal() -> Result<Vec<atb_core::write::JournalEntry>, ShellError> {
-    blocking(|| Ok(atb_core::write::journal())).await
+    blocking(|| atb_core::write::journal_checked().map_err(ShellError::from_io)).await
 }
 
 /// Undo one applied plan by id, or the newest when `id` is None.

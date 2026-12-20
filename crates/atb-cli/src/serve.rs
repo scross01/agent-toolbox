@@ -488,7 +488,15 @@ fn route(
 /// passes the real one, and a test passes a scratch directory so it never
 /// touches the developer's journal.
 fn journal_response(data_dir: &Path) -> (u16, Response) {
-    json_checked(&atb_core::write::journal_in(data_dir))
+    match atb_core::write::journal_in_checked(data_dir) {
+        Ok(entries) => json_checked(&entries),
+        // The history is unknown, not empty: say so instead of serving a
+        // shorter list that hides entries undo can still see.
+        Err(error) => (
+            500,
+            Response::error(&format!("cannot read the journal: {error}")),
+        ),
+    }
 }
 
 fn undo_response(body: &[u8], data_dir: &Path) -> (u16, Response) {
@@ -922,6 +930,19 @@ mod tests {
 
         let (status, _) = undo_response(b"not json", &dir);
         assert_eq!(status, 400);
+
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(dir.join("journal.jsonl"))
+            .expect("the journal")
+            .write_all(b"not json\n")
+            .expect("a corrupt line");
+        let (status, response) = journal_response(&dir);
+        assert_eq!(status, 500, "a corrupt journal is not an empty history");
+        let body = String::from_utf8(response.body).expect("json is utf-8");
+        assert!(body.contains("cannot read the journal"), "{body}");
+        assert!(body.contains("journal line 2"), "{body}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

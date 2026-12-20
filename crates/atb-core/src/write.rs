@@ -23,7 +23,7 @@ pub(crate) use atomic::replace_private;
 pub use diff::diff_lines;
 use diff::trim_context;
 use journal::{append_journal_in, drop_entries_in, rewrite_journal_in};
-pub use journal::{journal, journal_checked, journal_in, journal_in_checked};
+pub use journal::{journal_checked, journal_in, journal_in_checked};
 pub(crate) use journal::{lock_journal, JournalLock};
 
 /// Suffix for the temp file of an atomic write, so two applies to one file in

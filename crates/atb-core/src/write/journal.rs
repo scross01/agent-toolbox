@@ -172,10 +172,6 @@ fn open_private_append(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
-pub fn journal() -> Vec<JournalEntry> {
-    journal_in(&data_dir())
-}
-
 pub fn journal_in(data_dir: &Path) -> Vec<JournalEntry> {
     let Ok(text) = fs::read_to_string(data_dir.join("journal.jsonl")) else {
         return Vec::new();
