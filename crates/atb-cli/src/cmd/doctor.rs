@@ -20,8 +20,9 @@ pub(crate) fn run(
     json: bool,
     p: &Paint,
 ) -> i32 {
-    // Unused-agent notes need usage, so doctor reads it with the scan.
-    let snap = scan::scan_with_usage(atb_core::usage::fetch());
+    // Unused-agent notes need usage, so doctor reads it with the scan,
+    // overlapped with the file readers instead of paid before them.
+    let snap = scan::scan_with_usage_live();
 
     // The flags act on the whole finding set, so they run before any empty-list
     // return: an all-ignored scan must still be listable and un-ignorable.

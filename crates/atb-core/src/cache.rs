@@ -21,7 +21,7 @@ pub struct SnapshotCache {
 impl SnapshotCache {
     /// The current snapshot, scanning once if there is none.
     pub fn get(&self) -> Arc<Snapshot> {
-        self.get_with(|| crate::scan::scan_with_usage(crate::usage::fetch()))
+        self.get_with(crate::scan::scan_with_usage_live)
     }
 
     /// The scan is a parameter so a test proves the single-flight without

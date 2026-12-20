@@ -92,7 +92,31 @@ fn scan_with(
     started: Instant,
     scope: ReadScope,
 ) -> Snapshot {
-    let agents = detect::detect_all(&tables, usage.as_ref());
+    finish(&tables, read_parts(&tables, scope), usage, started)
+}
+
+/// The shell's snapshot: one bounded Agents View probe, overlapped with the
+/// file readers instead of paid before them.
+pub fn scan_with_usage_live() -> Snapshot {
+    // A user may have corrected the registry since the last scan; pick the
+    // file up without a restart, as the sequential scan does.
+    crate::registry::reload();
+    let tables = crate::registry::tables();
+    let started = Instant::now();
+    std::thread::scope(|threads| {
+        let probe = threads.spawn(crate::usage::fetch);
+        let parts = read_parts(&tables, ReadScope::ALL);
+        let usage = probe.join().expect("the usage probe");
+        finish(&tables, parts, Some(usage), started)
+    })
+}
+
+/// Everything a scan reads from disk before its findings are assembled: the
+/// file readers and the ignore store.
+fn read_parts(
+    tables: &std::sync::Arc<crate::registry::Merged>,
+    scope: ReadScope,
+) -> (Readouts, Ignores) {
     // A test may have chosen a home for this thread (the scan seam is
     // thread-local) and a spawned reader does not inherit it; carry it across.
     #[cfg(test)]
@@ -110,19 +134,19 @@ fn scan_with(
                 threads.spawn(|| {
                     in_home(home, || {
                         timed("mcp", || {
-                            mcp::read_all_with(&tables, &crate::cache::FileCache::default())
+                            mcp::read_all_with(tables, &crate::cache::FileCache::default())
                         })
                     })
                 })
             });
             let skills = scope.has(ReadScope::SKILLS).then(|| {
-                threads.spawn(|| in_home(home, || timed("skills", || skills::read_skills(&tables))))
+                threads.spawn(|| in_home(home, || timed("skills", || skills::read_skills(tables))))
             });
             let providers = scope.has(ReadScope::PROVIDERS).then(|| {
                 threads.spawn(|| {
                     in_home(home, || {
                         timed("providers", || {
-                            providers::read_all_with(&tables, &crate::cache::FileCache::default())
+                            providers::read_all_with(tables, &crate::cache::FileCache::default())
                         })
                     })
                 })
@@ -132,7 +156,7 @@ fn scan_with(
                     in_home(home, || {
                         timed("plugins", || {
                             extensions::read_plugins_with(
-                                &tables,
+                                tables,
                                 &crate::cache::FileCache::default(),
                             )
                         })
@@ -143,10 +167,7 @@ fn scan_with(
                 threads.spawn(|| {
                     in_home(home, || {
                         timed("hooks", || {
-                            extensions::read_hooks_with(
-                                &tables,
-                                &crate::cache::FileCache::default(),
-                            )
+                            extensions::read_hooks_with(tables, &crate::cache::FileCache::default())
                         })
                     })
                 })
@@ -183,8 +204,7 @@ fn scan_with(
         },
     };
 
-    assemble(
-        agents,
+    (
         Readouts {
             mcp: mcp_readout,
             skills: skills_readout,
@@ -192,6 +212,23 @@ fn scan_with(
             providers: provider_readout,
             extensions: extension_readout,
         },
+        ignores,
+    )
+}
+
+/// Fold the readers' output into the snapshot: detection, then assembly. One
+/// function for both entry points, so the live and the ready path cannot
+/// diverge on a usage-dependent finding.
+fn finish(
+    tables: &std::sync::Arc<crate::registry::Merged>,
+    (readouts, ignores): (Readouts, Ignores),
+    usage: Option<UsageState>,
+    started: Instant,
+) -> Snapshot {
+    let agents = detect::detect_all(tables, usage.as_ref());
+    assemble(
+        agents,
+        readouts,
         ignores,
         // The overlay's refusals travel with the scan so one finding explains
         // each edit that did not apply.

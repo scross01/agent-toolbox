@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub(crate) fn snapshot(out: Option<PathBuf>) -> i32 {
     // The same snapshot the window and the server hand the interface, so
     // `--out` writes a file the static build can read without losing usage.
-    let snap = scan::scan_with_usage(atb_core::usage::fetch());
+    let snap = scan::scan_with_usage_live();
     let text = match serde_json::to_string_pretty(&snap) {
         Ok(text) => text,
         Err(error) => {

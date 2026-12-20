@@ -53,8 +53,13 @@ pub fn fetch_when_ready() -> UsageState {
     const LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
     let start = std::time::Instant::now();
     loop {
+        // The deadline is checked before a probe, not only after one: each
+        // probe is bounded, so the loop overshoots LIMIT by at most one.
+        if start.elapsed() >= LIMIT {
+            return fetch();
+        }
         let usage = fetch();
-        if usage.available || start.elapsed() >= LIMIT {
+        if usage.available {
             return usage;
         }
         std::thread::sleep(STEP);

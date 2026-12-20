@@ -1,6 +1,7 @@
 //! client: a part of the usage read.
 
 use super::*;
+use std::time::Instant;
 
 /// A failed request, with the io kind kept: a daemon that accepted the socket
 /// and then went quiet is a different cause on screen from one that is not
@@ -29,14 +30,46 @@ pub(super) fn http_get(
     request.push_str("\r\n");
 
     stream.write_all(request.as_bytes())?;
+    // One deadline for the whole response, not one per read: a daemon that
+    // answers a byte at a time would otherwise extend the window forever.
+    // The connect handshake keeps its own TIMEOUT, so one request is bounded
+    // by at most two of them.
+    let deadline = Instant::now() + TIMEOUT;
     // A daemon that streams without end must not grow this process: one byte
     // over the cap is enough to know the response is not ours to parse.
     let mut raw = Vec::new();
-    (&mut stream)
-        .take(MAX_RESPONSE as u64 + 1)
-        .read_to_end(&mut raw)?;
-    if raw.len() > MAX_RESPONSE {
-        return Err(HttpErr::other("the response is too large"));
+    let mut buf = [0u8; 8192];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(HttpErr::from(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the daemon did not finish its response in time",
+            )));
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if raw.len() > MAX_RESPONSE {
+                    return Err(HttpErr::other("the response is too large"));
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            // On Unix a socket read timeout reports `WouldBlock`, not
+            // `TimedOut`. The loop top turns an expired deadline into the one
+            // `TimedOut` error, so a per-read timeout only goes around again.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
 
     let text = String::from_utf8_lossy(&raw);
@@ -221,6 +254,44 @@ mod tests {
         assert_eq!(body, serde_json::json!({}));
         assert!(request.contains("GET /api/ping HTTP/1.1"), "{request}");
         assert!(request.contains("Authorization: Bearer tok"), "{request}");
+    }
+
+    /// A daemon that accepts and then drips one byte at a time: every read
+    /// succeeds inside its own timeout, so only the request-wide deadline can
+    /// stop it. Loopback only, and the thread is joined.
+    #[test]
+    fn a_dripping_daemon_hits_the_request_deadline() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a loopback listener");
+        let addr = listener.local_addr().expect("its address");
+        let daemon = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("one connection");
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                match stream.read(&mut byte) {
+                    Ok(1) => request.push(byte[0]),
+                    _ => return,
+                }
+            }
+            // Keep the socket busy, one byte every 100 ms, until the client
+            // gives up (the write fails) or a hard cap keeps the join short.
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(3) && stream.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+
+        let started = Instant::now();
+        let error = http_get(&addr.to_string(), "/api/ping", None).expect_err("a deadline");
+        assert_eq!(error.kind, io::ErrorKind::TimedOut, "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the deadline bounds the request: {:?}",
+            started.elapsed()
+        );
+        daemon.join().expect("the daemon thread");
     }
 
     /// TEST-NET-1 is a parsed literal, so the filter refuses it without DNS or
