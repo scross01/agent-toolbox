@@ -93,8 +93,10 @@ export async function loadSnapshot(fresh = false): Promise<Loaded> {
     try {
       const snapshot = await invokeShell<Snapshot>("snapshot", { fresh });
       return { snapshot, source: "tauri" };
-    } catch {
-      /* fall through to HTTP */
+    } catch (error) {
+      // The shell answered and failed. The HTTP fallbacks below cannot help
+      // in the desktop app, and a real scan error must not read as "no data".
+      throw new Error(shellMessage(error));
     }
   }
 

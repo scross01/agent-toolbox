@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptySnapshot, loadSnapshot, mergeUsage, saveConfig, shellMessage, takeToken } from "./api";
 
+// The desktop shell is stubbed: `loadSnapshot` only reaches it when the window
+// carries `__TAURI_INTERNALS__`, and this fake answers by failing.
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => {
+    throw { kind: "io", message: "the scan failed" };
+  }),
+}));
+
 describe("takeToken", () => {
   it("reads this run's token out of the fragment", () => {
     expect(takeToken("#token=abc")).toBe("abc");
@@ -60,6 +68,11 @@ describe("loadSnapshot", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("does not hide a desktop failure as an empty snapshot", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    await expect(loadSnapshot()).rejects.toThrow("the scan failed");
   });
 
   it("reads the server, then falls back honestly", async () => {
