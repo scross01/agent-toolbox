@@ -42,6 +42,15 @@ struct Request {
     authorization: Option<String>,
 }
 
+/// The port the listener actually bound. `--port 0` asks the OS for a free
+/// port, so the requested number is not the one to print or to gate `Host` on.
+fn bound_port(listener: &TcpListener, requested: u16) -> u16 {
+    listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .unwrap_or(requested)
+}
+
 pub fn run(port: u16, dir: PathBuf) -> i32 {
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => listener,
@@ -50,6 +59,10 @@ pub fn run(port: u16, dir: PathBuf) -> i32 {
             return 3;
         }
     };
+    // Every later consumer (the printed URL, the Host gate, the origin
+    // allowlist) must use the bound port; only the bind error above may name
+    // what was requested.
+    let port = bound_port(&listener, port);
     let token = new_token();
     println!(
         "atb: serving http://127.0.0.1:{port} (UI from {})",
@@ -679,7 +692,7 @@ fn respond(stream: &mut TcpStream, status: u16, response: &Response) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::{
-        authorised, decode, host_allowed, journal_response, new_token, normalise_path,
+        authorised, bound_port, decode, host_allowed, journal_response, new_token, normalise_path,
         serve_static, undo_response,
     };
 
@@ -857,6 +870,17 @@ mod tests {
         assert!(!host_allowed(Some("evil.example:7901"), 7901));
         assert!(!host_allowed(Some("127.0.0.1:1"), 7901));
         assert!(!host_allowed(None, 7901));
+    }
+
+    /// `--port 0` must be usable: the OS picks the port, and every later
+    /// consumer (URL, Host gate) uses that one, not the requested zero.
+    #[test]
+    fn a_port_zero_listener_reports_its_bound_port() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let bound = bound_port(&listener, 0);
+        assert_ne!(bound, 0);
+        assert!(host_allowed(Some(&format!("127.0.0.1:{bound}")), bound));
+        assert!(!host_allowed(Some("127.0.0.1:0"), bound));
     }
 
     #[test]
