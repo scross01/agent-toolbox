@@ -498,3 +498,64 @@ fn settings_adapter_cli_failed_combined_change_exits_3_and_restores_token() {
 
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// `atb doctor` is the CI surface: the exit code, the JSON envelope, SARIF
+/// precedence and the ignore round-trip, all on one real run.
+#[test]
+fn doctor_reports_and_ignores_a_finding() {
+    let home = scratch_home("doctor");
+    std::fs::write(home.join(".claude.json"), "{ not json").unwrap();
+    let runtime = home.join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_atb"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            // Keep the usage probe away from any daemon of the real session.
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("NO_COLOR", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let plain = run(&["doctor"]);
+    assert_eq!(plain.status.code(), Some(2), "{:?}", plain);
+
+    let json = run(&["--json", "doctor"]);
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["summary"]["exit"], 2);
+    let blocker = value["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["severity"] == "blocker")
+        .expect("a blocker");
+    let id = blocker["id"]
+        .as_str()
+        .expect("a blocker with an id")
+        .to_string();
+    // The text listing shows the title; the id is in the JSON.
+    let title = blocker["title"]
+        .as_str()
+        .expect("a blocker title")
+        .to_string();
+
+    // `--sarif` wins over the global `--json`.
+    let sarif = run(&["--json", "doctor", "--sarif"]);
+    let report: serde_json::Value = serde_json::from_slice(&sarif.stdout).unwrap();
+    assert_eq!(report["version"], "2.1.0");
+
+    let ignored = run(&["doctor", "--ignore", &id]);
+    assert_eq!(ignored.status.code(), Some(0), "{:?}", ignored);
+    let listed = run(&["doctor", "--ignored"]);
+    assert!(String::from_utf8_lossy(&listed.stdout).contains(&title));
+
+    let restored = run(&["doctor", "--unignore", &id]);
+    assert_eq!(restored.status.code(), Some(0), "{:?}", restored);
+    // The blocker is active again.
+    assert_eq!(run(&["doctor"]).status.code(), Some(2));
+
+    let _ = std::fs::remove_dir_all(&home);
+}
