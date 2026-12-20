@@ -165,6 +165,128 @@ fn delegate_previews_the_scoped_remove_argv() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+/// Put a fake `claude` on a scratch PATH so a delegated apply runs a script
+/// instead of the real vendor binary.
+#[cfg(unix)]
+fn fake_claude(home: &std::path::Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join("claude");
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn atb_with_path(home: &std::path::Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_atb"))
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("PATH", home.join("bin"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A vendor that exits 0 without touching the file is refused: the removal did
+/// not happen here. The pending line and the unused backup go too.
+#[cfg(unix)]
+#[test]
+fn delegate_apply_refuses_a_vendor_that_changed_nothing() {
+    let home = scratch_home("delegate-noop");
+    fake_claude(&home, "exit 0");
+    let config = home.join(".claude.json");
+    let before = r#"{"mcpServers":{"s":{"command":"run"}}}"#;
+    std::fs::write(&config, before).unwrap();
+
+    let out = atb_with_path(
+        &home,
+        &[
+            "mcp",
+            "--agent",
+            "claude",
+            "--delete",
+            "s",
+            "--delegate",
+            "--apply",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("did not change"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+    let journal = home.join(".agent-toolbox/journal.jsonl");
+    assert!(
+        std::fs::read_to_string(&journal)
+            .unwrap_or_default()
+            .trim()
+            .is_empty(),
+        "the pending line is gone"
+    );
+    let backups = home.join(".agent-toolbox/backups");
+    assert_eq!(
+        std::fs::read_dir(&backups)
+            .map(|dir| dir.count())
+            .unwrap_or(0),
+        0,
+        "the unused backup is removed"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A vendor that really removes the entry commits the journal line, and undo
+/// restores the exact bytes.
+#[cfg(unix)]
+#[test]
+fn delegate_apply_commits_a_real_change_and_undo_restores_it() {
+    let home = scratch_home("delegate-apply");
+    fake_claude(&home, r#"echo '{"mcpServers":{}}' > "$HOME/.claude.json""#);
+    let config = home.join(".claude.json");
+    let before = r#"{"mcpServers":{"s":{"command":"run"}}}"#;
+    std::fs::write(&config, before).unwrap();
+
+    let out = atb_with_path(
+        &home,
+        &[
+            "mcp",
+            "--agent",
+            "claude",
+            "--delete",
+            "s",
+            "--delegate",
+            "--apply",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        "{\"mcpServers\":{}}\n"
+    );
+
+    let undo = atb_with_path(&home, &["undo"]);
+    assert_eq!(
+        undo.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&undo.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// The shipped binary's write glue: apply journals the edit, undo restores the
 /// exact bytes and drops the backup, and a second undo says there is nothing.
 #[test]

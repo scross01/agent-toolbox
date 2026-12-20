@@ -297,7 +297,6 @@ fn delegate_delete(
         return 0;
     }
 
-    let before = std::fs::read(&plan.target).ok();
     let guard = match atb_core::write::begin_external(&plan.target, &plan.op) {
         Ok(guard) => guard,
         Err(error) => {
@@ -308,6 +307,9 @@ fn delegate_delete(
             return 3;
         }
     };
+    // Read after the guard took the journal lock: a concurrent writer cannot
+    // slip in between this snapshot and the vendor run.
+    let before = std::fs::read(&plan.target).ok();
     let code = run_delegated(vendor, argv, json);
     if code != 0 {
         if let Err(error) = guard.rollback() {
@@ -326,7 +328,7 @@ fn delegate_delete(
     if before == after {
         if let Err(error) = guard.rollback() {
             eprintln!(
-                "atb: could not restore the file after {} changed nothing: {}",
+                "atb: could not roll back the delegated write for {}: {}",
                 sanitized(vendor),
                 sanitized(&error.to_string())
             );
