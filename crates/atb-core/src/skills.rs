@@ -34,6 +34,18 @@ use self::toggles::{
     read_skill_overrides, read_vibe_filters, skill_disabled, ToggleRead, ToggleSet,
 };
 
+/// Free text copied from a SKILL.md is not trusted to be safe in an export.
+/// The scan already raises the file's plaintext credentials as a blocker; a
+/// description that itself holds one is replaced rather than echoed into
+/// every snapshot and `atb snapshot` export.
+fn safe_text(text: &str) -> String {
+    if secrets::find_plaintext(text).is_empty() {
+        text.to_string()
+    } else {
+        secrets::REDACTED.to_string()
+    }
+}
+
 #[derive(Default)]
 pub struct SkillsReadout {
     pub skills: Vec<Skill>,
@@ -147,7 +159,9 @@ fn read_builtin_toggled(toggles: &BTreeMap<&'static str, ToggleSet>) -> BuiltInR
             let front = parse_frontmatter(&text, &dir_name);
             out.skills.push(BuiltInSkill {
                 name: front.name.clone(),
-                description: front.description,
+                // The snapshot is an export; a credential-shaped description
+                // is replaced, not echoed (the finding still names the file).
+                description: front.description.map(|text| safe_text(&text)),
                 agent: agent.to_string(),
                 dir: dir.clone(),
                 disabled: builtin_disabled(toggles, agent, &front.name, &dir),
@@ -718,13 +732,13 @@ fn read_scoped(
             };
 
             let acc_entry = acc.entry(front.name.clone()).or_insert_with(|| Acc {
-                description: front.description.clone(),
+                description: front.description.as_deref().map(safe_text),
                 copies: Vec::new(),
                 bytes,
                 lines,
             });
             if acc_entry.description.is_none() {
-                acc_entry.description = front.description;
+                acc_entry.description = front.description.as_deref().map(safe_text);
             }
             acc_entry.copies.push(copy);
             acc_entry.bytes = acc_entry.bytes.max(bytes);

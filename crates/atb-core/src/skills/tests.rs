@@ -860,3 +860,42 @@ fn an_uncounted_skill_size_is_unknown_not_zero() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     let _ = fs::remove_dir_all(&home);
 }
+
+/// A description that holds a credential is replaced in the row: the snapshot
+/// and the export must not carry the value the finding warns about. The
+/// finding still names the file, so the user sees it.
+#[test]
+fn a_credential_in_a_skill_description_is_redacted_in_the_row() {
+    let home = std::env::temp_dir().join(format!("atb-skills-redact-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let dir = home.join(".claude/skills/leaky-description");
+    fs::create_dir_all(&dir).unwrap();
+    let token = "sk-live-99887767";
+    fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: leaky-description\ndescription: {token}\n---\n"),
+    )
+    .unwrap();
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        assert!(
+            out.findings
+                .iter()
+                .any(|f| f.kind == FindingKind::SecretInPlaintext),
+            "the file's credential is still a finding"
+        );
+        let skill = out
+            .skills
+            .iter()
+            .find(|skill| skill.name == "leaky-description")
+            .expect("the skill row");
+        assert_eq!(
+            skill.description,
+            Some(crate::secrets::REDACTED.to_string())
+        );
+        let json = serde_json::to_string(skill).unwrap();
+        assert!(!json.contains(token), "{json}");
+    });
+    let _ = fs::remove_dir_all(&home);
+}
