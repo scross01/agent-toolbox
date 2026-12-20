@@ -1,5 +1,7 @@
 export type Severity = "blocker" | "attention" | "note";
 
+/** Mirrors `FindingKind` in the core; the Rust contract test
+ * (crates/atb-core/tests/snapshot_contract.rs) is the source of truth. */
 export type FindingKind =
   | "secret_in_plaintext"
   | "broken_symlink"
@@ -12,7 +14,9 @@ export type FindingKind =
   | "config_unreadable"
   | "config_unrecognised"
   | "unused_agent"
-  | "path_absent";
+  | "path_absent"
+  | "registry_unparseable"
+  | "registry_entry_refused";
 
 export type AgentKind = "cli" | "desktop" | "ide_extension";
 export type InstallState = "installed" | "config_only" | "not_found";

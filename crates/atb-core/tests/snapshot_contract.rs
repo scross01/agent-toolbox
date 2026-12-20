@@ -289,6 +289,41 @@ fn the_snapshot_shape_matches_the_interface_fixture() {
 /// moved.
 #[test]
 fn every_enum_value_keeps_its_wire_name() {
+    // Each helper's match is exhaustive with no wildcard, so a new variant
+    // fails to compile until it is named in the helper. The arrays below are
+    // the one manual step left: the compiler cannot see a missing element, so
+    // a new variant also has to be added here and to the TS union by hand.
+    let finding_kinds = [
+        FindingKind::SecretInPlaintext,
+        FindingKind::BrokenSymlink,
+        FindingKind::SkillDrift,
+        FindingKind::SkillDuplicate,
+        FindingKind::SkillChanged,
+        FindingKind::InvalidFrontmatter,
+        FindingKind::McpDivergent,
+        FindingKind::ConfigUnparseable,
+        FindingKind::ConfigUnreadable,
+        FindingKind::ConfigUnrecognised,
+        FindingKind::UnusedAgent,
+        FindingKind::PathAbsent,
+        FindingKind::RegistryUnparseable,
+        FindingKind::RegistryEntryRefused,
+    ];
+    for kind in finding_kinds {
+        assert_eq!(wire(&kind), format!("\"{}\"", finding_kind_name(kind)));
+    }
+    let provider_auths = [
+        ProviderAuth::Oauth,
+        ProviderAuth::ApiKey,
+        ProviderAuth::EnvKey,
+        ProviderAuth::Command,
+        ProviderAuth::None,
+        ProviderAuth::Unknown,
+    ];
+    for auth in provider_auths {
+        assert_eq!(wire(&auth), format!("\"{}\"", provider_auth_name(auth)));
+    }
+
     let cases: Vec<(String, &str)> = vec![
         (wire(&AgentKind::Cli), "\"cli\""),
         (wire(&AgentKind::Desktop), "\"desktop\""),
@@ -306,33 +341,6 @@ fn every_enum_value_keeps_its_wire_name() {
         (wire(&Severity::Blocker), "\"blocker\""),
         (wire(&Severity::Attention), "\"attention\""),
         (wire(&Severity::Note), "\"note\""),
-        (
-            wire(&FindingKind::SecretInPlaintext),
-            "\"secret_in_plaintext\"",
-        ),
-        (wire(&FindingKind::BrokenSymlink), "\"broken_symlink\""),
-        (wire(&FindingKind::SkillDrift), "\"skill_drift\""),
-        (wire(&FindingKind::SkillDuplicate), "\"skill_duplicate\""),
-        (wire(&FindingKind::SkillChanged), "\"skill_changed\""),
-        (
-            wire(&FindingKind::InvalidFrontmatter),
-            "\"invalid_frontmatter\"",
-        ),
-        (wire(&FindingKind::McpDivergent), "\"mcp_divergent\""),
-        (
-            wire(&FindingKind::ConfigUnparseable),
-            "\"config_unparseable\"",
-        ),
-        (
-            wire(&FindingKind::ConfigUnreadable),
-            "\"config_unreadable\"",
-        ),
-        (
-            wire(&FindingKind::ConfigUnrecognised),
-            "\"config_unrecognised\"",
-        ),
-        (wire(&FindingKind::UnusedAgent), "\"unused_agent\""),
-        (wire(&FindingKind::PathAbsent), "\"path_absent\""),
         (wire(&FindingCategory::Agent), "\"agent\""),
         (wire(&FindingCategory::Skill), "\"skill\""),
         (wire(&FindingCategory::Mcp), "\"mcp\""),
@@ -366,6 +374,41 @@ fn every_enum_value_keeps_its_wire_name() {
     ];
     for (value, expected) in cases {
         assert_eq!(value, expected);
+    }
+}
+
+/// Every `FindingKind`, named independently of serde. No wildcard arm: a new
+/// variant breaks this file at compile time, which is the reminder to add it
+/// to the array above and to `ui/src/types.ts`.
+fn finding_kind_name(kind: FindingKind) -> &'static str {
+    match kind {
+        FindingKind::SecretInPlaintext => "secret_in_plaintext",
+        FindingKind::BrokenSymlink => "broken_symlink",
+        FindingKind::SkillDrift => "skill_drift",
+        FindingKind::SkillDuplicate => "skill_duplicate",
+        FindingKind::SkillChanged => "skill_changed",
+        FindingKind::InvalidFrontmatter => "invalid_frontmatter",
+        FindingKind::McpDivergent => "mcp_divergent",
+        FindingKind::ConfigUnparseable => "config_unparseable",
+        FindingKind::ConfigUnreadable => "config_unreadable",
+        FindingKind::ConfigUnrecognised => "config_unrecognised",
+        FindingKind::UnusedAgent => "unused_agent",
+        FindingKind::PathAbsent => "path_absent",
+        FindingKind::RegistryUnparseable => "registry_unparseable",
+        FindingKind::RegistryEntryRefused => "registry_entry_refused",
+    }
+}
+
+/// Every `ProviderAuth`, named independently of serde; see
+/// `finding_kind_name`.
+fn provider_auth_name(auth: ProviderAuth) -> &'static str {
+    match auth {
+        ProviderAuth::Oauth => "oauth",
+        ProviderAuth::ApiKey => "api_key",
+        ProviderAuth::EnvKey => "env_key",
+        ProviderAuth::Command => "command",
+        ProviderAuth::None => "none",
+        ProviderAuth::Unknown => "unknown",
     }
 }
 
