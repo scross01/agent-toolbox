@@ -68,3 +68,20 @@ describe("SkillPanel redundant symlink", () => {
     expect(html).not.toContain("redundant symlink");
   });
 });
+
+describe("SkillPanel shared Read by", () => {
+  it("lists only installed agents for a shared copy", async () => {
+    // poolside is in the demo snapshot as config_only, not installed.
+    const hub: SkillCopy = {
+      ...base,
+      dir: HUB,
+      agents: ["claude", "poolside", "codex"],
+      owners: [],
+    };
+    const html = await render([hub]);
+    const readBy = html.slice(html.indexOf("Read by"));
+    expect(readBy).toContain("Claude Code");
+    expect(readBy).toContain("Codex");
+    expect(readBy).not.toContain("Poolside");
+  });
+});

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { renderToString } from "react-dom/server";
+import { createElement } from "react";
 import { groupCopies, redundantAgents } from "./skill-data";
-import { capsuleSwitchedOff } from "./skill-parts";
-import type { SkillCopy } from "./types";
+import { Reach, capsuleSwitchedOff } from "./skill-parts";
+import type { Skill, SkillCopy } from "./types";
 
 const HUB_FILE = "/home/test/.agents/skills/example";
 
@@ -81,5 +83,28 @@ describe("capsuleSwitchedOff", () => {
     // dual mark, so the capsule must not claim it.
     const shipped = new Map([["c", {}]]);
     expect(capsuleSwitchedOff(["a", "b", "c"], ["b", "c"], shipped)).toBe(1);
+  });
+});
+
+describe("Reach shared group", () => {
+  it("counts only installed agents for the shared hub", async () => {
+    const { demoSnapshot } = await import("./demo");
+    const snap = demoSnapshot();
+    const hub = copy({ dir: HUB_FILE, agents: ["claude", "poolside", "codex"], owners: [] });
+    const skill: Skill = {
+      name: "example",
+      state: "shared",
+      agents: ["claude", "poolside", "codex"],
+      owners: [],
+      copies: [hub],
+      bytes: 0,
+      lines: 0,
+    };
+    const html = renderToString(createElement(Reach, { skill, allAgents: snap.agents }));
+    expect(html).toContain('aria-label="2 agents reach this through the shared directory"');
+    expect(html).not.toContain('aria-label="3 agents reach this through the shared directory"');
+    expect(html).toContain("Claude Code");
+    expect(html).toContain("Codex");
+    expect(html).not.toContain("Poolside");
   });
 });

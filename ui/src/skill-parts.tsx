@@ -346,6 +346,22 @@ function ReachInner({
   builtIns?: BuiltInSkill[];
 }) {
   const copies = skill?.copies ?? [];
+  const installed = useMemo(
+    () => new Set(allAgents.filter((agent) => agent.state === "installed").map((agent) => agent.id)),
+    [allAgents],
+  );
+  // The shared hub is read by every reader in the registry, whether or not that
+  // agent is installed on this machine. Its reach marks count only the agents
+  // that are installed, so the row does not credit an absent reader.
+  const scopedCopies = useMemo(
+    () =>
+      copies.map((copy) =>
+        !copy.owners.length && copy.place === "hub"
+          ? { ...copy, agents: copy.agents.filter((id) => installed.has(id)) }
+          : copy,
+      ),
+    [copies, installed],
+  );
   const shipped = useMemo(
     () => new Map(builtIns.map((built) => [built.agent, built] as const)),
     [builtIns],
@@ -355,13 +371,13 @@ function ReachInner({
   // the skill reaches no copy, so the ids are the union of the two.
   const { ids, reach } = useMemo(() => {
     const next = Array.from(
-      new Set([...copies.flatMap((copy) => copy.agents), ...shipped.keys()]),
+      new Set([...scopedCopies.flatMap((copy) => copy.agents), ...shipped.keys()]),
     );
     return {
       ids: next,
-      reach: new Map(next.map((id) => [id, reachFor(copies, id)] as const)),
+      reach: new Map(next.map((id) => [id, reachFor(scopedCopies, id)] as const)),
     };
-  }, [copies, shipped]);
+  }, [scopedCopies, shipped]);
   // Marks name agents in a stable order; one lookup table serves the sort and
   // the labels.
   const agentById = useMemo(
@@ -373,7 +389,7 @@ function ReachInner({
   // a count rather than a wall of brand marks: the strip stays a provenance
   // line. An agent an app switched off is not part of the group — it is drawn on
   // its own, muted, because the capsule means "loads this skill".
-  const hub = copies.find((copy) => !copy.owners.length && copy.place === "hub");
+  const hub = scopedCopies.find((copy) => !copy.owners.length && copy.place === "hub");
   const hubIds = hub ? ids.filter((id) => reach.get(id)?.copy === hub) : [];
   // An agent that also ships the skill built-in is drawn on its own: folding it
   // into the hub count would hide the second way it has the skill.

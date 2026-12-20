@@ -34,6 +34,14 @@ export function SkillPanel({
   onViewManifest: (dir: string) => void;
 }) {
   const agentName = (id: string) => agentNameIn(snapshot.agents, id);
+  // The shared hub is read by every reader in the registry, whether or not that
+  // agent is installed on this machine. Its "Read by" list names only the
+  // agents that are installed, so a row does not credit an absent reader.
+  const installedAgents = new Set(
+    snapshot.agents
+      .filter((agent) => agent.state === "installed")
+      .map((agent) => agent.id),
+  );
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
   const open = (next: Selection, view: View) => onNavigate(view, next);
@@ -127,7 +135,7 @@ export function SkillPanel({
             sortedAgents(
               list.flatMap((copy) => copy.agents),
               agentName,
-            );
+            ).filter((id) => !group.common || installedAgents.has(id));
           const offIn = (list: typeof group.copies) =>
             readsIn(list).filter((id) => (skill.disabled_in ?? []).includes(id));
           const here = group.inPlace.length ? readsIn(group.inPlace) : [];
