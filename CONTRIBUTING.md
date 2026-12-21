@@ -22,6 +22,18 @@ On Linux with Homebrew's Rust, export
 `PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig`
 before any Cargo command.
 
+## Third-party notices
+
+`THIRD_PARTY_NOTICES.md` is generated, not edited by hand. When `Cargo.lock` or
+`ui/package-lock.json` changes, run
+
+```sh
+node scripts/third-party-notices.mjs
+```
+
+and commit the regenerated file. `node scripts/third-party-notices.mjs --check`
+fails when the committed file is stale; the pre-commit hook runs it.
+
 ## Adding or changing an agent
 
 1. Research the vendor's own user-level documentation first. Do not guess a

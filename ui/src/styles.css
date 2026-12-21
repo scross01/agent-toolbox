@@ -1,8 +1,9 @@
 /* Agent Toolbox — bench instrument panel. Tokens are the contract in DESIGN.md. */
 
 /* Self-hosted so a launch never waits on the network. Archivo is the variable
-   file from the Google Fonts latin subset; Commit Mono is converted from its
-   upstream release (OFL, see fonts/CommitMono-LICENSE.txt). */
+   file from the Google Fonts latin subset (OFL, see fonts/Archivo-LICENSE.txt);
+   Commit Mono is converted from its upstream release (OFL, see
+   fonts/CommitMono-LICENSE.txt). */
 @font-face {
   font-family: "Archivo";
   font-style: normal;

@@ -11,6 +11,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-deny --locked
       - run: cargo deny check advisories
+      - run: cargo deny check licenses
       - uses: actions/setup-node@v4
         with:
           node-version: 22

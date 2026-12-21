@@ -40,6 +40,10 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "Inventory and manage local AI agent harnesses",
-    "longDescription": "Agent Toolbox scans the AI agent harnesses installed on this machine, shows their MCP and skills wiring, reports plaintext credentials and drift, and makes reversible configuration edits."
+    "longDescription": "Agent Toolbox scans the AI agent harnesses installed on this machine, shows their MCP and skills wiring, reports plaintext credentials and drift, and makes reversible configuration edits.",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    }
   }
 }
