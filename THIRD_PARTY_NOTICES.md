@@ -2516,7 +2516,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## autocfg 1.5.1
+## autocfg 1.5.2
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/cuviper/autocfg
@@ -3930,7 +3930,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## block-buffer 0.12.2
+## block-buffer 0.12.3
 
 License: MIT OR Apache-2.0
 Source: https://github.com/RustCrypto/utils
@@ -4198,7 +4198,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## brotli 9.1.5
+## brotli 9.1.6
 
 License: BSD-3-Clause AND MIT
 Source: https://github.com/dropbox/rust-brotli
@@ -5370,7 +5370,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## cc 1.13.0
+## cc 1.15.0
 
 License: MIT OR Apache-2.0
 Source: https://github.com/rust-lang/cc-rs
@@ -8170,7 +8170,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## combine 4.6.9
+## combine 4.6.10
 
 License: MIT
 Source: https://github.com/Marwes/combine
@@ -8671,7 +8671,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## cookie 0.18.3
+## cookie 0.18.4
 
 License: MIT OR Apache-2.0
 Source: https://github.com/SergioBenitez/cookie-rs
@@ -9866,7 +9866,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## cpufeatures 0.3.1
+## cpufeatures 0.3.2
 
 License: MIT OR Apache-2.0
 Source: https://github.com/RustCrypto/utils
@@ -12409,7 +12409,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 
-## ctor 1.0.14
+## ctor 1.0.15
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/mmastrac/linktime
@@ -14432,7 +14432,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## dom_query 0.30.0
+## dom_query 0.30.1
 
 License: MIT
 Source: https://github.com/niklak/dom_query
@@ -16160,7 +16160,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## erased-serde 0.4.11
+## erased-serde 0.4.12
 
 License: MIT OR Apache-2.0
 Source: https://github.com/dtolnay/erased-serde
@@ -17981,7 +17981,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## field-offset 0.3.6
+## field-offset 0.3.7
 
 License: MIT OR Apache-2.0
 Source: https://github.com/Diggsey/rust-field-offset
@@ -18189,7 +18189,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## find-msvc-tools 0.1.17
+## find-msvc-tools 0.1.18
 
 License: MIT OR Apache-2.0
 Source: https://github.com/rust-lang/cc-rs
@@ -24738,7 +24738,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## hybrid-array 0.4.15
+## hybrid-array 0.4.16
 
 License: MIT OR Apache-2.0
 Source: https://github.com/RustCrypto/hybrid-array
@@ -24975,7 +24975,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## hyper 1.13.0
+## hyper 1.13.1
 
 License: MIT
 Source: https://github.com/hyperium/hyper
@@ -25002,7 +25002,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## hyper-util 0.1.21
+## hyper-util 0.1.22
 
 License: MIT
 Source: https://github.com/hyperium/hyper-util
@@ -25937,7 +25937,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## indexmap 2.14.2
+## indexmap 2.15.0
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/indexmap-rs/indexmap
@@ -29023,7 +29023,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-## libc 0.2.191
+## libc 0.2.192
 
 License: MIT OR Apache-2.0
 Source: https://github.com/rust-lang/libc
@@ -29542,7 +29542,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## link-section 0.19.4
+## link-section 0.19.5
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/mmastrac/linktime
@@ -31598,7 +31598,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-## mio 1.2.5
+## mio 1.2.6
 
 License: MIT
 Source: https://github.com/tokio-rs/mio
@@ -31625,7 +31625,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## muda 0.22.2
+## muda 0.22.3
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/muda
@@ -35557,7 +35557,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## plist 1.10.5
+## plist 1.11.0
 
 License: MIT
 Source: https://github.com/ebarnard/rust-plist/
@@ -39328,7 +39328,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## rustc-hash 2.1.4
+## rustc-hash 2.1.5
 
 License: Apache-2.0 OR MIT
 Source: https://github.com/rust-lang/rustc-hash
@@ -44603,7 +44603,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## siphasher 1.0.4
+## siphasher 1.0.5
 
 License: MIT OR Apache-2.0
 Source: https://github.com/jedisct1/rust-siphash
@@ -44876,7 +44876,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## smallvec 1.16.6
+## smallvec 1.16.7
 
 License: MIT OR Apache-2.0
 Source: https://github.com/smallvec/smallvec
@@ -45113,7 +45113,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## socket2 0.6.5
+## socket2 0.6.7
 
 License: MIT OR Apache-2.0
 Source: https://github.com/rust-lang/socket2
@@ -52025,7 +52025,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-## tokio 1.54.1
+## tokio 1.55.0
 
 License: MIT
 Source: https://github.com/tokio-rs/tokio
@@ -53603,7 +53603,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## tracing 0.1.44
+## tracing 0.1.45
 
 License: MIT
 Source: https://github.com/tokio-rs/tracing
@@ -53636,7 +53636,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## tracing-core 0.1.36
+## tracing-core 0.1.37
 
 License: MIT
 Source: https://github.com/tokio-rs/tracing
@@ -55477,7 +55477,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-## unicode-segmentation 1.13.3
+## unicode-segmentation 1.14.0
 
 License: MIT OR Apache-2.0
 Source: https://github.com/unicode-rs/unicode-segmentation
@@ -57252,7 +57252,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-## version-compare 0.2.1
+## version-compare 0.2.2
 
 License: MIT
 Source: https://gitlab.com/timvisee/version-compare
@@ -69180,7 +69180,7 @@ SPDX-License-Identifier: Unicode-3.0
 Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
-## zlib-rs 0.6.9
+## zlib-rs 0.6.10
 
 License: Zlib
 Source: https://github.com/trifectatechfoundation/zlib-rs
