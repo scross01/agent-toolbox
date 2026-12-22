@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   preflight:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -19,7 +19,7 @@ jobs:
 
   verify:
     needs: preflight
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
@@ -55,11 +55,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: linux-x86_64
-          - os: macos-latest
+          - os: macos-26
             platform: macos-universal
-          - os: windows-latest
+          - os: windows-2025
             platform: windows-x86_64
     runs-on: ${{ matrix.os }}
     env:
@@ -132,11 +132,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-26
             platform: macos-universal
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: linux-x86_64
-          - os: windows-latest
+          - os: windows-2025
             platform: windows-x86_64
     runs-on: ${{ matrix.os }}
     env:
@@ -211,7 +211,7 @@ jobs:
 
   publish:
     needs: [verify, cli, desktop]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
