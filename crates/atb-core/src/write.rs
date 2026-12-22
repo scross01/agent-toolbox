@@ -89,7 +89,10 @@ pub enum EntryState {
 fn fingerprint(text: &str) -> String {
     let mut hash = Sha256::new();
     hash.update(text.as_bytes());
-    format!("{:x}", hash.finalize())
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
