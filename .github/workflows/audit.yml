@@ -14,6 +14,6 @@ jobs:
       - run: cargo deny check licenses
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - run: npm audit --omit=dev
         working-directory: ui

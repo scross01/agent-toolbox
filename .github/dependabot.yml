@@ -15,3 +15,6 @@ updates:
     directory: /ui
     schedule:
       interval: weekly
+    ignore:
+      # Held at TypeScript 6 until typescript-eslint accepts 7; see plan 141.
+      - dependency-name: "typescript"
