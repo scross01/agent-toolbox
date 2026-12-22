@@ -6,7 +6,10 @@ assigned once in the core, and Agents View is read over HTTP only.
 
 ## Checks
 
-Run the smallest check that covers your change. Before committing, the
+Run the smallest check that covers your change. For the fast inner loop, test
+only the crates you touched - `cargo test -p atb-core -p atb-cli` does not build
+the Tauri desktop shell, and `cargo test -p atb-desktop` does. Run
+`cargo test --workspace` before committing. Before committing, the
 pre-commit gates are:
 
 ```sh

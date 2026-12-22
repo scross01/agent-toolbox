@@ -27,3 +27,8 @@ libc = "0.2"
 opt-level = "z"
 lto = true
 strip = true
+
+# Tests and dev builds keep file:line backtraces but drop variable and type
+# debuginfo, which is most of the artifact size and link time.
+[profile.dev]
+debug = "line-tables-only"
