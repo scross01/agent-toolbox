@@ -57,8 +57,6 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux-x86_64
-          - os: macos-26
-            platform: macos-universal
           - os: windows-2025
             platform: windows-x86_64
     runs-on: ${{ matrix.os }}
@@ -78,20 +76,6 @@ jobs:
           cp target/release/atb LICENSE THIRD_PARTY_NOTICES.md dist/
           tar -czf "atb-${VERSION}-${{ matrix.platform }}.tar.gz" -C dist atb LICENSE THIRD_PARTY_NOTICES.md
           target/release/atb --version
-      - name: Build and archive (macOS, universal)
-        if: runner.os == 'macOS'
-        run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          cargo build --locked --release -p atb-cli --target aarch64-apple-darwin
-          cargo build --locked --release -p atb-cli --target x86_64-apple-darwin
-          mkdir -p dist
-          lipo -create -output dist/atb \
-            target/aarch64-apple-darwin/release/atb \
-            target/x86_64-apple-darwin/release/atb
-          lipo -info dist/atb
-          cp LICENSE THIRD_PARTY_NOTICES.md dist/
-          tar -czf "atb-${VERSION}-${{ matrix.platform }}.tar.gz" -C dist atb LICENSE THIRD_PARTY_NOTICES.md
-          dist/atb --version
       - name: Build and archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -180,6 +164,24 @@ jobs:
           esac
           hdiutil detach /tmp/atb-mnt
           shasum -a 256 "$app" > "$app.sha256"
+      # The macOS CLI runs in this job too: a second macOS job would queue
+      # behind this one on the account's macOS runner concurrency and can be
+      # cancelled after 15 minutes.
+      - name: CLI (macOS, universal)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked --release -p atb-cli --target aarch64-apple-darwin
+          cargo build --locked --release -p atb-cli --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create -output dist/atb \
+            target/aarch64-apple-darwin/release/atb \
+            target/x86_64-apple-darwin/release/atb
+          lipo -info dist/atb
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/
+          tar -czf "atb-${VERSION}-${{ matrix.platform }}.tar.gz" -C dist atb LICENSE THIRD_PARTY_NOTICES.md
+          dist/atb --version
+          shasum -a 256 "atb-${VERSION}-${{ matrix.platform }}.tar.gz" > "atb-${VERSION}-${{ matrix.platform }}.tar.gz.sha256"
       - name: Bundle (Linux, AppImage)
         if: runner.os == 'Linux'
         run: |
@@ -207,6 +209,14 @@ jobs:
         with:
           name: desktop-${{ matrix.platform }}
           path: Agent-Toolbox-*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
+        with:
+          name: cli-macos-universal
+          path: |
+            atb-*.tar.gz
+            atb-*.tar.gz.sha256
           if-no-files-found: error
 
   publish:
