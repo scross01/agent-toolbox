@@ -34,6 +34,9 @@ node scripts/third-party-notices.mjs
 and commit the regenerated file. `node scripts/third-party-notices.mjs --check`
 fails when the committed file is stale; the pre-commit hook runs it.
 
+The manual UI and CLI interaction checks are in
+[`docs/interaction-checks.md`](docs/interaction-checks.md).
+
 ## Adding or changing an agent
 
 1. Research the vendor's own user-level documentation first. Do not guess a

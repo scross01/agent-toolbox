@@ -1,6 +1,16 @@
 # Agent Toolbox
 
-The `atb` CLI and `atb-desktop` (Tauri 2) desktop shell, both on top of `atb-core`.
+See every AI agent on your machine, where each keeps its MCP servers and
+skills, which credentials sit in plaintext, and what is drifting. For
+developers running more than one AI coding agent.
+
+`atb` is the CLI; Agent Toolbox is the desktop app; both run on one Rust core.
+Runs locally with no telemetry: the only network calls are `atb skills --verify`
+against GitHub and reading Agents View over loopback.
+
+![Agent Toolbox, Overview](docs/screenshots/01-overview.webp)
+
+Version: 0.1.0 · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 ## Platforms
 
@@ -15,7 +25,7 @@ on, so a Linux box never reports a macOS directory as absent.
 
 Windows support is best effort. The registry carries documented Windows locations
 and resolves `.exe`, `.cmd` and `.bat` binaries there, but no Windows host is part
-of the test suite, and the packaged desktop app is still built for macOS and Linux.
+of the test suite, and the packaged desktop app is built for macOS, Linux and Windows.
 
 ## Scope
 
@@ -40,6 +50,23 @@ Two kinds of configuration are out of scope.
 `curl`, so `curl` must be on `PATH`. The core carries no TLS stack. Every other
 command, including a scan and every write, works without it.
 
+## Install
+
+```sh
+cargo build --release -p atb-cli    # -> target/release/atb
+```
+
+The desktop app is on [Releases](https://github.com/scross01/agent-toolbox/releases)
+for macOS, Linux (AppImage) and Windows.
+
+## Try it
+
+```sh
+atb scan     # every registered location, in one summary
+atb doctor   # findings by severity; exit 2 blocker, 1 attention
+atb mcp      # servers by agent; a write needs --apply
+```
+
 ## Desktop app
 
 The shell does not ship a frontend of its own; it gets one in one of two ways. Pick one — they are not interchangeable.
@@ -51,8 +78,8 @@ The Tauri CLI runs the Vite dev server itself. A debug build embeds no frontend 
 Prerequisites for the desktop app: Node `^20.19 || >=22.12` and a Rust toolchain (the exact version is pinned in `rust-toolchain.toml`).
 
 ```sh
-npm install                # once: the Tauri CLI
-npm --prefix ui install    # once: the interface's dependencies
+npm ci                     # once: the Tauri CLI
+npm --prefix ui ci         # once: the interface's dependencies
 npm run desktop:dev        # starts Vite (127.0.0.1:5273), then the app
 ```
 
@@ -61,8 +88,8 @@ Port 5273 is pinned by `strictPort` in `ui/vite.config.ts`, so Vite fails instea
 ### Bundled app (no dev server)
 
 ```sh
-npm install
-npm --prefix ui install
+npm ci
+npm --prefix ui ci
 npm run desktop:build -- --bundles app
 open "target/release/bundle/macos/Agent Toolbox.app"
 ```
@@ -89,8 +116,8 @@ build stops in `gdk-sys`. Point it at them before building:
 export PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
 ```
 
-Linux bundles are `deb`, `rpm` and `appimage`, so the packaging step is
-`npm run desktop:build -- --bundles deb` rather than the macOS `--bundles app`.
+Linux bundles are `deb`, `rpm` and `appimage`; the GitHub release ships the
+AppImage (`npm run desktop:build -- --bundles appimage`).
 
 AppImage needs one more thing. Tauri hands the AppDir to `linuxdeploy`, whose GTK
 plugin installs GLib's schemas with
@@ -186,3 +213,16 @@ One agent can declare the same server twice: Kilo lists `brave-search` in `~/.co
 atb mcp --agent kilo --disable brave-search \
   --file '~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json'
 ```
+
+## Security
+
+Agent Toolbox reads configuration that can contain live credentials. Report a
+vulnerability privately through the repository's Security tab (GitHub private
+vulnerability reporting), not in a public issue. Include the `atb --version`
+output, the platform, and the smallest config that reproduces it - with every
+secret replaced by a placeholder.
+
+## License
+
+MIT - see [LICENSE](LICENSE). Third-party notices are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
