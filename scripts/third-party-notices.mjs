@@ -131,6 +131,10 @@ for (const pkg of rustPackages) {
 // npm packages: production dependencies only, which are what the bundled
 // frontend contains. The Tauri CLI in the root package is a build tool.
 const uiDir = join(root, "ui");
+if (!existsSync(join(uiDir, "node_modules"))) {
+  console.error("ui/node_modules is missing; run: npm --prefix ui ci");
+  process.exit(1);
+}
 const lock = JSON.parse(readFileSync(join(uiDir, "package-lock.json"), "utf8"));
 const npmPackages = Object.entries(lock.packages || {})
   .filter(([key, pkg]) => key.startsWith("node_modules/") && !pkg.dev && !pkg.link)

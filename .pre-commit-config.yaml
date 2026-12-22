@@ -58,4 +58,4 @@ repos:
         entry: node scripts/third-party-notices.mjs --check
         language: system
         pass_filenames: false
-        files: ^(Cargo\.lock|ui/package-lock\.json|ui/src/fonts/|scripts/(third-party-notices\.mjs|licenses/)|THIRD_PARTY_NOTICES\.md)$
+        files: ^(Cargo\.lock|ui/package-lock\.json|ui/src/fonts/.*|scripts/(third-party-notices\.mjs|licenses/.*)|THIRD_PARTY_NOTICES\.md)$
