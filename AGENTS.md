@@ -46,11 +46,11 @@ npm run desktop:build -- --bundles app        # Tauri CLI: bundled .app
 On Linux, Homebrew's `pkg-config` (a dependency of brew's `rust`) sees only
 Homebrew's prefix, so the workspace build stops in `gdk-sys`; export
 `PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig` before
-any `cargo` command there. The other Linux prerequisites are in `README.md`.
+any `cargo` command there. The other Linux prerequisites are in `CONTRIBUTING.md`.
 
 The Tauri CLI is a dev dependency of the root `package.json` (`npm install`,
 then `npm run desktop:dev` or `desktop:build`). Both desktop paths are in
-`README.md`; a cargo-only release build needs `--features custom-protocol`, or
+`CONTRIBUTING.md`; a cargo-only release build needs `--features custom-protocol`, or
 the binary points at the dev URL and renders blank.
 
 `cargo fmt --check` and `cargo clippy` both run clean; keep them that way rather

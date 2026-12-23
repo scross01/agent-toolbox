@@ -52,12 +52,42 @@ command, including a scan and every write, works without it.
 
 ## Install
 
+Each release on the [Releases page](https://github.com/scross01/agent-toolbox/releases) ships the desktop app and the CLI for each platform, plus a `SHA256SUMS` file.
+
+### Desktop app
+
+| File | What it is |
+|---|---|
+| `Agent-Toolbox-<version>-macos-universal.dmg` | Desktop app for macOS (Intel and Apple Silicon) |
+| `Agent-Toolbox-<version>-linux-x86_64.AppImage` | Desktop app for Linux |
+| `Agent-Toolbox-<version>-windows-x86_64-setup.exe` | Desktop app installer for Windows |
+
+Open the downloaded app or installer as usual. The desktop app includes all the core features and does not need the CLI.
+
+### CLI (`atb`)
+
+| File | What it is |
+|---|---|
+| `atb-<version>-macos-universal.tar.gz` | CLI for macOS (Intel and Apple Silicon) |
+| `atb-<version>-linux-x86_64.tar.gz` | CLI for Linux |
+| `atb-<version>-windows-x86_64.zip` | CLI for Windows |
+
+Unpack the archive and put `atb` on your `PATH`:
+
 ```sh
-cargo build --release -p atb-cli    # -> target/release/atb
+# Linux, replace the version with the one you downloaded
+curl -LO https://github.com/scross01/agent-toolbox/releases/download/v0.1.0/atb-0.1.0-linux-x86_64.tar.gz
+tar -xzf atb-0.1.0-linux-x86_64.tar.gz
+sudo install -m 755 atb /usr/local/bin/atb
 ```
 
-The desktop app is on [Releases](https://github.com/scross01/agent-toolbox/releases)
-for macOS, Linux (AppImage) and Windows.
+To check a download, compare its hash against `SHA256SUMS` from the same release:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+To build from source instead, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Try it
 
@@ -67,102 +97,9 @@ atb doctor   # findings by severity; exit 2 blocker, 1 attention
 atb mcp      # servers by agent; a write needs --apply
 ```
 
-## Desktop app
-
-The shell does not ship a frontend of its own; it gets one in one of two ways. Pick one — they are not interchangeable.
-
-### Dev (hot reload)
-
-The Tauri CLI runs the Vite dev server itself. A debug build embeds no frontend and loads `http://127.0.0.1:5273`, so that server has to be up, or the window opens blank white.
-
-Prerequisites for the desktop app: Node `^20.19 || >=22.12` and a Rust toolchain (the exact version is pinned in `rust-toolchain.toml`).
-
-```sh
-npm ci                     # once: the Tauri CLI
-npm --prefix ui ci         # once: the interface's dependencies
-npm run desktop:dev        # starts Vite (127.0.0.1:5273), then the app
-```
-
-Port 5273 is pinned by `strictPort` in `ui/vite.config.ts`, so Vite fails instead of moving to another port if 5273 is taken.
-
-### Bundled app (no dev server)
-
-```sh
-npm ci
-npm --prefix ui ci
-npm run desktop:build -- --bundles app
-open "target/release/bundle/macos/Agent Toolbox.app"
-```
-
-That builds `ui/dist`, compiles release with the `custom-protocol` feature — the switch from the dev URL to the embedded frontend — and packages the app with its name and icon. A release build without the feature still points at `http://127.0.0.1:5273` and renders blank.
-
-For a bare binary without the bundle: `cargo build --release -p atb-desktop --features custom-protocol`, then `./target/release/atb-desktop`.
-
-### Linux prerequisites
-
-Rust comes from Homebrew (`brew install rust`) or rustup, and the Tauri shell
-needs the WebKitGTK 4.1 development headers:
-
-```sh
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev \
-  libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-```
-
-Homebrew's `pkg-config` arrives with brew's `rust` and searches only Homebrew's
-own prefix, so the GTK and WebKit `.pc` files under `/usr` are invisible and the
-build stops in `gdk-sys`. Point it at them before building:
-
-```sh
-export PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-```
-
-Linux bundles are `deb`, `rpm` and `appimage`; the GitHub release ships the
-AppImage (`npm run desktop:build -- --bundles appimage`).
-
-AppImage needs one more thing. Tauri hands the AppDir to `linuxdeploy`, whose GTK
-plugin installs GLib's schemas with
-`cp /usr/share/glib-2.0/schemas --archive --parents --target-directory=<AppDir>/`.
-Where the system `cp` is uutils coreutils (Ubuntu 26.04 packages it as
-`coreutils-from-uutils`; `cp --version` says "uutils coreutils"), that call answers
-`cp: … are the same file` and copies nothing, so the bundle aborts with
-`failed to run linuxdeploy`. Put GNU coreutils in front of it for the build:
-
-```sh
-brew install coreutils
-export PATH="/home/linuxbrew/.linuxbrew/opt/coreutils/libexec/gnubin:$PATH"
-
-npm run desktop:build -- --bundles deb,appimage
-```
-
-The desktop app finds Homebrew-installed CLIs under `$HOMEBREW_PREFIX/bin`, which
-a session's `PATH` does not include, and `HOMEBREW_PREFIX` is the only source it
-reads. `brew shellenv` exports it for shells, so `atb` from a terminal already
-sees those CLIs; a GUI launch inherits the session environment instead, so give
-the session the variable once:
-
-```sh
-mkdir -p ~/.config/environment.d
-cat > ~/.config/environment.d/10-homebrew.conf <<'CONF'
-HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
-CONF
-
-# apply it to the running session, without waiting for the next login
-systemctl --user set-environment HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
-```
-
-On Ubuntu's GNOME session an application is started by the systemd user manager —
-the built app's parent process is `systemd --user` — so both take effect on the
-next launch, and an instance already running keeps the environment it started
-with.
-
 ## CLI (`atb`)
 
 The CLI is the engine the desktop app runs on; it scans this machine's agent directories and needs no config of its own.
-
-```sh
-cargo build --release -p atb-cli          # -> target/release/atb
-cargo run -p atb-cli -- skills            # dev run; CLI args go after --
-```
 
 `--json` before the subcommand emits JSON instead of a table, and `--no-color` disables colour. Exit codes: `0` clean, `1` attention, `2` blocker, `3` the operation could not complete. `atb usage`, `atb undo` and `atb journal` also use `1` for their own "could not read / nothing to undo" outcome, which is not a finding severity.
 
@@ -187,10 +124,10 @@ A harness or a configuration source the built-in tables miss can be added withou
 
 `atb skills --verify <path>` checks one installed skill against the upstream GitHub folder tree its lock entry names, file by file: content bytes and the executable bit. `--verify-all` runs the same check for every skill with an install record and ends with a one-line count. Both are read-only, use the network, and exit 1 when the files differ, 3 when nothing could be checked (no tree, GitHub unreachable).
 
-`atb serve` serves the built UI and a live snapshot on loopback, defaulting to `ui/dist` from the current directory — build the UI first (see above), then:
+`atb serve` serves the built UI and a live snapshot on loopback, defaulting to `ui/dist` from the current directory — build the UI first (see [`CONTRIBUTING.md`](CONTRIBUTING.md)), then:
 
 ```sh
-./target/release/atb serve --port 7788
+atb serve --port 7788
 ```
 
 It prints the URL to open, carrying a token generated for that run in the URL
