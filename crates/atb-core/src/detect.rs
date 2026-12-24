@@ -512,7 +512,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         std::fs::write(
             dir.join("gptme.desktop"),
-            "[Desktop Entry]\nName=gptme\nExec=/nowhere/gptme-tauri %u\n",
+            "[Desktop Entry]\nName=gptme\nExec=/nowhere/gptme %u\n",
         )
         .unwrap();
         let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);

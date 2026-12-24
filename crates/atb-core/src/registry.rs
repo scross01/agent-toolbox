@@ -326,7 +326,9 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
     // runs the same gptme-server and reads ~/.config/gptme, declared on the
     // agent above. Its own app-config directory holds only crash-log.jsonl,
     // which is never parsed; it is declared so the desktop surface has an
-    // app-only root and a config-only install is visible.
+    // app-only root. The directory is created when the app writes a crash log,
+    // so on Windows (no bundle or desktop entry signal) a healthy install
+    // without one is not detected.
     (
         "gptme",
         &[

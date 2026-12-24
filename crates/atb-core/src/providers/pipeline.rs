@@ -17,6 +17,7 @@ pub fn read_all_with(
     let mut findings: Vec<Finding> = Vec::new();
     let mut probes: Vec<Probe> = Vec::new();
     let mut unknown: Vec<String> = Vec::new();
+    let mut gptme_configs: Vec<GptmeConfig> = Vec::new();
     let note_unknown = |unknown: &mut Vec<String>, agent: &str| {
         if !unknown.iter().any(|id| id == agent) {
             unknown.push(agent.to_string());
@@ -159,6 +160,19 @@ pub fn read_all_with(
             continue;
         };
 
+        // gptme merges config.local.toml over config.toml, so hold both and
+        // read them together instead of file by file.
+        if source.format == ProviderFormat::GptmeToml {
+            gptme_configs.push(GptmeConfig {
+                raw: read.raw,
+                path,
+                display,
+                agent: source.agent,
+                label: source.label,
+            });
+            continue;
+        }
+
         let auth_path = source
             .auth_path
             .and_then(|spec| crate::platform::resolve(&spec));
@@ -222,6 +236,59 @@ pub fn read_all_with(
         }
     }
 
+    if !gptme_configs.is_empty() {
+        let agent = gptme_configs[0].agent;
+        match read_gptme_configs(agent, &gptme_configs) {
+            // The config declarations go before the credentials store (read
+            // earlier in registry order) so first-wins merging keeps the
+            // config file as the row's source and its endpoint as the row's
+            // endpoint; the stored key only fills what is missing.
+            Ok(decls) => {
+                raw.splice(0..0, decls);
+            }
+            Err((index, err)) => {
+                let config = &gptme_configs[index];
+                let detail = match &err {
+                    ReadErr::Parse(detail) | ReadErr::Shape(detail) | ReadErr::Schema(detail) => {
+                        detail.clone()
+                    }
+                };
+                let (kind, title) = if matches!(err, ReadErr::Parse(_)) {
+                    (
+                        FindingKind::ConfigUnparseable,
+                        format!("{} config does not parse", config.label),
+                    )
+                } else {
+                    (
+                        FindingKind::ConfigUnrecognised,
+                        format!(
+                            "{} model providers are in an unrecognised shape",
+                            config.label
+                        ),
+                    )
+                };
+                findings.push(
+                    Finding::new(
+                        FindingCategory::Provider,
+                        kind,
+                        title,
+                        format!(
+                            "{}: {detail}. Its model providers are unknown, not zero.",
+                            config.display
+                        ),
+                        Provenance::new(config.display.clone(), None),
+                        None,
+                    )
+                    .about([config.agent])
+                    .targeting(FindingTarget::File {
+                        path: config.display.clone(),
+                    }),
+                );
+                note_unknown(&mut unknown, config.agent);
+            }
+        }
+    }
+
     let mut declarations = dedupe(raw, &mut findings);
     declarations.sort_by(|a, b| {
         group_key(a)
@@ -247,48 +314,59 @@ pub(in crate::providers) fn dedupe(
     raw: Vec<Raw>,
     findings: &mut Vec<Finding>,
 ) -> Vec<ProviderDeclaration> {
-    let mut out: Vec<ProviderDeclaration> = Vec::new();
+    let mut out: Vec<Raw> = Vec::new();
+    // One plaintext credential is one finding, even when several providers
+    // name the same env var: the evidence is the same line of the same file.
+    let mut flagged: Vec<(String, Option<u32>, String)> = Vec::new();
     for item in raw {
         if let Some(field) = &item.inline_secret {
-            findings.push(
-                Finding::new(
-                    FindingCategory::Provider,
-                    FindingKind::SecretInPlaintext,
-                    format!("{} holds a plaintext credential", item.decl.name),
-                    format!("{field} in {}.", item.decl.source.file),
-                    item.decl.source.clone(),
-                    Some(secrets::secret_remediation(
-                        Some(&item.decl.agent),
-                        &item.decl.source.file,
-                    )),
-                )
-                .about([item.decl.agent.clone()])
-                .targeting(FindingTarget::File {
-                    path: item
-                        .decl
-                        .source
-                        .path
-                        .clone()
-                        .unwrap_or_else(|| item.decl.source.file.clone()),
-                }),
-            );
+            let source = item
+                .secret_source
+                .clone()
+                .unwrap_or_else(|| item.decl.source.clone());
+            let key = (source.file.clone(), source.line, field.clone());
+            if !flagged.contains(&key) {
+                flagged.push(key);
+                findings.push(
+                    Finding::new(
+                        FindingCategory::Provider,
+                        FindingKind::SecretInPlaintext,
+                        format!("{} holds a plaintext credential", item.decl.name),
+                        format!("{field} in {}.", source.file),
+                        source.clone(),
+                        Some(secrets::secret_remediation(
+                            Some(&item.decl.agent),
+                            &source.file,
+                        )),
+                    )
+                    .about([item.decl.agent.clone()])
+                    .targeting(FindingTarget::File {
+                        path: source.path.clone().unwrap_or_else(|| source.file.clone()),
+                    }),
+                );
+            }
         }
+        if item.secret_only {
+            continue;
+        }
+        let id = item.provider_id.clone();
         let decl = item.decl;
-        let key = (
-            decl.agent.clone(),
-            group_key(&decl),
-            decl.name.to_lowercase(),
-        );
         if let Some(existing) = out
             .iter_mut()
-            .find(|d| (d.agent.clone(), group_key(d), d.name.to_lowercase()) == key)
+            .find(|d| same_declaration(d, &decl, id.as_deref()))
         {
+            let existing = &mut existing.decl;
             existing.active = existing.active || decl.active;
-            if existing.auth == ProviderAuth::Unknown && decl.auth != ProviderAuth::Unknown {
+            if more_specific_auth(existing.auth, decl.auth) {
                 existing.auth = decl.auth;
                 existing.auth_ref = decl.auth_ref.clone();
             }
-            if decl.endpoint.is_some() {
+            // The first declaration read wins the endpoint: gptme's
+            // config.local.toml is read over config.toml, and its config
+            // declarations over its credentials store. A later declaration
+            // only fills an endpoint-less row and names it.
+            if existing.endpoint.is_none() && decl.endpoint.is_some() {
+                existing.name = decl.name.clone();
                 existing.endpoint = decl.endpoint.clone();
             }
             for field in &decl.redacted {
@@ -297,15 +375,50 @@ pub(in crate::providers) fn dedupe(
                 }
             }
         } else {
-            out.push(decl);
+            out.push(Raw {
+                inline_secret: None,
+                provider_id: id,
+                secret_only: false,
+                secret_source: None,
+                decl,
+            });
         }
     }
     // After merging, so the normalised form is the final declaration: every
     // field, redacted field and endpoint the row actually carries.
-    for decl in &mut out {
+    let mut declarations: Vec<ProviderDeclaration> = out.into_iter().map(|r| r.decl).collect();
+    for decl in &mut declarations {
         decl.normalised = Some(normalised_declaration(decl));
     }
-    out
+    declarations
+}
+
+/// Whether `candidate` says more about auth than `existing`: an unknown auth,
+/// or a local endpoint assumed to need none, gives way to a declared one (a
+/// stored key in `credentials.toml`, an env var, a sign-in).
+fn more_specific_auth(existing: ProviderAuth, candidate: ProviderAuth) -> bool {
+    let weak = |auth: ProviderAuth| matches!(auth, ProviderAuth::Unknown | ProviderAuth::None);
+    weak(existing) && !weak(candidate)
+}
+
+/// Whether two declarations describe the same provider for one agent: the
+/// same endpoint and name, or the same declared id across the agent's files
+/// (a gptme selection or `credentials.toml` entry naming a provider declared
+/// in the sibling config file, including a `config.local.toml` override of
+/// its `base_url`).
+fn same_declaration(existing: &Raw, decl: &ProviderDeclaration, id: Option<&str>) -> bool {
+    if existing.decl.agent != decl.agent {
+        return false;
+    }
+    if group_key(&existing.decl) == group_key(decl)
+        && existing.decl.name.to_lowercase() == decl.name.to_lowercase()
+    {
+        return true;
+    }
+    matches!(
+        (existing.provider_id.as_deref(), id),
+        (Some(a), Some(b)) if a.to_lowercase() == b.to_lowercase()
+    )
 }
 
 /// The identity a declaration groups under: its endpoint, or its name when

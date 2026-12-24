@@ -70,9 +70,38 @@ impl ProviderReadout {
 
 /// A declaration before grouping, with the one fact grouping does not keep:
 /// whether an inline credential was found in plaintext.
+#[derive(Debug)]
 struct Raw {
     decl: ProviderDeclaration,
     inline_secret: Option<String>,
+    /// The provider id as the declaring file wrote it. Dedupe matches on it
+    /// across an agent's files before display names are applied, so a
+    /// selection-only row in one file joins the declaration in another.
+    provider_id: Option<String>,
+    /// Raise the plaintext-credential finding but emit no row: a gptme
+    /// `[[providers]]` entry shadowed by a built-in provider is ignored by
+    /// gptme, yet a key written in it is still on disk.
+    secret_only: bool,
+    /// Where the plaintext credential itself sits when it is not at the
+    /// declaration's line (a gptme `[env]` key in the merged sibling file).
+    secret_source: Option<Provenance>,
+}
+
+/// One gptme config file, held so the pipeline can merge the local override
+/// (`config.local.toml`) over the base (`config.toml`) before reading.
+pub(in crate::providers) struct GptmeConfig {
+    pub raw: String,
+    pub path: std::path::PathBuf,
+    pub display: String,
+    pub agent: &'static str,
+    pub label: &'static str,
+}
+
+impl Raw {
+    fn with_id(mut self, id: &str) -> Self {
+        self.provider_id = Some(id.to_string());
+        self
+    }
 }
 
 #[derive(Debug)]
@@ -95,6 +124,8 @@ fn read_source(
     match format {
         ProviderFormat::CodexToml => read_codex(agent, raw, path, display, auth_path),
         ProviderFormat::VibeToml => read_vibe(agent, raw, path, display),
+        ProviderFormat::GptmeToml => read_gptme(agent, raw, path, display),
+        ProviderFormat::GptmeCredentialsToml => read_gptme_credentials(agent, raw, path, display),
         ProviderFormat::OpenCodeJson => {
             let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
             let auth = auth_store_types(auth_path);
