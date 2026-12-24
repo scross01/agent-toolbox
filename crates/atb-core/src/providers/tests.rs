@@ -474,6 +474,45 @@ fn goose_active_provider_reads_the_current_and_legacy_keys() {
         .map(|d| d.decl.name.as_str())
         .collect();
     assert_eq!(active, ["OpenRouter"]);
+
+    // The file's spelling need not byte-match the providers map key; only the
+    // provider identity does.
+    let mixed_case = "active_provider: Inception\nproviders:\n  inception:\n    enabled: true\n";
+    let doc: Value = serde_yaml_ng::from_str(mixed_case).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        mixed_case,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["Inception"]);
+
+    // A providers id may carry a separator a <PROVIDER>_HOST key cannot (the
+    // parser keeps only alphanumerics there); the two still resolve to the
+    // same squashed identity, so the endpoint lands.
+    let mixed_spelling = "providers:\n  my-provider:\n    enabled: true\nMYPROVIDER_HOST: https://custom.example/v1\n";
+    let doc: Value = serde_yaml_ng::from_str(mixed_spelling).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        mixed_spelling,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    assert!(
+        decls
+            .iter()
+            .any(|d| d.decl.endpoint == normalize_endpoint("https://custom.example/v1")),
+        "the host endpoint is found despite the spelling mismatch"
+    );
 }
 
 #[test]

@@ -612,6 +612,41 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Windows has no bundle or desktop-entry signal, so the goose row still
+    /// reports a desktop surface (the app exists there) but it grounds against
+    /// the CLI's roots and never invents an installation.
+    #[test]
+    fn goose_reports_a_desktop_surface_on_windows() {
+        let mut def = registry::agent("goose")
+            .expect("goose is a registry agent")
+            .clone();
+        // Keep the host PATH out of the test, as the config-only case does.
+        def.bins = &["~/.no-such-goose-bin"];
+        let dir = std::env::temp_dir().join(format!("atb-detect-goose-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Windows);
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert!(desktop.binary.is_none());
+            assert_eq!(desktop.state, cli.state);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn root(exists: bool) -> RootInfo {
         RootInfo {
             path: "~/.thing".into(),

@@ -81,37 +81,52 @@ pub(in crate::providers) fn read_goose(
     }
 
     // Current configs name the selected provider with `active_provider`;
-    // `GOOSE_PROVIDER` is the legacy flat key (and the environment variable
-    // that overrides the file).
+    // `GOOSE_PROVIDER` is the legacy flat key in older configs.
     let active_id = root
         .get("active_provider")
         .and_then(Value::as_str)
         .or_else(|| root.get("GOOSE_PROVIDER").and_then(Value::as_str))
         .map(str::to_string);
-    let mut declared: BTreeMap<String, ()> = BTreeMap::new();
+    // Declared providers are keyed by their squashed identity so the same
+    // provider spelled differently (case, separators) in `providers:`, a host
+    // key and `active_provider` is still one provider, not three.
+    let mut declared: BTreeMap<String, String> = BTreeMap::new();
+    let mut declare = |id: &str| {
+        declared.entry(squash(id)).or_insert_with(|| id.to_string());
+    };
     if let Some(providers) = root.get("providers").and_then(Value::as_object) {
         for id in providers.keys() {
-            declared.insert(id.clone(), ());
+            declare(id);
         }
     }
     for id in hosts.keys() {
-        declared.entry(id.clone()).or_insert(());
+        declare(id);
     }
     if let Some(id) = &active_id {
-        declared.entry(id.clone()).or_insert(());
+        declare(id);
     }
 
-    for id in declared.into_keys() {
-        let active = active_id.as_deref() == Some(id.as_str());
-        // Goose spells the Z.ai env prefix ZHIPU while custom providers
-        // carry zai in their id; the alias joins the two spellings.
-        let host = hosts.get(&id).or_else(|| {
-            if squash(&id).contains("zai") {
-                hosts.get("zhipu")
-            } else {
-                None
-            }
-        });
+    for (_, id) in declared {
+        // Match case-insensitively (ignoring separators) so `active_provider`
+        // never has to byte-match the `providers:` key's spelling.
+        let active = active_id
+            .as_deref()
+            .is_some_and(|a| squash(a) == squash(&id));
+        // Host keys are lowercased but keep their separators, so look them up
+        // by squashed identity to match the declared set's keying.
+        let host = hosts
+            .iter()
+            .find(|(key, _)| squash(key) == squash(&id))
+            .map(|(_, value)| value)
+            .or_else(|| {
+                // Goose spells the Z.ai env prefix ZHIPU while custom providers
+                // carry zai in their id; the alias joins the two spellings.
+                if squash(&id).contains("zai") {
+                    hosts.get("zhipu")
+                } else {
+                    None
+                }
+            });
         let endpoint = host
             .and_then(|host| normalize_endpoint(host))
             .or_else(|| canonical_endpoint(&id).map(str::to_string));
