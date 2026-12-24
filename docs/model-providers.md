@@ -79,7 +79,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | deepseek-harness | `~/.dsh/settings.yaml` | `llm-pi-ai.providers`, `llm-deepseek` |
 | factory | `~/.factory/settings.json` | `customModels[]` with `baseUrl` |
 | forge | `~/.forge/.forge.toml` | `[[providers]]` with `id` + `url` |
-| goose | `~/.config/goose/config.yaml` (+ `custom_providers/*.json`) | `GOOSE_PROVIDER`, `providers:`, `<X>_HOST` |
+| goose | `~/.config/goose/config.yaml` (+ `custom_providers/*.json`) | `active_provider` (legacy `GOOSE_PROVIDER`), `providers:`, `<X>_HOST` |
 | gptme | `~/.config/gptme/config.toml` | `[[providers]]` with `base_url` |
 | grok | `~/.grok/config.toml` | `[model_providers.*]` and `[model.*]` |
 | hermes | `~/.hermes/config.yaml` | `model.{provider, base_url}` (the active provider, even when the `providers:` map does not list it), `providers.<id>.api` |

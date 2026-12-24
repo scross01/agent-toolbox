@@ -436,6 +436,46 @@ fn codex_custom_provider_and_selection_read() {
     assert!(decl.active);
 }
 
+/// Current Goose configs name the selected provider with `active_provider`;
+/// older configs use the flat `GOOSE_PROVIDER` key. Both must mark the active
+/// provider, and `active_provider` wins when both are present.
+#[test]
+fn goose_active_provider_reads_the_current_and_legacy_keys() {
+    let current = "active_provider: inception\nproviders:\n  inception:\n    enabled: true\n  openrouter:\n    enabled: true\n";
+    let doc: Value = serde_yaml_ng::from_str(current).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        current,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["Inception"]);
+
+    let legacy = "GOOSE_PROVIDER: openrouter\n";
+    let doc: Value = serde_yaml_ng::from_str(legacy).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        legacy,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["OpenRouter"]);
+}
+
 #[test]
 fn vibe_marks_the_active_provider_from_its_model() {
     let raw = "active_model = \"m1\"\n\n[[providers]]\nname = \"mistral\"\napi_base = \"https://api.mistral.ai/v1\"\napi_key_env_var = \"MISTRAL_API_KEY\"\napi_style = \"openai\"\n\n[[models]]\nname = \"m1\"\nprovider = \"mistral\"\n";

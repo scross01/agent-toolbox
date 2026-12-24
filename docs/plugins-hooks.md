@@ -56,7 +56,7 @@ agent reads that path, not that it has no plugin system.
 | plugins | aider-desk | `~/.aider-desk/extensions/` | directory |
 | plugins | mimocode | `~/.config/mimocode/mimocode.json(c)` | `plugin` array |
 | plugins | mimocode | `~/.config/mimocode/plugins/` | directory |
-| plugins | goose | `~/.config/goose/config.yaml`, Windows `%APPDATA%\Block\goose\config.yaml` | `extensions` map |
+| plugins | goose | `~/.config/goose/config.yaml`, Windows `%APPDATA%\Block\goose\config\config.yaml` | `extensions` map |
 | plugins | vibe | `~/.vibe/config.toml` | `enabled_plugins` allow-list, `disabled_plugins` deny-list |
 | plugins | vibe | `~/.vibe/plugins/` | directory |
 | plugins | gptme | `~/.config/gptme/config.toml` | `plugins.enabled` allow-list |

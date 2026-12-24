@@ -80,9 +80,13 @@ pub(in crate::providers) fn read_goose(
         }
     }
 
+    // Current configs name the selected provider with `active_provider`;
+    // `GOOSE_PROVIDER` is the legacy flat key (and the environment variable
+    // that overrides the file).
     let active_id = root
-        .get("GOOSE_PROVIDER")
+        .get("active_provider")
         .and_then(Value::as_str)
+        .or_else(|| root.get("GOOSE_PROVIDER").and_then(Value::as_str))
         .map(str::to_string);
     let mut declared: BTreeMap<String, ()> = BTreeMap::new();
     if let Some(providers) = root.get("providers").and_then(Value::as_object) {

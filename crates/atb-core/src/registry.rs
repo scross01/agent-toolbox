@@ -21,7 +21,7 @@
 //! builds a table from one directory for the test seam.
 
 use crate::model::AgentKind;
-use crate::platform::{linux, macos, windows, ScanPath};
+use crate::platform::{linux, macos, unix, windows, ScanPath};
 use std::sync::{Arc, OnceLock, RwLock};
 
 #[derive(Clone)]
@@ -321,6 +321,16 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
             linux(".local/share/com.github.githubapp"),
             windows("AppData/Roaming/com.github.githubapp"),
         ],
+    ),
+    // The Goose desktop app shares ~/.config/goose with the CLI, declared on
+    // the agent above. Goose's XDG data and state directories hold sessions,
+    // logs and caches; the CLI and desktop both write there. They are declared
+    // as the desktop surface's roots so a desktop app without a bundle or
+    // entry still shows its data. Goose uses the XDG locations on macOS and
+    // Linux, and no Windows equivalent is documented.
+    (
+        "goose",
+        &[unix(".local/share/goose"), unix(".local/state/goose")],
     ),
 ];
 
@@ -1701,6 +1711,72 @@ mod tests {
         assert_eq!(mcp.len(), 1, "the shared Copilot MCP source stays single");
         assert_eq!(mcp[0].owners, ["copilot"]);
         assert!(super::shared_readers("~/.agents/skills").contains(&"copilot"));
+    }
+
+    /// The Goose desktop app shares `~/.config/goose` with the CLI, so it is
+    /// the desktop surface of the single `goose` row, not a second agent.
+    #[test]
+    fn goose_desktop_app_is_declared_on_the_goose_row() {
+        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "goose").collect();
+        assert_eq!(rows.len(), 1, "one goose row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "Goose");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.app, "Goose");
+        assert_eq!(def.linux_app, "Goose");
+        assert_eq!(
+            AGENTS.iter().filter(|other| other.app == def.app).count(),
+            1,
+            "only goose claims the Goose bundle"
+        );
+        assert_eq!(
+            AGENTS
+                .iter()
+                .filter(|other| other.linux_app == def.linux_app)
+                .count(),
+            1,
+            "only goose claims the Goose desktop entry"
+        );
+        assert!(def.bins.contains(&"goose"));
+        let shared = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".config/goose")
+            .expect("the shared ~/.config/goose root stays on the row");
+        assert!(shared.applies_to(Os::Macos));
+        assert!(shared.applies_to(Os::Linux));
+        assert!(!shared.applies_to(Os::Windows));
+        assert!(
+            def.roots
+                .iter()
+                .any(|root| root.raw == "AppData/Roaming/Block/goose"
+                    && root.applies_to(Os::Windows)),
+            "the Windows config root stays declared"
+        );
+
+        let desktop = super::desktop_roots("goose");
+        assert_eq!(desktop.len(), 2);
+        for raw in [".local/share/goose", ".local/state/goose"] {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing goose desktop root {raw}"));
+            assert!(spec.applies_to(Os::Macos));
+            assert!(spec.applies_to(Os::Linux));
+            assert!(!spec.applies_to(Os::Windows));
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+        assert!(
+            !desktop.iter().any(|spec| spec.raw == ".config/goose"),
+            "the shared config root stays on the agent, not in DESKTOP_ROOTS"
+        );
+        assert!(
+            !AGENTS.iter().any(|def| def.id == "goose-desktop"),
+            "the app must not get a second agent row"
+        );
     }
 
     /// `BRAND_FOR_AGENT` in the UI is keyed by agent id, so a typo there leaves an
