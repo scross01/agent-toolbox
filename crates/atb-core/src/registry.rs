@@ -1918,6 +1918,32 @@ mod tests {
         }
     }
 
+    /// Goose's Windows plugin config sits under `config/`, inside the
+    /// declared Windows root, and matches the provider and MCP sources.
+    #[test]
+    fn goose_windows_plugin_source_is_under_the_config_directory() {
+        let sources: Vec<_> = PLUGIN_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["goose"] && source.path.applies_to(Os::Windows))
+            .collect();
+        assert_eq!(sources.len(), 1, "one Goose plugin source on Windows");
+        assert_eq!(
+            sources[0].path.raw,
+            "AppData/Roaming/Block/goose/config/config.yaml"
+        );
+        assert!(
+            declared_roots_of(&super::tables(), "goose", Os::Windows)
+                .iter()
+                .any(|root| paths::root(sources[0].path.raw).starts_with(paths::root(root))),
+            "the plugin path is under a declared goose root"
+        );
+        let provider = super::PROVIDER_SOURCES
+            .iter()
+            .find(|source| source.path.applies_to(Os::Windows) && source.agent == "goose")
+            .expect("the Goose Windows provider source");
+        assert_eq!(provider.path.raw, sources[0].path.raw);
+    }
+
     /// The shared Copilot plugin store stays owned by `copilot`; `vscode` owns
     /// only its own plugin manifest and is not a shared reader of Copilot files.
     #[test]

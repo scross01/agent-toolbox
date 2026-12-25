@@ -532,6 +532,43 @@ fn goose_active_provider_reads_the_current_and_legacy_keys() {
         .collect();
     assert_eq!(active, ["OpenRouter"]);
 
+    // When both keys are present, `active_provider` wins over the legacy key.
+    let both = "active_provider: inception\nGOOSE_PROVIDER: openrouter\nproviders:\n  inception:\n    enabled: true\n  openrouter:\n    enabled: true\n";
+    let doc: Value = serde_yaml_ng::from_str(both).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        both,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["Inception"]);
+
+    // An empty `active_provider` is unset, not a selection that hides the
+    // legacy key.
+    let empty_current = "active_provider: \"\"\nGOOSE_PROVIDER: openrouter\n";
+    let doc: Value = serde_yaml_ng::from_str(empty_current).expect("yaml");
+    let decls = read_goose(
+        "goose",
+        &doc,
+        empty_current,
+        std::path::Path::new("/x/config.yaml"),
+        "~/.config/goose/config.yaml",
+    )
+    .expect("goose reads");
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["OpenRouter"]);
+
     // The file's spelling need not byte-match the providers map key; only the
     // provider identity does.
     let mixed_case = "active_provider: Inception\nproviders:\n  inception:\n    enabled: true\n";
@@ -569,6 +606,54 @@ fn goose_active_provider_reads_the_current_and_legacy_keys() {
             .iter()
             .any(|d| d.decl.endpoint == normalize_endpoint("https://custom.example/v1")),
         "the host endpoint is found despite the spelling mismatch"
+    );
+}
+
+/// Goose's `active_provider` may name a custom provider defined in
+/// `custom_providers/*.json` rather than an entry in `providers:`. That custom
+/// row is the active one, and the config does not declare a second row for the
+/// same identity.
+#[test]
+fn goose_active_provider_can_name_a_custom_provider() {
+    let dir =
+        std::env::temp_dir().join(format!("atb-providers-goose-custom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let custom = dir.join("custom_providers");
+    std::fs::create_dir_all(&custom).unwrap();
+    std::fs::write(
+        custom.join("inception.json"),
+        "{\"name\":\"inception\",\"display_name\":\"Inception\",\"base_url\":\"https://inception.example/v1\"}\n",
+    )
+    .unwrap();
+    let config = dir.join("config.yaml");
+    let raw = "active_provider: inception\nproviders:\n  openrouter:\n    enabled: true\n";
+    let doc: Value = serde_yaml_ng::from_str(raw).expect("yaml");
+    let decls = read_goose("goose", &doc, raw, &config, "~/.config/goose/config.yaml")
+        .expect("goose reads");
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|d| d.decl.active)
+        .map(|d| d.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["Inception"]);
+    let inception = decls
+        .iter()
+        .find(|d| d.decl.name == "Inception")
+        .expect("the custom provider row");
+    assert!(inception.decl.active);
+    assert_eq!(
+        inception.decl.endpoint.as_deref(),
+        normalize_endpoint("https://inception.example/v1").as_deref()
+    );
+    assert!(
+        decls
+            .iter()
+            .filter(|d| d.decl.name.eq_ignore_ascii_case("inception"))
+            .count()
+            == 1,
+        "one row for the custom provider identity"
     );
 }
 

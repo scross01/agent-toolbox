@@ -14,6 +14,25 @@ pub(in crate::providers) fn read_goose(
     };
     let mut out: Vec<Raw> = Vec::new();
 
+    // Current configs name the selected provider with `active_provider`;
+    // `GOOSE_PROVIDER` is the legacy flat key in older configs. An empty value
+    // means unset, so it falls back to the legacy key.
+    let active_id = root
+        .get("active_provider")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            root.get("GOOSE_PROVIDER")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+        })
+        .map(str::to_string);
+
+    // Squashed identities of the custom providers read below. The active
+    // provider may name one of them; that row is marked active here and the
+    // config loop skips its identity so it is not declared a second time.
+    let mut custom_ids: Vec<String> = Vec::new();
+
     // Custom providers are their own files beside the config.
     if let Some(dir) = path.parent().map(|dir| dir.join("custom_providers")) {
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -34,6 +53,11 @@ pub(in crate::providers) fn read_goose(
                     continue;
                 };
                 let label = str_field(&obj, &["display_name", "name"]).unwrap_or(name);
+                let active = active_id
+                    .as_deref()
+                    .is_some_and(|id| squash(id) == squash(name) || squash(id) == squash(label));
+                custom_ids.push(squash(name));
+                custom_ids.push(squash(label));
                 let declared = str_field(&obj, &["base_url", "baseUrl", "api_url"]);
                 let endpoint =
                     endpoint_for(label, declared).or_else(|| endpoint_for(name, declared));
@@ -52,7 +76,7 @@ pub(in crate::providers) fn read_goose(
                         },
                     },
                     env_var.map(str::to_string),
-                    false,
+                    active,
                     provenance(&crate::paths::display(&file), &file, line),
                     Vec::new(),
                     snippet,
@@ -80,19 +104,16 @@ pub(in crate::providers) fn read_goose(
         }
     }
 
-    // Current configs name the selected provider with `active_provider`;
-    // `GOOSE_PROVIDER` is the legacy flat key in older configs.
-    let active_id = root
-        .get("active_provider")
-        .and_then(Value::as_str)
-        .or_else(|| root.get("GOOSE_PROVIDER").and_then(Value::as_str))
-        .map(str::to_string);
     // Declared providers are keyed by their squashed identity so the same
     // provider spelled differently (case, separators) in `providers:`, a host
     // key and `active_provider` is still one provider, not three.
     let mut declared: BTreeMap<String, String> = BTreeMap::new();
     let mut declare = |id: &str| {
-        declared.entry(squash(id)).or_insert_with(|| id.to_string());
+        let key = squash(id);
+        if custom_ids.contains(&key) {
+            return;
+        }
+        declared.entry(key).or_insert_with(|| id.to_string());
     };
     if let Some(providers) = root.get("providers").and_then(Value::as_object) {
         for id in providers.keys() {
