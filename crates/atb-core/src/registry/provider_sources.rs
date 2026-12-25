@@ -43,9 +43,9 @@ pub enum ProviderFormat {
     /// Gemini-family settings JSON: `security.auth.selectedType` names the
     /// sign-in, and `model.name` the selection.
     GeminiSettings,
-    /// Goose YAML: `GOOSE_PROVIDER`/`GOOSE_MODEL`, a `providers:` map of the
-    /// configured ones, `<PROVIDER>_HOST` endpoints, and custom providers in
-    /// `custom_providers/*.json` beside the file.
+    /// Goose YAML: `active_provider` (with legacy `GOOSE_PROVIDER`), a
+    /// `providers:` map of the configured ones, `<PROVIDER>_HOST` endpoints,
+    /// and custom providers in `custom_providers/*.json` beside the file.
     GooseYaml,
     /// Pi's `models.json`: a `providers` map with `baseUrl`, `api`, `apiKey`
     /// and `models`; the sibling `auth.json` says how each key is supplied.

@@ -169,14 +169,17 @@ pub const AGENTS: &[AgentDef] = &[
         kind: AgentKind::Cli,
         bins: &["goose"],
         // ~/.goose is the older skills directory; both are Goose's own. Windows
-        // keeps the app's config under %APPDATA%\Block\goose.
+        // keeps the app's config under %APPDATA%\Block\goose. The desktop app
+        // shares ~/.config/goose with the CLI; its macOS bundle and Linux
+        // entry are both `Goose`, and its XDG data and state dirs are in
+        // DESKTOP_ROOTS.
         roots: &[
             unix(".config/goose"),
             windows("AppData/Roaming/Block/goose"),
             common(".goose"),
         ],
-        app: "",
-        linux_app: "",
+        app: "Goose",
+        linux_app: "Goose",
     },
     AgentDef {
         id: "augment",

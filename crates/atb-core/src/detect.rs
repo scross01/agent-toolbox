@@ -496,6 +496,157 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The Goose desktop app is the desktop surface of the shared `goose` row:
+    /// a macOS bundle or Linux `Name=Goose` entry installs it, while a home
+    /// with only the shared `~/.config/goose` stays config-only.
+    #[test]
+    fn goose_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("goose").expect("goose is a registry agent");
+
+        // macOS: the Goose.app bundle in the applications directory.
+        let dir = std::env::temp_dir().join(format!("atb-detect-goose-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("Goose.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Goose</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Goose"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("Goose.app")));
+            assert!(desktop
+                .roots
+                .iter()
+                .any(|root| root.path == "~/.local/share/goose"));
+            assert!(desktop
+                .roots
+                .iter()
+                .any(|root| root.path == "~/.local/state/goose"));
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.iter().any(|root| root.path == "~/.config/goose"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: visible desktop entry named Goose.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-goose-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("goose.desktop"),
+            "[Desktop Entry]\nName=Goose\nExec=/usr/lib/goose/Goose %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("goose.desktop")));
+            assert_eq!(desktop.roots.len(), 2);
+            assert!(desktop
+                .roots
+                .iter()
+                .all(|root| root.path != "~/.config/goose"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Config only: the shared ~/.config/goose does not install the desktop
+        // surface. `bins` is redirected to a missing path only to keep the
+        // host PATH out of the test; the real row still declares `goose`.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-goose-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/goose")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(home.join(".config/goose/config.yaml"), "extensions: {}\n").unwrap();
+        let mut config_only = def.clone();
+        config_only.bins = &["~/.no-such-goose-bin"];
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&config_only, None, &catalog, &apps, Os::Linux);
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert_eq!(cli.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_ne!(desktop.state, InstallState::Installed);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Windows has no bundle or desktop-entry signal, so the goose row still
+    /// reports a desktop surface (the app exists there) but it grounds against
+    /// the CLI's roots and never invents an installation.
+    #[test]
+    fn goose_reports_a_desktop_surface_on_windows() {
+        let mut def = registry::agent("goose")
+            .expect("goose is a registry agent")
+            .clone();
+        // Keep the host PATH out of the test, as the config-only case does.
+        def.bins = &["~/.no-such-goose-bin"];
+        let dir = std::env::temp_dir().join(format!("atb-detect-goose-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Windows);
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert!(desktop.binary.is_none());
+            assert_eq!(desktop.state, cli.state);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The gptme desktop app is the desktop surface of the shared `gptme` row:
     /// the macOS bundle and Linux desktop entry install it, Windows uses the
     /// app-config directory, and a config-only ~/.config/gptme stays config-only.

@@ -290,7 +290,7 @@ pub const PLUGIN_SOURCES: &[PluginSource] = &[
         "Goose"
     ),
     source!(
-        windows("AppData/Roaming/Block/goose/config.yaml"),
+        windows("AppData/Roaming/Block/goose/config/config.yaml"),
         PluginFormat::YamlMap,
         &["extensions"],
         &["goose"],

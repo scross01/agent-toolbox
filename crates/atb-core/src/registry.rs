@@ -21,7 +21,7 @@
 //! builds a table from one directory for the test seam.
 
 use crate::model::AgentKind;
-use crate::platform::{linux, macos, windows, ScanPath};
+use crate::platform::{linux, macos, unix, windows, ScanPath};
 use std::sync::{Arc, OnceLock, RwLock};
 
 #[derive(Clone)]
@@ -322,6 +322,16 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
             linux(".local/share/com.github.githubapp"),
             windows("AppData/Roaming/com.github.githubapp"),
         ],
+    ),
+    // The Goose desktop app shares ~/.config/goose with the CLI, declared on
+    // the agent above. Goose's XDG data and state directories hold sessions,
+    // logs and caches; the CLI and desktop both write there. They are declared
+    // as the desktop surface's roots so a desktop app without a bundle or
+    // entry still shows its data. Goose uses the XDG locations on macOS and
+    // Linux, and no Windows equivalent is documented.
+    (
+        "goose",
+        &[unix(".local/share/goose"), unix(".local/state/goose")],
     ),
     // The gptme desktop app is a Tauri app (identifier org.gptme.tauri) that
     // runs the same gptme-server and reads ~/.config/gptme, declared on the
@@ -1718,6 +1728,72 @@ mod tests {
         assert!(super::shared_readers("~/.agents/skills").contains(&"copilot"));
     }
 
+    /// The Goose desktop app shares `~/.config/goose` with the CLI, so it is
+    /// the desktop surface of the single `goose` row, not a second agent.
+    #[test]
+    fn goose_desktop_app_is_declared_on_the_goose_row() {
+        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "goose").collect();
+        assert_eq!(rows.len(), 1, "one goose row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "Goose");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.app, "Goose");
+        assert_eq!(def.linux_app, "Goose");
+        assert_eq!(
+            AGENTS.iter().filter(|other| other.app == def.app).count(),
+            1,
+            "only goose claims the Goose bundle"
+        );
+        assert_eq!(
+            AGENTS
+                .iter()
+                .filter(|other| other.linux_app == def.linux_app)
+                .count(),
+            1,
+            "only goose claims the Goose desktop entry"
+        );
+        assert!(def.bins.contains(&"goose"));
+        let shared = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".config/goose")
+            .expect("the shared ~/.config/goose root stays on the row");
+        assert!(shared.applies_to(Os::Macos));
+        assert!(shared.applies_to(Os::Linux));
+        assert!(!shared.applies_to(Os::Windows));
+        assert!(
+            def.roots
+                .iter()
+                .any(|root| root.raw == "AppData/Roaming/Block/goose"
+                    && root.applies_to(Os::Windows)),
+            "the Windows config root stays declared"
+        );
+
+        let desktop = super::desktop_roots("goose");
+        assert_eq!(desktop.len(), 2);
+        for raw in [".local/share/goose", ".local/state/goose"] {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing goose desktop root {raw}"));
+            assert!(spec.applies_to(Os::Macos));
+            assert!(spec.applies_to(Os::Linux));
+            assert!(!spec.applies_to(Os::Windows));
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+        assert!(
+            !desktop.iter().any(|spec| spec.raw == ".config/goose"),
+            "the shared config root stays on the agent, not in DESKTOP_ROOTS"
+        );
+        assert!(
+            !AGENTS.iter().any(|def| def.id == "goose-desktop"),
+            "the app must not get a second agent row"
+        );
+    }
+
     /// The gptme desktop app shares the CLI config but adds its own Tauri
     /// app-config directory, so the row declares both install signals and the
     /// app-only data root without duplicating ~/.config/gptme.
@@ -1840,6 +1916,32 @@ mod tests {
                 "agent {id:?} points at mark {mark:?}, which agent-marks.ts does not declare"
             );
         }
+    }
+
+    /// Goose's Windows plugin config sits under `config/`, inside the
+    /// declared Windows root, and matches the provider and MCP sources.
+    #[test]
+    fn goose_windows_plugin_source_is_under_the_config_directory() {
+        let sources: Vec<_> = PLUGIN_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["goose"] && source.path.applies_to(Os::Windows))
+            .collect();
+        assert_eq!(sources.len(), 1, "one Goose plugin source on Windows");
+        assert_eq!(
+            sources[0].path.raw,
+            "AppData/Roaming/Block/goose/config/config.yaml"
+        );
+        assert!(
+            declared_roots_of(&super::tables(), "goose", Os::Windows)
+                .iter()
+                .any(|root| paths::root(sources[0].path.raw).starts_with(paths::root(root))),
+            "the plugin path is under a declared goose root"
+        );
+        let provider = super::PROVIDER_SOURCES
+            .iter()
+            .find(|source| source.path.applies_to(Os::Windows) && source.agent == "goose")
+            .expect("the Goose Windows provider source");
+        assert_eq!(provider.path.raw, sources[0].path.raw);
     }
 
     /// The shared Copilot plugin store stays owned by `copilot`; `vscode` owns
