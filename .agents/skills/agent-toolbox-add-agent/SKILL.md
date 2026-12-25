@@ -19,8 +19,9 @@ Read before starting:
 
 ## 0. The shape you are adding to
 
-- `crates/atb-core/src/registry/agents.rs` — `AGENTS: &[AgentDef]`, one row per
-  product. Identity only.
+- `crates/atb-core/src/registry/agents.rs` — `HARNESSES: &[Harness]`, one row
+  per product: identity, detection signals, and the agent-scoped metadata
+  (`discontinued`, `desktop_roots`, `vendor_mcp_cli`, `usage_aliases`).
 - `crates/atb-core/src/registry/mcp_sources.rs` — `MCP_SOURCES`,
   `MCP_DB_SOURCES`, `MCP_BUNDLE_SOURCES`.
 - `crates/atb-core/src/registry/skill_sources.rs` — `SKILL_SOURCES`,
@@ -29,14 +30,14 @@ Read before starting:
   `ProviderFormat`.
 - `crates/atb-core/src/registry/plugin_sources.rs` and `hook_sources.rs` —
   `PLUGIN_SOURCES`, `HOOK_SOURCES`.
-- `crates/atb-core/src/registry.rs` — `SHARED_READERS`, `VENDOR_MCP_CLI`,
-  `DISCONTINUED`, and the registry consistency tests.
+- `crates/atb-core/src/registry.rs` — `SHARED_READERS`,
+  `USAGE_PROVIDER_ROWS`, and the registry consistency tests.
 - `ui/src/agent-mark.tsx` (`BRAND_FOR_AGENT`) and `ui/src/agent-marks.ts`
   (`BRAND_PATHS`) — the mark every agent must have.
 - `docs/mcps.md`, `docs/skills.md`, `docs/model-providers.md`,
   `docs/plugins-hooks.md` — the local reference docs.
 
-A source's `owners`/`agent` field must name an id in `AGENTS`; a registry test
+A source's `owners`/`agent` field must name an id in `HARNESSES`; a registry test
 fails otherwise. A path read by several products is declared **once** and the
 others go in `SHARED_READERS`.
 
@@ -84,12 +85,12 @@ For **every** surface in this skill (MCP, skills, providers, plugins, hooks,
 usage), the plan or PR must say either the source you add or one line why there
 is none. An omitted section reads as an oversight, not a decision.
 
-## 2. The agent row
+## 2. The harness entry
 
-Append to `AGENTS` in `crates/atb-core/src/registry/agents.rs`:
+Append to `HARNESSES` in `crates/atb-core/src/registry/agents.rs`:
 
 ```rust
-AgentDef {
+Harness {
     id: "vendor",              // lowercase; the id every source and the UI use
     name: "Vendor Product",    // display name
     kind: AgentKind::Desktop,   // Cli | Desktop | IdeExtension
@@ -97,6 +98,10 @@ AgentDef {
     roots: &[common(".vendor")],// config dirs, with platform helpers
     app: "Vendor",             // macOS bundle name without .app, or ""
     linux_app: "",             // verified Linux desktop-entry Name=, or ""
+    discontinued: false,       // true only for a vendor-retired product
+    desktop_roots: &[],        // desktop data roots that prove install / hold data
+    vendor_mcp_cli: None,      // Some("cli") only for a real `mcp` subcommand
+    usage_aliases: &[],        // Agents View label pairs targeting this id
 },
 ```
 
@@ -107,19 +112,17 @@ AgentDef {
   add a support directory just because the app writes there.
 - Detection is three independent signals (binary, config root, app bundle) and
   is reported per surface; an empty `bins` is normal for a launcher.
-- A discontinued product keeps its row; it is listed in `DISCONTINUED` and is
-  only reported while configuration exists.
-- `VENDOR_MCP_CLI` only when the vendor has a real `mcp` subcommand to delegate
+- A discontinued product keeps its row with `discontinued: true`, so it is only
+  reported while configuration exists.
+- `vendor_mcp_cli` only when the vendor has a real `mcp` subcommand to delegate
   to; verify the flags against `--help` before wiring it.
-
-Two more id-keyed tables decide what a new agent shows:
-
-- `DESKTOP_ROOTS` (same file) lists a desktop app's data roots when they prove
-  an install or hold readable data. Add them only for what you read or detect;
-  an encrypted support directory is not a root.
-- `USAGE_ALIASES` and `USAGE_PROVIDER_ROWS` map Agents View's labels to
-  registry ids. Add an alias only when Agents View is known to name this
-  product differently; a guessed alias misattributes another agent's sessions.
+- `desktop_roots` lists a desktop app's data roots when they prove an install or
+  hold readable data. Add them only for what you read or detect; an encrypted
+  support directory is not a root.
+- `usage_aliases` holds only the pairs whose target is this id; add an alias
+  only when Agents View is known to name this product differently, because a
+  guessed alias misattributes another agent's sessions. `USAGE_PROVIDER_ROWS`
+  in `registry.rs` is separate and covers one provider reading several rows.
   A registry test holds every alias to a real id, and a second test pins
   intentional shadowing of a registry id.
 
@@ -306,7 +309,7 @@ cargo test -p atb-core --test snapshot_contract
 ## 10. Checklist
 
 - [ ] Vendor docs read; URL and date recorded; every surface classified
-- [ ] `AgentDef` row with platform-correct roots, app bundle and no invented bin
+- [ ] `Harness` entry with platform-correct roots, app bundle, metadata and no invented bin
 - [ ] MCP sources / shared readers, or a documented encrypted-store limitation
 - [ ] Skills sources, shared readers, built-ins and toggles as applicable
 - [ ] Provider source + format + reader + redaction, and the docs count updated

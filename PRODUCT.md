@@ -266,7 +266,8 @@ CLI already knows how to find, or by shelling out to `agentsview … --json` whe
 a command covers the query. Agent Toolbox never opens
 `~/.agentsview/sessions.db`.
 
-**Harness names.** `registry::USAGE_ALIASES` declares the labels that mean an
+**Harness names.** `usage_aliases` on the `HARNESSES` entries in
+`crates/atb-core/src/registry/agents.rs` declares the labels that mean an
 existing agent (`kilo-legacy` → `kilo`, `open-code-review` → `opencode`,
 `augure-code` → `augure-cli`, `freebuff` → `freebuff-cli`,
 `freebuff-desktop` → `freebuff`, `vscode-copilot` → `vscode`,

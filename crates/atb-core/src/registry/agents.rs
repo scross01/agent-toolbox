@@ -1,12 +1,38 @@
-//! The agent registry: one row per harness, with the binaries, bundles and config
-//! roots that prove it is installed.
+//! One agent product: identity, detection signals, and the agent-scoped
+//! metadata that used to live in parallel side tables.
 
-use super::AgentDef;
 use crate::model::AgentKind;
-use crate::platform::{common, linux, macos, unix, windows};
+use crate::platform::{ScanPath, common, linux, macos, unix, windows};
 
-pub const AGENTS: &[AgentDef] = &[
-    AgentDef {
+#[derive(Clone)]
+pub struct Harness {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: AgentKind,
+    /// Executable names to resolve on `$PATH` and in Homebrew's `bin`, or the
+    /// path a vendor installs its binary at (`~/…`).
+    pub bins: &'static [&'static str],
+    /// Configuration directories, each tagged with the platforms it exists on;
+    /// a scan resolves only the ones for the machine it runs on.
+    pub roots: &'static [ScanPath],
+    /// macOS application bundle name, without `.app`.
+    pub app: &'static str,
+    /// The `Name=` of the verified Linux desktop entry that launches the app,
+    /// empty when none. Linux has no application bundle, so this is the desktop
+    /// surface's install signal there; see `desktop::Catalog`.
+    pub linux_app: &'static str,
+    /// Product retired by its vendor; reported only while config exists.
+    pub discontinued: bool,
+    /// Desktop-app data roots that prove install / hold readable data.
+    pub desktop_roots: &'static [ScanPath],
+    /// A real `mcp` subcommand to delegate to, when the vendor ships one.
+    pub vendor_mcp_cli: Option<&'static str>,
+    /// Agents View session names that resolve to this row.
+    pub usage_aliases: &'static [(&'static str, &'static str)],
+}
+
+pub const HARNESSES: &[Harness] = &[
+    Harness {
         id: "claude",
         name: "Claude Code",
         kind: AgentKind::Cli,
@@ -14,8 +40,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".claude")],
         app: "Claude",
         linux_app: "",
+        discontinued: false,
+        // Claude Code reads ~/.claude.json; the Claude app has its own file.
+        desktop_roots: &[
+            macos("Library/Application Support/Claude"),
+            windows("AppData/Roaming/Claude"),
+        ],
+        vendor_mcp_cli: Some("claude"),
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "codex",
         name: "Codex",
         kind: AgentKind::Cli,
@@ -23,8 +57,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".codex")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: Some("codex"),
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "opencode",
         name: "OpenCode",
         kind: AgentKind::Cli,
@@ -42,8 +80,12 @@ pub const AGENTS: &[AgentDef] = &[
         // directory holds window state, drafts and onboarding — so it declares
         // no desktop root.
         linux_app: "OpenCode",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("open-code-review", "opencode")],
     },
-    AgentDef {
+    Harness {
         id: "zot",
         name: "Zot",
         kind: AgentKind::Cli,
@@ -57,8 +99,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "kilo",
         name: "Kilo",
         kind: AgentKind::Cli,
@@ -69,8 +115,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".config/kilo"), common(".kilocode"), common(".kilo")],
         app: "Kilo",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[macos("Library/Application Support/Kilo Desktop")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("kilo-legacy", "kilo")],
     },
-    AgentDef {
+    Harness {
         id: "crush",
         name: "Charm Crush",
         kind: AgentKind::Cli,
@@ -85,8 +135,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "vibe",
         name: "Mistral Vibe",
         kind: AgentKind::Cli,
@@ -94,8 +148,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".vibe")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "poolside",
         name: "Poolside",
         kind: AgentKind::Cli,
@@ -103,10 +161,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/poolside")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Retired by its vendor. Kept for leftover configuration only; see
     // `discontinued`.
-    AgentDef {
+    Harness {
         id: "continue",
         name: "Continue",
         kind: AgentKind::Cli,
@@ -114,8 +176,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".continue")],
         app: "",
         linux_app: "",
+        discontinued: true,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "ollama",
         name: "Ollama",
         kind: AgentKind::Cli,
@@ -123,11 +189,15 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".ollama")],
         app: "Ollama",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // GitHub Copilot is built on Copilot CLI; the CLI and the desktop app share
-    // ~/.copilot. The app's own data dir is in DESKTOP_ROOTS for its bundled
+    // ~/.copilot. The app's own data dir is in `desktop_roots` for its bundled
     // skills. The display name covers both surfaces.
-    AgentDef {
+    Harness {
         id: "copilot",
         name: "GitHub Copilot",
         kind: AgentKind::Cli,
@@ -135,8 +205,19 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".copilot")],
         app: "GitHub Copilot",
         linux_app: "GitHub Copilot",
+        discontinued: false,
+        // GitHub Copilot is built on Copilot CLI and shares ~/.copilot, declared on
+        // the agent above. Its app-only data dir holds the shipped `app-skills/`
+        // library; the WebView storage and cookies under the same dir are never read.
+        desktop_roots: &[
+            macos("Library/Application Support/com.github.githubapp"),
+            linux(".local/share/com.github.githubapp"),
+            windows("AppData/Roaming/com.github.githubapp"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "qwen",
         name: "Qwen Code",
         kind: AgentKind::Cli,
@@ -144,8 +225,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".qwen")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "amp",
         name: "Amp",
         kind: AgentKind::Cli,
@@ -153,8 +238,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".local/share/amp"), common(".config/amp")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "aider",
         name: "Aider",
         kind: AgentKind::Cli,
@@ -162,8 +251,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".aider")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "goose",
         name: "Goose",
         kind: AgentKind::Cli,
@@ -180,8 +273,18 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "Goose",
         linux_app: "Goose",
+        discontinued: false,
+        // The Goose desktop app shares ~/.config/goose with the CLI, declared on
+        // the agent above. Goose's XDG data and state directories hold sessions,
+        // logs and caches; the CLI and desktop both write there. They are declared
+        // as the desktop surface's roots so a desktop app without a bundle or
+        // entry still shows its data. Goose uses the XDG locations on macOS and
+        // Linux, and no Windows equivalent is documented.
+        desktop_roots: &[unix(".local/share/goose"), unix(".local/state/goose")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "augment",
         name: "Augment",
         kind: AgentKind::Cli,
@@ -189,8 +292,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".augment")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "cursor",
         name: "Cursor",
         kind: AgentKind::Cli,
@@ -198,8 +305,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".cursor")],
         app: "Cursor",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("cursor-ide", "cursor")],
     },
-    AgentDef {
+    Harness {
         id: "zed",
         name: "Zed",
         kind: AgentKind::IdeExtension,
@@ -207,8 +318,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/zed"), windows("AppData/Roaming/Zed")],
         app: "Zed",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "windsurf",
         name: "Windsurf",
         kind: AgentKind::IdeExtension,
@@ -225,8 +340,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "Windsurf",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "antigravity",
         name: "Antigravity",
         kind: AgentKind::IdeExtension,
@@ -236,8 +355,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".antigravity-ide"), common(".agent")],
         app: "Antigravity",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "factory",
         name: "Factory Droid",
         kind: AgentKind::Cli,
@@ -245,11 +368,15 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".factory")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Forge keeps everything in one dot-directory: its SQLite conversation
     // store, `.forge.toml` settings and a skills folder that links into the
     // shared hub. It has no MCP configuration to read.
-    AgentDef {
+    Harness {
         id: "forge",
         name: "Forge",
         kind: AgentKind::Cli,
@@ -257,8 +384,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".forge")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "kimi",
         name: "Kimi",
         kind: AgentKind::Cli,
@@ -266,8 +397,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".kimi"), common(".kimi-code")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "iflow",
         name: "iFlow",
         kind: AgentKind::Cli,
@@ -275,8 +410,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".iflow")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "zencoder",
         name: "Zencoder",
         kind: AgentKind::Cli,
@@ -284,8 +423,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".zencoder")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "openhands",
         name: "OpenHands",
         kind: AgentKind::Cli,
@@ -293,8 +436,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".openhands")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "kiro",
         name: "Kiro",
         kind: AgentKind::IdeExtension,
@@ -302,8 +449,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".kiro")],
         app: "Kiro",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "trae",
         name: "Trae",
         kind: AgentKind::IdeExtension,
@@ -313,8 +464,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".trae"), common(".trae-cn")],
         app: "Trae",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "junie",
         name: "Junie",
         kind: AgentKind::IdeExtension,
@@ -322,8 +477,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".junie")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "mimocode",
         name: "MiMoCode",
         kind: AgentKind::Cli,
@@ -342,8 +501,14 @@ pub const AGENTS: &[AgentDef] = &[
         // The desktop app is branded Xiaomi MiMo AI and bundles the same engine.
         app: "Xiaomi MiMo AI",
         linux_app: "",
+        discontinued: false,
+        // The MiMoCode desktop app keeps its engine, skills and preferences here;
+        // ~/.mimocode is the npm-installed CLI.
+        desktop_roots: &[macos("Library/Application Support/Xiaomi MiMo AI")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "nanocoder",
         name: "Nanocoder",
         kind: AgentKind::Cli,
@@ -358,12 +523,16 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // The editor itself, which is what holds an MCP list and hosts the Copilot,
     // Cline and Roo Code extensions below. Its `code` launcher is not a second
     // CLI surface, so no binary is declared. `~/.vscode` holds VS Code's managed
     // agent plugin store; `Code/User` holds editor settings and legacy config.
-    AgentDef {
+    Harness {
         id: "vscode",
         name: "Visual Studio Code",
         kind: AgentKind::IdeExtension,
@@ -376,8 +545,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "Visual Studio Code",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("vscode-copilot", "vscode")],
     },
-    AgentDef {
+    Harness {
         id: "cline",
         name: "Cline",
         kind: AgentKind::IdeExtension,
@@ -390,10 +563,14 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Retired by its vendor. Kept for leftover configuration only; see
     // `discontinued`.
-    AgentDef {
+    Harness {
         id: "roocode",
         name: "Roo Code",
         kind: AgentKind::IdeExtension,
@@ -406,8 +583,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "",
         linux_app: "",
+        discontinued: true,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "zcode",
         name: "ZCode",
         kind: AgentKind::Cli,
@@ -415,8 +596,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".zcode")],
         app: "ZCode",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "hermes",
         name: "Hermes Agent",
         kind: AgentKind::Cli,
@@ -424,8 +609,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".hermes")],
         app: "",
         linux_app: "Hermes",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "commandcode",
         name: "Command Code",
         kind: AgentKind::Cli,
@@ -435,8 +624,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".commandcode")],
         app: "Command Code",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[macos("Library/Application Support/Command Code")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "pi",
         name: "Pi",
         kind: AgentKind::Cli,
@@ -444,8 +637,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".pi")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "qoder",
         name: "Qoder",
         kind: AgentKind::IdeExtension,
@@ -453,8 +650,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".qoder")],
         app: "Qoder",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "codebuddy",
         name: "CodeBuddy",
         kind: AgentKind::Cli,
@@ -462,8 +663,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".codebuddy")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "cherry",
         name: "Cherry Studio",
         kind: AgentKind::Desktop,
@@ -471,8 +676,21 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".cherrystudio")],
         app: "Cherry Studio",
         linux_app: "Cherry Studio",
+        discontinued: false,
+        // The app's agents, skill library and database all live under its data dir;
+        // ~/.cherrystudio is only its preference file.
+        // Linux builds keep the same internal layout under ~/.config; the
+        // community Flatpak mirrors it under ~/.var/app.
+        desktop_roots: &[
+            macos("Library/Application Support/CherryStudio"),
+            linux(".config/CherryStudio"),
+            linux(".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"),
+            windows("AppData/Roaming/CherryStudio"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "jan",
         name: "Jan",
         kind: AgentKind::Desktop,
@@ -480,8 +698,19 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".jan")],
         app: "Jan",
         linux_app: "",
+        discontinued: false,
+        // Jan's settings and data sit in its platform data folder; ~/.jan is only
+        // a legacy skills directory. Windows keeps the same layout under %APPDATA%.
+        desktop_roots: &[
+            macos("Library/Application Support/Jan"),
+            linux(".local/share/Jan"),
+            linux(".var/app/ai.jan.Jan/data/Jan"),
+            windows("AppData/Roaming/Jan"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "chatgpt",
         name: "ChatGPT",
         kind: AgentKind::Desktop,
@@ -489,8 +718,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[],
         app: "ChatGPT",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "openworker",
         name: "OpenWorker",
         kind: AgentKind::Desktop,
@@ -498,8 +731,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/coworker")],
         app: "OpenWorker",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "warp",
         name: "Warp",
         kind: AgentKind::Desktop,
@@ -513,11 +750,15 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "Warp",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Meta's Muse agent app keeps no global config on disk: its settings live in
     // user defaults and its MCP servers come from a project `.mcp.json`, which is
     // out of scope. The bundle is the only honest signal.
-    AgentDef {
+    Harness {
         id: "muse",
         name: "Muse",
         kind: AgentKind::Desktop,
@@ -527,12 +768,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/muse")],
         app: "Muse",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Nod runs a local VM (Lima) per install and keeps its settings and skills
     // inside it, so there is no config file on this side. Its MCP connections
     // are the exception: the profile's PostgreSQL database holds them, and
     // `MCP_DB_SOURCES` reads that table.
-    AgentDef {
+    Harness {
         id: "nod",
         name: "Nod",
         kind: AgentKind::Desktop,
@@ -540,10 +785,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[],
         app: "Nod",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Freebuff's desktop app and its CLI are separate installs with separate
     // configuration, so they are separate agents rather than two surfaces.
-    AgentDef {
+    Harness {
         id: "freebuff",
         name: "Freebuff Desktop",
         kind: AgentKind::Desktop,
@@ -553,8 +802,18 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".freebuff")],
         app: "Freebuff",
         linux_app: "Freebuff",
+        discontinued: false,
+        // The app keeps its data under Application Support on macOS, under
+        // ~/.config on Linux; ~/.config/freebuff-desktop is the CLI's desktop state.
+        desktop_roots: &[
+            macos("Library/Application Support/Freebuff"),
+            linux(".config/Freebuff"),
+            linux(".config/freebuff-desktop"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("freebuff-desktop", "freebuff")],
     },
-    AgentDef {
+    Harness {
         id: "freebuff-cli",
         name: "Freebuff CLI",
         kind: AgentKind::Cli,
@@ -562,8 +821,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".config/manicode")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("freebuff", "freebuff-cli")],
     },
-    AgentDef {
+    Harness {
         id: "antigravity-cli",
         name: "Antigravity CLI",
         kind: AgentKind::Cli,
@@ -573,8 +836,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".gemini")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: Some("agy"),
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "jcode",
         name: "Jcode",
         kind: AgentKind::Cli,
@@ -582,8 +849,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".jcode")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "omp",
         name: "Oh-My-Pi",
         kind: AgentKind::Cli,
@@ -591,8 +862,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".omp")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "smallcode",
         name: "Smallcode",
         kind: AgentKind::Cli,
@@ -600,12 +875,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/smallcode"), common(".smallcode")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Augure ships two harnesses with separate engines: the CLI is derived from
     // Codex and keeps its Codex-style state in ~/.augure, while the desktop app
     // runs a Hermes Agent engine and keeps its own data under Application
     // Support. They are separate agents, not two surfaces of one install.
-    AgentDef {
+    Harness {
         id: "augure-cli",
         name: "Augure CLI",
         kind: AgentKind::Cli,
@@ -613,8 +892,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".augure")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[("augure-code", "augure-cli")],
     },
-    AgentDef {
+    Harness {
         id: "augure-desktop",
         name: "Augure Desktop",
         kind: AgentKind::Desktop,
@@ -625,8 +908,12 @@ pub const AGENTS: &[AgentDef] = &[
         ],
         app: "Augure",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "unsloth",
         name: "Unsloth",
         kind: AgentKind::Desktop,
@@ -634,8 +921,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".unsloth")],
         app: "Unsloth",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[macos("Library/Application Support/ai.unsloth.studio")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "hanzo",
         name: "Hanzo",
         kind: AgentKind::Cli,
@@ -645,8 +936,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".hanzo"), common(".code")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "codebuff",
         name: "Codebuff",
         kind: AgentKind::Cli,
@@ -654,10 +949,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[],
         app: "",
         linux_app: "",
+        discontinued: true,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // DeepSeek's harness (`dsh`) writes its sessions under `$DSH_HOME`, which
     // defaults to `~/.dsh`; it keeps no MCP or skill configuration to read.
-    AgentDef {
+    Harness {
         id: "deepseek-harness",
         name: "DeepSeek Harness",
         kind: AgentKind::Cli,
@@ -665,12 +964,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".dsh")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // xAI's Grok Build keeps its terminal settings, hooks and skill links in one
     // dot-directory. Its servers are `[mcp_servers.<name>]` tables, the shape the
     // TOML reader already handles for Codex. Only the terminal surface is
     // declared: the Agents Window reads Cursor's MCP file, which is Cursor's.
-    AgentDef {
+    Harness {
         id: "grok",
         name: "Grok Build",
         kind: AgentKind::Cli,
@@ -678,12 +981,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".grok")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // MiniMax Code's CLI is `mcode`. Its desktop app bundles the same engine and
     // its app-support folder holds only caches, so this one data directory
     // covers both. The directory is `~/.minimax` on every platform, relocatable
     // through MINIMAX_DATA_DIR, which the scanner does not expand.
-    AgentDef {
+    Harness {
         id: "minimax",
         name: "MiniMax Code",
         kind: AgentKind::Cli,
@@ -691,10 +998,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".minimax")],
         app: "MiniMax Code",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Devin for Terminal moved its MCP file out of `config.json` in v3000.3. It
     // shares that file with the renamed Windsurf engine, so both own it.
-    AgentDef {
+    Harness {
         id: "devin",
         name: "Devin for Terminal",
         kind: AgentKind::Cli,
@@ -702,10 +1013,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/devin"), windows("AppData/Roaming/devin")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Tabnine's CLI keeps its settings and its skill library in one agent
     // directory under ~/.tabnine.
-    AgentDef {
+    Harness {
         id: "tabnine",
         name: "Tabnine CLI",
         kind: AgentKind::Cli,
@@ -713,10 +1028,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".tabnine")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // Rovo Dev's commands run through Atlassian's `acli`; its user state is one
     // directory.
-    AgentDef {
+    Harness {
         id: "rovodev",
         name: "Rovo Dev",
         kind: AgentKind::Cli,
@@ -724,10 +1043,14 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".rovodev")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // AiderDesk is a desktop app, but its MCP file and skills are plain files
     // in one home directory, so the bundle name is only a detection signal.
-    AgentDef {
+    Harness {
         id: "aider-desk",
         name: "AiderDesk",
         kind: AgentKind::Desktop,
@@ -735,8 +1058,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".aider-desk")],
         app: "AiderDesk",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "openinterpreter",
         name: "Open Interpreter",
         kind: AgentKind::Cli,
@@ -744,12 +1071,16 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".openinterpreter")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
     // gptme documents only the XDG location, so no Windows directory is
     // guessed for the CLI. The Tauri desktop app runs the same gptme-server
     // against ~/.config/gptme; its macOS bundle and Linux entry are both
-    // `gptme`, and its app-only config directory is in DESKTOP_ROOTS.
-    AgentDef {
+    // `gptme`, and its app-only config directory is in `desktop_roots`.
+    Harness {
         id: "gptme",
         name: "gptme",
         kind: AgentKind::Cli,
@@ -757,8 +1088,22 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[unix(".config/gptme")],
         app: "gptme",
         linux_app: "gptme",
+        discontinued: false,
+        // The gptme desktop app is a Tauri app (identifier org.gptme.tauri) that
+        // runs the same gptme-server and reads ~/.config/gptme, declared on the
+        // agent above. Its own app-config directory holds only crash-log.jsonl,
+        // which is never parsed; it is declared so the macOS and Linux desktop
+        // surfaces have an app-only root. Windows has no bundle or desktop-entry
+        // signal, and a crash-log-only directory is not an install signal, so no
+        // Windows desktop root is declared.
+        desktop_roots: &[
+            macos("Library/Application Support/org.gptme.tauri"),
+            linux(".config/org.gptme.tauri"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "openclaw",
         name: "OpenClaw",
         kind: AgentKind::Cli,
@@ -766,8 +1111,12 @@ pub const AGENTS: &[AgentDef] = &[
         roots: &[common(".openclaw")],
         app: "",
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
-    AgentDef {
+    Harness {
         id: "raycast",
         name: "Raycast",
         kind: AgentKind::Desktop,
@@ -778,5 +1127,9 @@ pub const AGENTS: &[AgentDef] = &[
         app: "Raycast",
         // Raycast ships for Mac, Windows and iOS, not Linux.
         linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
     },
 ];

@@ -4,7 +4,7 @@
 //! Only the bounded table is parsed, so an overlay example or other Markdown
 //! table outside the delimiters cannot change the registry comparison.
 
-use atb_core::registry::AGENTS;
+use atb_core::registry::HARNESSES;
 use std::collections::{BTreeMap, BTreeSet};
 
 const START: &str = "<!-- agents:start -->";
@@ -131,14 +131,14 @@ fn parse_bounded_table(markdown: &str) -> Result<Vec<Row>, String> {
 fn verify_against_registry(markdown: &str) -> Result<Vec<Row>, String> {
     let rows = parse_bounded_table(markdown)?;
     let actual: BTreeSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let expected: BTreeSet<&str> = AGENTS.iter().map(|agent| agent.id).collect();
+    let expected: BTreeSet<&str> = HARNESSES.iter().map(|agent| agent.id).collect();
     let missing: Vec<&str> = expected.difference(&actual).copied().collect();
     if !missing.is_empty() {
         return Err(format!("missing agent id(s): {missing:?}"));
     }
     let extra: Vec<&str> = actual.difference(&expected).copied().collect();
     if !extra.is_empty() {
-        return Err(format!("extra agent id(s) not in AGENTS: {extra:?}"));
+        return Err(format!("extra agent id(s) not in HARNESSES: {extra:?}"));
     }
     Ok(rows)
 }
@@ -168,8 +168,8 @@ fn the_documented_table_matches_the_registry() {
         1,
         "the document must contain exactly one end delimiter"
     );
-    let rows = verify_against_registry(&markdown).expect("documented table matches AGENTS");
-    assert_eq!(rows.len(), AGENTS.len());
+    let rows = verify_against_registry(&markdown).expect("documented table matches HARNESSES");
+    assert_eq!(rows.len(), HARNESSES.len());
     assert!(
         rows.iter()
             .all(|row| row.cells.len() == HEADER.len() && row.cells.iter().all(|c| !c.is_empty()))
@@ -179,7 +179,7 @@ fn the_documented_table_matches_the_registry() {
 #[test]
 fn a_missing_row_is_rejected() {
     let real = doc_text();
-    let id = AGENTS[0].id;
+    let id = HARNESSES[0].id;
     let missing = real
         .lines()
         .filter(|line| *line != row_line(&real, id))
@@ -193,7 +193,7 @@ fn a_missing_row_is_rejected() {
 #[test]
 fn a_duplicate_row_is_rejected() {
     let real = doc_text();
-    let id = AGENTS[0].id;
+    let id = HARNESSES[0].id;
     let duplicate = real.replace(
         "<!-- agents:end -->",
         &format!("{}\n<!-- agents:end -->", row_line(&real, id)),
@@ -218,7 +218,7 @@ fn an_extra_row_is_rejected() {
 #[test]
 fn a_malformed_row_is_rejected() {
     let real = doc_text();
-    let id = AGENTS[0].id;
+    let id = HARNESSES[0].id;
     let original = row_line(&real, id);
     let malformed =
         format!("| {id} | macOS, Linux, Windows | none | none | none | none | none | none |");
@@ -234,7 +234,7 @@ fn an_overlay_example_outside_the_delimiters_is_ignored() {
         "{real}\n\n| overlay-agent | macOS | none | none | none | none | none | none | example |\n"
     );
     let rows = verify_against_registry(&outside).expect("outside tables are ignored");
-    assert_eq!(rows.len(), AGENTS.len());
+    assert_eq!(rows.len(), HARNESSES.len());
     assert!(rows.iter().all(|row| row.id != "overlay-agent"));
 }
 
