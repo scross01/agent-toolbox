@@ -68,10 +68,12 @@
 //! product's harness label onto a registry row and reads nothing; it is applied
 //! after every agent is merged, so it may target one this same file adds.
 
+use super::shared_sources::{
+    SHARED_HOOKS, SHARED_MCP, SHARED_PLUGINS, SHARED_PROVIDERS, SHARED_SKILLS,
+};
 use super::{
-    BUILTIN_MCP_SOURCES, HARNESSES, HOOK_SOURCES, Harness, HookFormat, HookSource, McpFormat,
-    McpSource, PLUGIN_SOURCES, PROVIDER_SOURCES, PluginFormat, PluginSource, ProviderSource,
-    SKILL_SOURCES, SkillSource,
+    HARNESSES, Harness, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
+    ProviderSource, SkillSource,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -112,19 +114,66 @@ pub enum ProblemKind {
     EntryRefused,
 }
 
+/// Built-in sources, assembled in deterministic order: each harness's owned
+/// rows in `HARNESSES` order, then the shared rows.
+fn assemble_mcp() -> Vec<McpSource> {
+    let mut v = Vec::new();
+    for h in HARNESSES {
+        v.extend_from_slice(h.mcp_owned);
+    }
+    v.extend_from_slice(SHARED_MCP);
+    v
+}
+
+fn assemble_skills() -> Vec<SkillSource> {
+    let mut v = Vec::new();
+    for h in HARNESSES {
+        v.extend_from_slice(h.skill_owned);
+    }
+    v.extend_from_slice(SHARED_SKILLS);
+    v
+}
+
+fn assemble_providers() -> Vec<ProviderSource> {
+    let mut v = Vec::new();
+    for h in HARNESSES {
+        v.extend_from_slice(h.provider_owned);
+    }
+    v.extend_from_slice(SHARED_PROVIDERS);
+    v
+}
+
+fn assemble_plugins() -> Vec<PluginSource> {
+    let mut v = Vec::new();
+    for h in HARNESSES {
+        v.extend_from_slice(h.plugin_owned);
+    }
+    v.extend_from_slice(SHARED_PLUGINS);
+    v
+}
+
+fn assemble_hooks() -> Vec<HookSource> {
+    let mut v = Vec::new();
+    for h in HARNESSES {
+        v.extend_from_slice(h.hook_owned);
+    }
+    v.extend_from_slice(SHARED_HOOKS);
+    v
+}
+
 impl Merged {
-    fn built_in() -> Self {
+    pub(super) fn built_in() -> Self {
         Self {
             agents: HARNESSES.to_vec(),
             usage_aliases: HARNESSES
                 .iter()
                 .flat_map(|h| h.usage_aliases.iter().copied())
                 .collect(),
-            mcp: BUILTIN_MCP_SOURCES.to_vec(),
-            skills: SKILL_SOURCES.to_vec(),
-            plugins: PLUGIN_SOURCES.to_vec(),
-            hooks: HOOK_SOURCES.to_vec(),
-            providers: PROVIDER_SOURCES.to_vec(),
+            mcp: assemble_mcp(),
+            skills: assemble_skills(),
+            plugins: assemble_plugins(),
+            hooks: assemble_hooks(),
+            providers: assemble_providers(),
             problems: Vec::new(),
         }
     }
@@ -616,6 +665,11 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
                 desktop_roots: &[],
                 vendor_mcp_cli: None,
                 usage_aliases: &[],
+                mcp_owned: &[],
+                skill_owned: &[],
+                provider_owned: &[],
+                plugin_owned: &[],
+                hook_owned: &[],
             }),
         }
     }
@@ -1014,12 +1068,158 @@ mod tests {
         merge_at(&dir)
     }
 
+    /// Every owned and shared row names real harness ids, and single-owner rows
+    /// sit on their owning harness rather than in `shared_sources.rs`.
+    #[test]
+    fn every_assembled_source_is_on_its_declared_owner() {
+        let known: std::collections::BTreeSet<&str> = HARNESSES.iter().map(|h| h.id).collect();
+        for h in HARNESSES {
+            for s in h.mcp_owned {
+                assert_eq!(s.owners, [h.id], "MCP source on the wrong harness");
+            }
+            for s in h.skill_owned {
+                assert_eq!(s.owners, [h.id], "skill source on the wrong harness");
+            }
+            for s in h.plugin_owned {
+                assert_eq!(s.owners, [h.id], "plugin source on the wrong harness");
+            }
+            for s in h.hook_owned {
+                assert_eq!(s.owners, [h.id], "hook source on the wrong harness");
+            }
+            for s in h.provider_owned {
+                assert_eq!(s.agent, h.id, "provider source on the wrong harness");
+            }
+        }
+        let check_shared = |name: &str, owners: &[&str]| {
+            assert!(
+                owners.is_empty() || owners.len() > 1,
+                "single-owner {name} source sits in shared_sources.rs"
+            );
+            for id in owners {
+                assert!(known.contains(id), "{name} source names unknown id {id:?}");
+            }
+        };
+        for s in SHARED_MCP {
+            check_shared("MCP", s.owners);
+        }
+        for s in SHARED_SKILLS {
+            check_shared("skill", s.owners);
+        }
+        for s in SHARED_PLUGINS {
+            check_shared("plugin", s.owners);
+        }
+        for s in SHARED_HOOKS {
+            check_shared("hook", s.owners);
+        }
+        // Provider sources carry one `agent` each, so none are shared.
+        assert!(SHARED_PROVIDERS.is_empty());
+    }
+
+    /// Pin the assembled table counts and deterministic order (`HARNESSES`
+    /// order, then `SHARED_*` order), keying every field so no duplicate path
+    /// can hide a dropped or re-owned row.
+    #[test]
+    fn assembled_sources_keep_their_counts_and_deterministic_order() {
+        fn mcp_key(s: &McpSource) -> String {
+            format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}",
+                s.path, s.format, s.key, s.owners, s.label
+            )
+        }
+        fn skill_key(s: &SkillSource) -> String {
+            format!("{:?}|{:?}|{:?}", s.path, s.owners, s.label)
+        }
+        fn provider_key(s: &ProviderSource) -> String {
+            format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}",
+                s.path, s.format, s.agent, s.auth_path, s.label
+            )
+        }
+        fn plugin_key(s: &PluginSource) -> String {
+            format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                s.path,
+                s.format,
+                s.keys,
+                s.disabled_keys,
+                s.ignore,
+                s.manifest,
+                s.default_enabled,
+                s.owners,
+                s.label
+            )
+        }
+        fn hook_key(s: &HookSource) -> String {
+            format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                s.path, s.format, s.keys, s.ignore, s.owners, s.label
+            )
+        }
+
+        let mcp = assemble_mcp();
+        assert_eq!(
+            mcp.iter().map(mcp_key).collect::<Vec<_>>(),
+            HARNESSES
+                .iter()
+                .flat_map(|h| h.mcp_owned.iter().map(mcp_key))
+                .chain(SHARED_MCP.iter().map(mcp_key))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(mcp.len(), 91);
+
+        let skills = assemble_skills();
+        assert_eq!(
+            skills.iter().map(skill_key).collect::<Vec<_>>(),
+            HARNESSES
+                .iter()
+                .flat_map(|h| h.skill_owned.iter().map(skill_key))
+                .chain(SHARED_SKILLS.iter().map(skill_key))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(skills.len(), 82);
+
+        let providers = assemble_providers();
+        assert_eq!(
+            providers.iter().map(provider_key).collect::<Vec<_>>(),
+            HARNESSES
+                .iter()
+                .flat_map(|h| h.provider_owned.iter().map(provider_key))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(providers.len(), 106);
+
+        let plugins = assemble_plugins();
+        assert_eq!(
+            plugins.iter().map(plugin_key).collect::<Vec<_>>(),
+            HARNESSES
+                .iter()
+                .flat_map(|h| h.plugin_owned.iter().map(plugin_key))
+                .chain(SHARED_PLUGINS.iter().map(plugin_key))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(plugins.len(), 41);
+
+        let hooks = assemble_hooks();
+        assert_eq!(
+            hooks.iter().map(hook_key).collect::<Vec<_>>(),
+            HARNESSES
+                .iter()
+                .flat_map(|h| h.hook_owned.iter().map(hook_key))
+                .chain(SHARED_HOOKS.iter().map(hook_key))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(hooks.len(), 28);
+    }
+
     /// Every reader takes the scan's table: the provider table mirrors the
     /// built-ins even when the overlay adds no provider source.
     #[test]
     fn the_provider_table_mirrors_the_built_ins() {
         let merged = with_overlay("providers", "");
-        assert_eq!(merged.providers().len(), PROVIDER_SOURCES.len());
+        assert_eq!(
+            merged.providers().len(),
+            Merged::built_in().providers().len()
+        );
     }
 
     #[test]
@@ -1258,8 +1458,8 @@ owners = ["nobody"]
     fn a_malformed_file_leaves_the_built_ins_alone() {
         let merged = with_overlay("broken", "[[agents]\nid = ");
         assert_eq!(merged.agents.len(), HARNESSES.len());
-        assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
-        assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
+        assert_eq!(merged.mcp.len(), Merged::built_in().mcp().len());
+        assert_eq!(merged.skills.len(), Merged::built_in().skills().len());
     }
 
     /// An overlay that exists but cannot be read is a problem, not an absence.
@@ -1314,8 +1514,8 @@ name = "Demo Again"
     fn a_missing_file_keeps_the_built_ins() {
         let merged = merge_at(&dir("missing"));
         assert_eq!(merged.agents.len(), HARNESSES.len());
-        assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
-        assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
+        assert_eq!(merged.mcp.len(), Merged::built_in().mcp().len());
+        assert_eq!(merged.skills.len(), Merged::built_in().skills().len());
     }
 
     #[test]

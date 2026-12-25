@@ -211,6 +211,7 @@ mod mcp_sources;
 mod overlay;
 mod plugin_sources;
 mod provider_sources;
+mod shared_sources;
 mod skill_sources;
 
 use skill_sources::CATALOG_SKILL_SOURCES;
@@ -218,15 +219,10 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
 pub use agents::{HARNESSES, Harness};
-pub use hook_sources::HOOK_SOURCES;
-pub use mcp_sources::{
-    MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES, McpGate,
-    OPAQUE_MCP_SOURCES,
-};
+pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, McpGate, OPAQUE_MCP_SOURCES};
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
-pub use plugin_sources::PLUGIN_SOURCES;
-pub use provider_sources::{PROVIDER_SOURCES, ProviderFormat, ProviderSource, queryable};
-pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
+pub use provider_sources::{ProviderFormat, ProviderSource, queryable};
+pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
 /// Every root the registry declares for an agent, CLI and desktop alike: the
 /// directories that hold its own data, which a copy resolving into them belongs
@@ -613,10 +609,15 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILTIN_MCP_SOURCES, BUILTIN_SKILL_SOURCES, HARNESSES, HOOK_SOURCES, PLUGIN_SOURCES,
-        SKILL_SOURCES, USAGE_PROVIDER_ROWS, agent, agent_in, declared_roots_of, discontinued,
-        usage_agent_id, vendor_mcp_cli,
+        BUILTIN_SKILL_SOURCES, HARNESSES, USAGE_PROVIDER_ROWS, agent, agent_in, declared_roots_of,
+        discontinued, usage_agent_id, vendor_mcp_cli,
     };
+
+    /// The assembled built-in tables, shared across tests only.
+    fn builtin_tables() -> &'static super::Merged {
+        static BUILTIN: std::sync::OnceLock<super::Merged> = std::sync::OnceLock::new();
+        BUILTIN.get_or_init(super::Merged::built_in)
+    }
 
     /// The built-in alias pairs, flattened from the harness descriptors in
     /// registry order.
@@ -635,16 +636,19 @@ mod tests {
     /// so the roots must cover what the scanner reads for the agent.
     #[test]
     fn every_skill_plugin_and_hook_source_sits_under_an_owner_root() {
-        let sources = SKILL_SOURCES
+        let sources = builtin_tables()
+            .skills()
             .iter()
             .map(|source| (&source.path, source.owners))
             .chain(
-                PLUGIN_SOURCES
+                builtin_tables()
+                    .plugins()
                     .iter()
                     .map(|source| (&source.path, source.owners)),
             )
             .chain(
-                HOOK_SOURCES
+                builtin_tables()
+                    .hooks()
                     .iter()
                     .map(|source| (&source.path, source.owners)),
             )
@@ -739,10 +743,15 @@ mod tests {
             .iter()
             .flat_map(|agent| agent.roots.iter())
             .chain(HARNESSES.iter().flat_map(|h| h.desktop_roots.iter()))
-            .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(builtin_tables().mcp().iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
-            .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
-            .chain(super::PROVIDER_SOURCES.iter().map(|source| &source.path))
+            .chain(builtin_tables().skills().iter().map(|source| &source.path))
+            .chain(
+                builtin_tables()
+                    .providers()
+                    .iter()
+                    .map(|source| &source.path),
+            )
             .collect();
         assert!(
             specs.iter().all(|spec| !spec.os.is_empty()),
@@ -793,9 +802,9 @@ mod tests {
             .iter()
             .flat_map(|agent| agent.roots.iter())
             .chain(HARNESSES.iter().flat_map(|h| h.desktop_roots.iter()))
-            .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
+            .chain(builtin_tables().mcp().iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
-            .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
+            .chain(builtin_tables().skills().iter().map(|source| &source.path))
             .collect();
 
         let mut by_vendor: std::collections::BTreeMap<&str, Vec<&crate::platform::ScanPath>> =
@@ -899,7 +908,8 @@ mod tests {
             |root| root.raw == "Library/Application Support/zot" && root.applies_to(Os::Macos)
         ));
 
-        let mcp: Vec<&super::McpSource> = super::BUILTIN_MCP_SOURCES
+        let mcp: Vec<&super::McpSource> = builtin_tables()
+            .mcp()
             .iter()
             .filter(|source| source.owners == ["zot"])
             .collect();
@@ -908,7 +918,8 @@ mod tests {
                 .any(|source| source.path.raw.ends_with("zot/mcp.json"))
         );
 
-        let skills: Vec<&super::SkillSource> = super::SKILL_SOURCES
+        let skills: Vec<&super::SkillSource> = builtin_tables()
+            .skills()
             .iter()
             .filter(|source| source.owners == ["zot"])
             .collect();
@@ -931,23 +942,30 @@ mod tests {
             source.path.raw == cherry_flatpak && source.owners.contains(&"cherry")
         }));
         assert!(
-            super::PROVIDER_SOURCES
+            builtin_tables()
+                .providers()
                 .iter()
                 .any(|source| { source.path.raw == cherry_flatpak && source.agent == "cherry" })
         );
         assert!(
-            SKILL_SOURCES.iter().any(|source| source.path.raw == "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/Agents/.claude/skills"),
+            builtin_tables().skills().iter().any(|source| source.path.raw == "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/Agents/.claude/skills"),
             "the Flatpak's skill library is declared"
         );
 
         let jan_flatpak = "~/.var/app/ai.jan.Jan/data/Jan/data/mcp_config.json";
         assert!(
-            super::BUILTIN_MCP_SOURCES
+            builtin_tables()
+                .mcp()
                 .iter()
                 .any(|source| { source.path.raw == jan_flatpak && source.owners.contains(&"jan") })
         );
-        assert!(SKILL_SOURCES.iter().any(|source| source.path.raw
-            == "~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills"));
+        assert!(
+            builtin_tables()
+                .skills()
+                .iter()
+                .any(|source| source.path.raw
+                    == "~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills")
+        );
         assert!(
             declared_roots_of(&super::tables(), "jan", Os::Linux)
                 .contains(&".var/app/ai.jan.Jan/data/Jan")
@@ -985,7 +1003,8 @@ mod tests {
     /// for them, so both are home-relative on every platform.
     #[test]
     fn grok_and_minimax_declare_their_config_and_skills() {
-        let grok_mcp = super::BUILTIN_MCP_SOURCES
+        let grok_mcp = builtin_tables()
+            .mcp()
             .iter()
             .find(|source| source.label == "Grok Build")
             .expect("Grok Build declares its server file");
@@ -994,7 +1013,8 @@ mod tests {
         assert!(matches!(grok_mcp.format, super::McpFormat::Toml));
         assert_eq!(grok_mcp.owners, ["grok"]);
 
-        let minimax_mcp = super::BUILTIN_MCP_SOURCES
+        let minimax_mcp = builtin_tables()
+            .mcp()
             .iter()
             .find(|source| source.label == "MiniMax Code")
             .expect("MiniMax Code declares its server file");
@@ -1012,7 +1032,8 @@ mod tests {
                 def.roots.iter().any(|declared| declared.raw == root),
                 "{id} declares {root}"
             );
-            let source = SKILL_SOURCES
+            let source = builtin_tables()
+                .skills()
                 .iter()
                 .find(|source| source.path.raw == skills)
                 .unwrap_or_else(|| panic!("{id} declares {skills}"));
@@ -1028,7 +1049,8 @@ mod tests {
     /// store is the documented data path, not a plain `<data>/skills`.
     #[test]
     fn the_shared_antigravity_and_jan_sources_are_the_documented_ones() {
-        let mcp: Vec<&str> = super::BUILTIN_MCP_SOURCES
+        let mcp: Vec<&str> = builtin_tables()
+            .mcp()
             .iter()
             .filter(|source| source.owners == ["antigravity-cli"])
             .map(|source| source.path.raw)
@@ -1037,7 +1059,8 @@ mod tests {
         assert!(!mcp.contains(&"~/.gemini/settings.json"), "{mcp:?}");
         assert!(super::shared_readers("~/.gemini/config/mcp_config.json").contains(&"antigravity"));
 
-        let jan: Vec<&str> = super::SKILL_SOURCES
+        let jan: Vec<&str> = builtin_tables()
+            .skills()
             .iter()
             .filter(|source| source.owners == ["jan"])
             .map(|source| source.path.raw)
@@ -1073,7 +1096,8 @@ mod tests {
     /// Reading any of them flat found no skills at all.
     #[test]
     fn nested_skill_libraries_are_catalogs() {
-        let mut catalogs: Vec<&str> = SKILL_SOURCES
+        let mut catalogs: Vec<&str> = builtin_tables()
+            .skills()
             .iter()
             .filter(|source| source.is_catalog())
             .map(|source| source.path.raw)
@@ -1148,7 +1172,7 @@ mod tests {
     #[test]
     fn provider_sources_name_real_agents_once_each() {
         let mut seen: Vec<(String, String)> = Vec::new();
-        for source in super::PROVIDER_SOURCES {
+        for source in builtin_tables().providers() {
             assert!(
                 agent(source.agent).is_some(),
                 "{} names unknown agent {}",
@@ -1229,7 +1253,8 @@ mod tests {
     /// sibling. The V1 shape (servers directly under `mcp`) is not read.
     #[test]
     fn opencode_declares_the_v2_server_shape() {
-        let source = super::BUILTIN_MCP_SOURCES
+        let source = builtin_tables()
+            .mcp()
             .iter()
             .find(|source| source.path.raw == "~/.config/opencode/opencode.json")
             .expect("OpenCode declares its server file");
@@ -1248,7 +1273,8 @@ mod tests {
                 source.agent
             );
             assert!(
-                SKILL_SOURCES
+                builtin_tables()
+                    .skills()
                     .iter()
                     .any(|s| s.owners.contains(&source.agent)),
                 "{} toggles skills it does not own",
@@ -1262,7 +1288,7 @@ mod tests {
     /// whose server map has no key to write under or, for TOML, sits on a path.
     #[test]
     fn only_the_sources_the_editor_can_write_are_writable() {
-        for source in super::BUILTIN_MCP_SOURCES {
+        for source in builtin_tables().mcp() {
             let yaml = matches!(
                 source.format,
                 super::McpFormat::Yaml | super::McpFormat::YamlList
@@ -1283,7 +1309,8 @@ mod tests {
             "~/.config/amp/settings.json",
             "~/.openclaw/openclaw.json",
         ] {
-            let source = super::BUILTIN_MCP_SOURCES
+            let source = builtin_tables()
+                .mcp()
                 .iter()
                 .find(|source| source.path.raw == path)
                 .unwrap_or_else(|| panic!("a source is declared for {path}"));
@@ -1297,7 +1324,8 @@ mod tests {
             "~/.aider-desk/mcp-servers.json",
             "~/.config/gptme/config.toml",
         ] {
-            let source = super::BUILTIN_MCP_SOURCES
+            let source = builtin_tables()
+                .mcp()
                 .iter()
                 .find(|source| source.path.raw == path)
                 .unwrap_or_else(|| panic!("a source is declared for {path}"));
@@ -1369,14 +1397,16 @@ mod tests {
                 assert!(def.bins.contains(&bin), "{id} declares the {bin} binary");
             }
 
-            let source = super::BUILTIN_MCP_SOURCES
+            let source = builtin_tables()
+                .mcp()
                 .iter()
                 .find(|source| source.path.raw == mcp)
                 .unwrap_or_else(|| panic!("{id} declares {mcp}"));
             assert!(source.owners.contains(&id), "{mcp} belongs to {id}");
             assert_eq!(source.key, key, "{mcp} key");
 
-            let library = SKILL_SOURCES
+            let library = builtin_tables()
+                .skills()
                 .iter()
                 .find(|source| source.path.raw == skills)
                 .unwrap_or_else(|| panic!("{id} declares {skills}"));
@@ -1404,7 +1434,8 @@ mod tests {
     /// Linux, so a home-level `~/.zed/settings.json` was the wrong file there.
     #[test]
     fn zed_settings_are_xdg_on_macos_and_linux() {
-        let zed: Vec<&str> = super::BUILTIN_MCP_SOURCES
+        let zed: Vec<&str> = builtin_tables()
+            .mcp()
             .iter()
             .filter(|source| source.label == "Zed")
             .map(|source| source.path.raw)
@@ -1484,14 +1515,20 @@ mod tests {
     fn every_declared_owner_and_reader_is_a_registry_id() {
         // An owner that names no registry row silently drops every server and
         // skill in its source, which is how `roo` never attributed to `roocode`.
-        let lists = super::BUILTIN_MCP_SOURCES
+        let lists = builtin_tables()
+            .mcp()
             .iter()
             .map(|source| source.owners)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.owners))
             .chain(super::MCP_BUNDLE_SOURCES.iter().map(|source| source.owners))
-            .chain(super::SKILL_SOURCES.iter().map(|source| source.owners))
-            .chain(super::PLUGIN_SOURCES.iter().map(|source| source.owners))
-            .chain(super::HOOK_SOURCES.iter().map(|source| source.owners))
+            .chain(builtin_tables().skills().iter().map(|source| source.owners))
+            .chain(
+                builtin_tables()
+                    .plugins()
+                    .iter()
+                    .map(|source| source.owners),
+            )
+            .chain(builtin_tables().hooks().iter().map(|source| source.owners))
             // Every arm, not only the paths some source happens to declare.
             .chain(super::SHARED_READERS.iter().map(|(_, readers)| *readers));
 
@@ -1621,7 +1658,8 @@ mod tests {
             }
         }
 
-        let mcp: Vec<_> = BUILTIN_MCP_SOURCES
+        let mcp: Vec<_> = builtin_tables()
+            .mcp()
             .iter()
             .filter(|source| source.path.raw == "~/.copilot/mcp-config.json")
             .collect();
@@ -1830,7 +1868,8 @@ mod tests {
     /// declared Windows root, and matches the provider and MCP sources.
     #[test]
     fn goose_windows_plugin_source_is_under_the_config_directory() {
-        let sources: Vec<_> = PLUGIN_SOURCES
+        let sources: Vec<_> = builtin_tables()
+            .plugins()
             .iter()
             .filter(|source| source.owners == ["goose"] && source.path.applies_to(Os::Windows))
             .collect();
@@ -1845,7 +1884,8 @@ mod tests {
                 .any(|root| paths::root(sources[0].path.raw).starts_with(paths::root(root))),
             "the plugin path is under a declared goose root"
         );
-        let provider = super::PROVIDER_SOURCES
+        let provider = builtin_tables()
+            .providers()
             .iter()
             .find(|source| source.path.applies_to(Os::Windows) && source.agent == "goose")
             .expect("the Goose Windows provider source");
@@ -1863,7 +1903,8 @@ mod tests {
                 os.label()
             );
         }
-        let copilot = PLUGIN_SOURCES
+        let copilot = builtin_tables()
+            .plugins()
             .iter()
             .find(|source| source.path.raw == "~/.copilot/installed-plugins")
             .expect("the shared Copilot plugin source");
@@ -1871,7 +1912,8 @@ mod tests {
         assert_eq!(copilot.owners, ["copilot"]);
         assert_eq!(copilot.label, "GitHub Copilot");
 
-        let vscode = PLUGIN_SOURCES
+        let vscode = builtin_tables()
+            .plugins()
             .iter()
             .find(|source| source.path.raw == "~/.vscode/agent-plugins/installed.json")
             .expect("the VS Code installed plugin source");
@@ -1944,7 +1986,8 @@ mod tests {
 
     #[test]
     fn every_shared_reader_path_is_a_declared_source() {
-        let declared: Vec<&str> = super::BUILTIN_MCP_SOURCES
+        let declared: Vec<&str> = builtin_tables()
+            .mcp()
             .iter()
             .map(|source| source.path.raw)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path.raw))
@@ -1953,7 +1996,12 @@ mod tests {
                     .iter()
                     .map(|source| source.path.raw),
             )
-            .chain(super::SKILL_SOURCES.iter().map(|source| source.path.raw))
+            .chain(
+                builtin_tables()
+                    .skills()
+                    .iter()
+                    .map(|source| source.path.raw),
+            )
             .collect();
 
         for (path, _) in super::SHARED_READERS {

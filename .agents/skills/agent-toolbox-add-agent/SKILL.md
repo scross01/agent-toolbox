@@ -20,18 +20,22 @@ Read before starting:
 ## 0. The shape you are adding to
 
 - `crates/atb-core/src/registry/agents.rs` — `HARNESSES: &[Harness]`, one row
-  per product: identity, detection signals, and the agent-scoped metadata
-  (`discontinued`, `desktop_roots`, `vendor_mcp_cli`, `usage_aliases`).
-- `crates/atb-core/src/registry/mcp_sources.rs` — `MCP_SOURCES`,
-  `MCP_DB_SOURCES`, `MCP_BUNDLE_SOURCES`.
-- `crates/atb-core/src/registry/skill_sources.rs` — `SKILL_SOURCES`,
-  `BUILTIN_SKILL_SOURCES`, `SKILL_TOGGLE_SOURCES`, `CATALOG_SKILL_SOURCES`.
-- `crates/atb-core/src/registry/provider_sources.rs` — `PROVIDER_SOURCES` and
-  `ProviderFormat`.
-- `crates/atb-core/src/registry/plugin_sources.rs` and `hook_sources.rs` —
-  `PLUGIN_SOURCES`, `HOOK_SOURCES`.
-- `crates/atb-core/src/registry.rs` — `SHARED_READERS`,
-  `USAGE_PROVIDER_ROWS`, and the registry consistency tests.
+  per product: identity, detection signals, agent-scoped metadata
+  (`discontinued`, `desktop_roots`, `vendor_mcp_cli`, `usage_aliases`) and the
+  sources that harness owns exclusively (`mcp_owned`, `skill_owned`,
+  `provider_owned`, `plugin_owned`, `hook_owned`).
+- `crates/atb-core/src/registry/shared_sources.rs` — `SHARED_MCP`,
+  `SHARED_SKILLS`, `SHARED_PROVIDERS`, `SHARED_PLUGINS`, `SHARED_HOOKS`: rows
+  with no single owner (empty or multiple `owners`).
+- `crates/atb-core/src/registry/mcp_sources.rs` — `MCP_DB_SOURCES`,
+  `MCP_BUNDLE_SOURCES`, `OPAQUE_MCP_SOURCES`, `MCP_GATES`.
+- `crates/atb-core/src/registry/skill_sources.rs` — `BUILTIN_SKILL_SOURCES`,
+  `SKILL_TOGGLE_SOURCES`, `CATALOG_SKILL_SOURCES`.
+- `crates/atb-core/src/registry/provider_sources.rs` — `ProviderFormat`
+  (`is_db()`), `ProviderSource`, `queryable()`.
+- `crates/atb-core/src/registry.rs` and `registry/overlay.rs` —
+  `SHARED_READERS`, `USAGE_PROVIDER_ROWS`, assembly of the merged tables from
+  `HARNESSES` + `shared_sources.rs`, and the registry consistency tests.
 - `ui/src/agent-mark.tsx` (`BRAND_FOR_AGENT`) and `ui/src/agent-marks.ts`
   (`BRAND_PATHS`) — the mark every agent must have.
 - `docs/mcps.md`, `docs/skills.md`, `docs/model-providers.md`,
@@ -102,6 +106,11 @@ Harness {
     desktop_roots: &[],        // desktop data roots that prove install / hold data
     vendor_mcp_cli: None,      // Some("cli") only for a real `mcp` subcommand
     usage_aliases: &[],        // Agents View label pairs targeting this id
+    mcp_owned: &[],            // sources this harness owns exclusively
+    skill_owned: &[],
+    provider_owned: &[],
+    plugin_owned: &[],
+    hook_owned: &[],
 },
 ```
 
@@ -128,7 +137,8 @@ Harness {
 
 ## 3. MCP
 
-In `mcp_sources.rs`, declare each readable MCP file:
+In the harness's `mcp_owned` slice in `agents.rs`, declare each readable MCP
+file it owns exclusively:
 
 ```rust
 McpSource {
@@ -142,8 +152,10 @@ McpSource {
 
 - A vendor database goes in `MCP_DB_SOURCES`; a server bundled with an app in
   `MCP_BUNDLE_SOURCES`. Both are read-only.
-- A file another product also reads is not a second source: add the reader to
-  `SHARED_READERS` for the declared path, with a comment saying why.
+- A file with empty or multiple `owners` goes in `SHARED_MCP` in
+  `shared_sources.rs`, not on one harness. A file another product only reads
+  adds the reader to `SHARED_READERS` for the declared path, with a comment
+  saying why.
 - Only JSON/JSONC/TOML shapes the writer supports are writable; YAML stays
   read-only (`McpFormat::writable_under`). Do not promise an edit the editor
   would refuse.
@@ -159,7 +171,7 @@ McpSource {
 
 ## 4. Skills
 
-In `skill_sources.rs`:
+In the harness's `skill_owned` slice in `agents.rs`:
 
 ```rust
 SkillSource {
@@ -169,6 +181,7 @@ SkillSource {
 },
 ```
 
+- A shared skills directory goes in `SHARED_SKILLS` in `shared_sources.rs`.
 - Add the vendor to `SHARED_READERS` for every other skills directory it reads
   (the shared hub, `~/.claude/skills`, `~/.config/agents/skills`, …). Being a
   reader is a fact even when the vendor owns no directory.
@@ -185,8 +198,8 @@ SkillSource {
 
 ## 5. Model providers
 
-In `provider_sources.rs`, add the source and, if the shape is new, a
-`ProviderFormat` variant:
+In the harness's `provider_owned` slice in `agents.rs`, add the source and, if
+the shape is new, a `ProviderFormat` variant in `provider_sources.rs`:
 
 ```rust
 ProviderSource {
@@ -200,7 +213,9 @@ ProviderSource {
 
 Then:
 
-1. Dispatch the format in `crates/atb-core/src/providers/mod.rs`.
+1. Register a `TEXT_READERS` row and adapter in
+   `crates/atb-core/src/providers/mod.rs` (or add the database variant to
+   `ProviderFormat::is_db()`); no shared dispatch match is edited.
 2. Write the reader in `crates/atb-core/src/providers/readers/` (one file per
    reading style), returning `Vec<Raw>`.
 3. Map the vendor's fields to `ProviderDeclaration`: `name`, `endpoint`
@@ -219,10 +234,12 @@ Then:
 
 ## 6. Plugins and hooks
 
-In `plugin_sources.rs` / `hook_sources.rs`, declare the path, the vendor's
-format enum, the keys, and the owners. These readers are read-only. A directory
-format names its manifest and ignored children. Unknown shapes produce a
-`ConfigUnrecognised` finding with a target, never an empty success.
+In the harness's `plugin_owned` / `hook_owned` slices in `agents.rs`, declare
+the path, the vendor's format enum, the keys, and the owners (shared rows go in
+`SHARED_PLUGINS` / `SHARED_HOOKS` in `shared_sources.rs`). These readers are
+read-only. A directory format names its manifest and ignored children. Unknown
+shapes produce a `ConfigUnrecognised` finding with a target, never an empty
+success.
 
 ## 7. The mark (icon)
 
