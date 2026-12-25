@@ -957,7 +957,7 @@ fn hook_format_of(raw: &str) -> Option<HookFormat> {
     }
 }
 
-fn tables<'a>(doc: &'a DocumentMut, key: &str) -> impl Iterator<Item = &'a Table> {
+fn tables<'a>(doc: &'a DocumentMut, key: &str) -> impl Iterator<Item = &'a Table> + use<'a> {
     doc.get(key)
         .and_then(Item::as_array_of_tables)
         .map(|tables| tables.iter())
