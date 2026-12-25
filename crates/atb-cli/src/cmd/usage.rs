@@ -146,6 +146,11 @@ mod tests {
             desktop_roots: &[],
             vendor_mcp_cli: None,
             usage_aliases: &[],
+            mcp_owned: &[],
+            skill_owned: &[],
+            provider_owned: &[],
+            plugin_owned: &[],
+            hook_owned: &[],
         }
     }
 
