@@ -167,8 +167,8 @@ pub fn read_all_with(
                 raw: read.raw,
                 path,
                 display,
-                agent: source.agent,
-                label: source.label,
+                agent: source.agent.to_string(),
+                label: source.label.to_string(),
             });
             continue;
         }
@@ -237,7 +237,7 @@ pub fn read_all_with(
     }
 
     if !gptme_configs.is_empty() {
-        let agent = gptme_configs[0].agent;
+        let agent = gptme_configs[0].agent.as_str();
         match read_gptme_configs(agent, &gptme_configs) {
             // The config declarations go before the credentials store (read
             // earlier in registry order) so first-wins merging keeps the
@@ -279,12 +279,12 @@ pub fn read_all_with(
                         Provenance::new(config.display.clone(), None),
                         None,
                     )
-                    .about([config.agent])
+                    .about([config.agent.as_str()])
                     .targeting(FindingTarget::File {
                         path: config.display.clone(),
                     }),
                 );
-                note_unknown(&mut unknown, config.agent);
+                note_unknown(&mut unknown, config.agent.as_str());
             }
         }
     }
@@ -317,14 +317,27 @@ pub(in crate::providers) fn dedupe(
     let mut out: Vec<Raw> = Vec::new();
     // One plaintext credential is one finding, even when several providers
     // name the same env var: the evidence is the same line of the same file.
-    let mut flagged: Vec<(String, Option<u32>, String)> = Vec::new();
-    for item in raw {
+    // A database row has no line, so its position in the list is part of the
+    // key and distinct rows never collapse. Other line-less declarations keep
+    // grouping by provider name and endpoint.
+    type FlagKey = (
+        String,
+        Option<u32>,
+        Option<(Option<usize>, String, Option<String>)>,
+        String,
+    );
+    let mut flagged: Vec<FlagKey> = Vec::new();
+    for (index, item) in raw.into_iter().enumerate() {
         if let Some(field) = &item.inline_secret {
             let source = item
                 .secret_source
                 .clone()
                 .unwrap_or_else(|| item.decl.source.clone());
-            let key = (source.file.clone(), source.line, field.clone());
+            let row = source.line.is_none().then(|| {
+                let row_id = item.decl.from_database.then_some(index);
+                (row_id, item.decl.name.clone(), item.decl.endpoint.clone())
+            });
+            let key = (source.file.clone(), source.line, row, field.clone());
             if !flagged.contains(&key) {
                 flagged.push(key);
                 findings.push(
@@ -349,24 +362,37 @@ pub(in crate::providers) fn dedupe(
         if item.secret_only {
             continue;
         }
+        let gptme_merge = item.gptme_merge;
         let id = item.provider_id.clone();
         let decl = item.decl;
         if let Some(existing) = out
             .iter_mut()
             .find(|d| same_declaration(d, &decl, id.as_deref()))
         {
+            let gptme_merge = existing.gptme_merge;
             let existing = &mut existing.decl;
+            // gptme reads its files in override order (config.local.toml,
+            // config.toml, config.runtime.toml, then the credentials store),
+            // so its first declaration wins the endpoint and its weakest
+            // auth gives way to a stored or declared one. Every other reader
+            // keeps the original merge rules: last endpoint wins and only
+            // an unknown auth is replaced.
             existing.active = existing.active || decl.active;
-            if more_specific_auth(existing.auth, decl.auth) {
+            let replaces_auth = if gptme_merge {
+                more_specific_auth(existing.auth, decl.auth)
+            } else {
+                existing.auth == ProviderAuth::Unknown && decl.auth != ProviderAuth::Unknown
+            };
+            if replaces_auth {
                 existing.auth = decl.auth;
                 existing.auth_ref = decl.auth_ref.clone();
             }
-            // The first declaration read wins the endpoint: gptme's
-            // config.local.toml is read over config.toml, and its config
-            // declarations over its credentials store. A later declaration
-            // only fills an endpoint-less row and names it.
-            if existing.endpoint.is_none() && decl.endpoint.is_some() {
-                existing.name = decl.name.clone();
+            if gptme_merge {
+                if existing.endpoint.is_none() && decl.endpoint.is_some() {
+                    existing.name = decl.name.clone();
+                    existing.endpoint = decl.endpoint.clone();
+                }
+            } else if decl.endpoint.is_some() {
                 existing.endpoint = decl.endpoint.clone();
             }
             for field in &decl.redacted {
@@ -380,6 +406,7 @@ pub(in crate::providers) fn dedupe(
                 provider_id: id,
                 secret_only: false,
                 secret_source: None,
+                gptme_merge,
                 decl,
             });
         }

@@ -605,7 +605,8 @@ mod tests {
         });
         std::fs::remove_dir_all(&dir).unwrap();
 
-        // Windows: the app-config directory is the only evidence.
+        // Windows: no bundle or desktop-entry signal is declared, and a
+        // crash-log-only directory is not an install signal.
         let dir = std::env::temp_dir().join(format!("atb-detect-gptme-win-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let home = dir.join("home");
@@ -625,11 +626,11 @@ mod tests {
                 .iter()
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
-            assert_eq!(desktop.state, InstallState::ConfigOnly);
-            assert!(desktop
-                .roots
-                .iter()
-                .any(|root| root.path.ends_with("AppData/Roaming/org.gptme.tauri")));
+            assert_eq!(desktop.state, InstallState::NotFound);
+            assert!(
+                desktop.roots.is_empty(),
+                "no Windows desktop root is declared"
+            );
             let cli = agent
                 .surfaces
                 .iter()

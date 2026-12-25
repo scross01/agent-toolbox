@@ -85,6 +85,10 @@ struct Raw {
     /// Where the plaintext credential itself sits when it is not at the
     /// declaration's line (a gptme `[env]` key in the merged sibling file).
     secret_source: Option<Provenance>,
+    /// Read by gptme's merge-by-name reader: its declarations are already in
+    /// override order, so the first one keeps the endpoint. Set by the gptme
+    /// readers themselves, not by the agent id.
+    gptme_merge: bool,
 }
 
 /// One gptme config file, held so the pipeline can merge the local override
@@ -93,8 +97,8 @@ pub(in crate::providers) struct GptmeConfig {
     pub raw: String,
     pub path: std::path::PathBuf,
     pub display: String,
-    pub agent: &'static str,
-    pub label: &'static str,
+    pub agent: String,
+    pub label: String,
 }
 
 impl Raw {

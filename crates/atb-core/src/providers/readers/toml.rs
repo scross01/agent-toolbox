@@ -416,8 +416,8 @@ pub(in crate::providers) fn read_gptme(
         raw: raw.to_string(),
         path: path.to_path_buf(),
         display: display.to_string(),
-        agent: "gptme",
-        label: "gptme",
+        agent: agent.to_string(),
+        label: agent.to_string(),
     };
     read_gptme_configs(agent, &[config]).map_err(|(_, err)| err)
 }
@@ -435,9 +435,13 @@ struct GptmeCustom<'a> {
     file: &'a GptmeDoc<'a>,
     table: &'a toml_edit::Table,
     base_url: Option<String>,
+    /// Where the winning `base_url` sits; the row's provenance follows it.
+    base_url_source: Option<(&'a GptmeDoc<'a>, Option<u32>)>,
     api_key: Option<String>,
     /// Where the inline key that survived the merge actually sits.
     api_key_source: Option<(&'a GptmeDoc<'a>, Option<u32>)>,
+    /// Every inline `api_key` literal written for this name, in any file.
+    api_key_literals: Vec<(&'a GptmeDoc<'a>, Option<u32>)>,
     api_key_env: Option<String>,
 }
 
@@ -565,19 +569,34 @@ pub(in crate::providers) fn read_gptme_configs(
             let api_key_env = toml_str(table, "api_key_env");
             let api_key_source = table
                 .get("api_key")
-                .and_then(|item| toml_item_line(raw, Some(item)))
-                .map(|line| (file, Some(line)));
+                .map(|item| (file, toml_item_line(raw, Some(item))));
+            let base_url_source = base_url.as_ref().and_then(|_| {
+                table
+                    .get("base_url")
+                    .map(|item| (file, toml_item_line(raw, Some(item))))
+            });
+            let api_key_inline = api_key
+                .as_deref()
+                .is_some_and(|key| classify_gptme_credential(key).2);
             if let Some(entry) = custom
                 .iter_mut()
                 .find(|entry| entry.name.eq_ignore_ascii_case(&name))
             {
                 // Local fields win; this file only fills what is missing.
-                if entry.base_url.is_none() {
+                if entry.base_url.is_none() && base_url.is_some() {
                     entry.base_url = base_url;
+                    entry.base_url_source = base_url_source;
                 }
                 if entry.api_key.is_none() && api_key.is_some() {
                     entry.api_key = api_key;
                     entry.api_key_source = api_key_source;
+                }
+                // A literal key overridden by a more specific file is still
+                // on disk, so it still needs its own finding.
+                if api_key_inline {
+                    if let Some(source) = api_key_source {
+                        entry.api_key_literals.push(source);
+                    }
                 }
                 if entry.api_key_env.is_none() {
                     entry.api_key_env = api_key_env;
@@ -588,8 +607,14 @@ pub(in crate::providers) fn read_gptme_configs(
                     file,
                     table,
                     base_url,
+                    base_url_source,
                     api_key,
                     api_key_source,
+                    api_key_literals: if api_key_inline {
+                        api_key_source.into_iter().collect()
+                    } else {
+                        Vec::new()
+                    },
                     api_key_env,
                 });
             }
@@ -602,8 +627,10 @@ pub(in crate::providers) fn read_gptme_configs(
             file,
             table,
             base_url,
+            base_url_source,
             api_key,
             api_key_source,
+            api_key_literals,
             api_key_env,
         } = entry;
         let raw = file.config.raw.as_str();
@@ -614,48 +641,48 @@ pub(in crate::providers) fn read_gptme_configs(
             .iter()
             .any(|builtin| builtin.eq_ignore_ascii_case(name))
         {
-            let mut field: Option<String> = None;
-            let mut secret_source: Option<Provenance> = None;
-            if let Some(key) = api_key {
-                let (_, _, inline) = classify_gptme_credential(key);
-                if inline {
-                    field = Some("api_key".to_string());
-                    secret_source = api_key_source.map(|(file, line)| {
-                        provenance(&file.config.display, &file.config.path, line)
-                    });
-                }
-            }
-            if field.is_none() {
-                if let Some(var) = api_key_env.as_deref().filter(|var| !var.is_empty()) {
-                    // A built-in env key is checked by the built-in loop.
-                    let builtin_key = GPTME_ENV_PROVIDERS
-                        .iter()
-                        .any(|(key, _)| key.eq_ignore_ascii_case(var));
-                    if !builtin_key {
-                        if let Some((item, env_file, value)) = env_entry(var) {
-                            let (_, _, inline) = classify_gptme_credential(&value);
-                            if inline {
-                                field = Some(format!("env.{var}"));
-                                secret_source =
-                                    toml_item_line(env_file.config.raw.as_str(), Some(item)).map(
-                                        |line| {
-                                            provenance(
-                                                &env_file.config.display,
-                                                &env_file.config.path,
-                                                Some(line),
-                                            )
-                                        },
-                                    );
-                            }
+            // Every key written in a shadowed entry, in every file, is still
+            // on disk; each one raises its own finding and no provider row.
+            let mut secrets_found: Vec<(String, Option<Provenance>)> = api_key_literals
+                .iter()
+                .map(|(key_file, line)| {
+                    (
+                        "api_key".to_string(),
+                        Some(provenance(
+                            &key_file.config.display,
+                            &key_file.config.path,
+                            *line,
+                        )),
+                    )
+                })
+                .collect();
+            if let Some(var) = api_key_env.as_deref().filter(|var| !var.is_empty()) {
+                // A built-in env key is checked by the built-in loop.
+                let builtin_key = GPTME_ENV_PROVIDERS
+                    .iter()
+                    .any(|(key, _)| key.eq_ignore_ascii_case(var));
+                if !builtin_key {
+                    if let Some((item, env_file, value)) = env_entry(var) {
+                        let (_, _, inline) = classify_gptme_credential(&value);
+                        if inline {
+                            let source = toml_item_line(env_file.config.raw.as_str(), Some(item))
+                                .map(|line| {
+                                    provenance(
+                                        &env_file.config.display,
+                                        &env_file.config.path,
+                                        Some(line),
+                                    )
+                                });
+                            secrets_found.push((format!("env.{var}"), source));
                         }
                     }
                 }
             }
-            if let Some(field) = field {
-                let (snippet, line) = match toml_item_line(raw, table.get("name")) {
-                    Some(line) => snippet_at_line(raw, Some(line)),
-                    None => snippet_at(raw, &[name]),
-                };
+            let (snippet, line) = match toml_item_line(raw, table.get("name")) {
+                Some(line) => snippet_at_line(raw, Some(line)),
+                None => snippet_at(raw, &[name]),
+            };
+            for (field, secret_source) in secrets_found {
                 let mut decl = plain_decl(
                     agent,
                     name.clone(),
@@ -665,7 +692,7 @@ pub(in crate::providers) fn read_gptme_configs(
                     false,
                     provenance(&file.config.display, &file.config.path, line),
                     vec![field.clone()],
-                    snippet,
+                    snippet.clone(),
                 )
                 .with_id(name);
                 decl.inline_secret = Some(field);
@@ -767,18 +794,30 @@ pub(in crate::providers) fn read_gptme_configs(
         if active {
             selection_handled = true;
         }
-        let (snippet, line) = match toml_item_line(raw, table.get("name")) {
-            Some(line) => snippet_at_line(raw, Some(line)),
-            None => snippet_at(raw, &[base_url.as_deref().unwrap_or(""), name]),
+        // The row's provenance is the table that supplies its endpoint (the
+        // first file with a `base_url`), or the first table that declared
+        // the name when no file declares one.
+        let (prov_file, prov_raw, prov_line): (&GptmeDoc, &str, Option<u32>) =
+            match *base_url_source {
+                Some((target, line)) => (target, target.config.raw.as_str(), line),
+                None => (*file, raw, toml_item_line(raw, table.get("name"))),
+            };
+        let (snippet, line) = match prov_line {
+            Some(line) => snippet_at_line(prov_raw, Some(line)),
+            None => snippet_at(prov_raw, &[base_url.as_deref().unwrap_or(""), name]),
         };
+        let effective_secret = secret_source
+            .as_ref()
+            .map(|source| (source.file.clone(), source.line));
+        let effective_is_api_key = inline_secret.as_deref() == Some("api_key");
         let mut decl = plain_decl(
             agent,
             name.clone(),
-            endpoint,
+            endpoint.clone(),
             auth,
             auth_ref,
             active,
-            provenance(&file.config.display, &file.config.path, line),
+            provenance(&prov_file.config.display, &prov_file.config.path, line),
             redacted,
             snippet,
         )
@@ -786,6 +825,38 @@ pub(in crate::providers) fn read_gptme_configs(
         decl.inline_secret = inline_secret;
         decl.secret_source = secret_source;
         out.push(decl);
+        // A literal `api_key` overridden by, or written beside, the effective
+        // credential is still plaintext on disk; flag it without a second row.
+        for (key_file, key_line) in api_key_literals {
+            let source = provenance(&key_file.config.display, &key_file.config.path, *key_line);
+            let same_as_effective = effective_is_api_key
+                && effective_secret
+                    .as_ref()
+                    .is_some_and(|(file, line)| *file == source.file && *line == source.line);
+            if same_as_effective {
+                continue;
+            }
+            let (extra_snippet, extra_line) = match key_line {
+                Some(_) => snippet_at_line(key_file.config.raw.as_str(), *key_line),
+                None => snippet_at(key_file.config.raw.as_str(), &[name]),
+            };
+            let mut extra = plain_decl(
+                agent,
+                name.clone(),
+                endpoint.clone(),
+                ProviderAuth::Unknown,
+                None,
+                false,
+                provenance(&key_file.config.display, &key_file.config.path, extra_line),
+                vec!["api_key".to_string()],
+                extra_snippet,
+            )
+            .with_id(name);
+            extra.inline_secret = Some("api_key".to_string());
+            extra.secret_source = Some(source);
+            extra.secret_only = true;
+            out.push(extra);
+        }
     }
 
     // Built-in providers: a non-empty API key in `[env]`.
@@ -958,6 +1029,9 @@ pub(in crate::providers) fn read_gptme_configs(
         }
     }
 
+    for raw in &mut out {
+        raw.gptme_merge = true;
+    }
     Ok(out)
 }
 
@@ -996,6 +1070,9 @@ pub(in crate::providers) fn read_gptme_credentials(
             )
             .with_id(id),
         );
+    }
+    for raw in &mut out {
+        raw.gptme_merge = true;
     }
     Ok(out)
 }

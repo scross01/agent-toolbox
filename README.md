@@ -43,12 +43,6 @@ Two kinds of configuration are out of scope.
   list, count or edit them. Connect and disconnect them in the agent's own
   interface.
 
-Browser and task agents (Perplexity Comet, Dia, Opera Neon, Manus, Genspark)
-and cloud app builders (Bolt.new, Lovable, Replit, v0, Jules, Blitzy) fall
-under the second rule: their agent state and integrations live on the vendor's
-server, so a scan does not list them. They are not registry rows unless the
-vendor documents a local file under `$HOME`; a browser profile alone is not one.
-
 ## Requirements
 
 `atb` needs nothing beyond the binary. The one exception is `atb skills --verify`

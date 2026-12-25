@@ -134,6 +134,7 @@ pub(in crate::providers) fn plain_decl(
         provider_id: None,
         secret_only: false,
         secret_source: None,
+        gptme_merge: false,
         decl: ProviderDeclaration {
             agent: agent.to_string(),
             name,

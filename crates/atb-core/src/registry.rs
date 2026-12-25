@@ -325,16 +325,15 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
     // The gptme desktop app is a Tauri app (identifier org.gptme.tauri) that
     // runs the same gptme-server and reads ~/.config/gptme, declared on the
     // agent above. Its own app-config directory holds only crash-log.jsonl,
-    // which is never parsed; it is declared so the desktop surface has an
-    // app-only root. The directory is created when the app writes a crash log,
-    // so on Windows (no bundle or desktop entry signal) a healthy install
-    // without one is not detected.
+    // which is never parsed; it is declared so the macOS and Linux desktop
+    // surfaces have an app-only root. Windows has no bundle or desktop-entry
+    // signal, and a crash-log-only directory is not an install signal, so no
+    // Windows desktop root is declared.
     (
         "gptme",
         &[
             macos("Library/Application Support/org.gptme.tauri"),
             linux(".config/org.gptme.tauri"),
-            windows("AppData/Roaming/org.gptme.tauri"),
         ],
     ),
 ];
@@ -1751,15 +1750,18 @@ mod tests {
         assert!(!cli.applies_to(Os::Windows));
 
         let desktop = super::desktop_roots("gptme");
-        assert_eq!(desktop.len(), 3);
+        assert_eq!(desktop.len(), 2);
         assert!(
             !desktop.iter().any(|root| root.raw == ".config/gptme"),
             "the shared config root stays on the agent, not in DESKTOP_ROOTS"
         );
+        assert!(
+            !desktop.iter().any(|root| root.applies_to(Os::Windows)),
+            "a crash-log-only directory is not a Windows install signal"
+        );
         let expected = [
             (Os::Macos, "Library/Application Support/org.gptme.tauri"),
             (Os::Linux, ".config/org.gptme.tauri"),
-            (Os::Windows, "AppData/Roaming/org.gptme.tauri"),
         ];
         for (os, raw) in expected {
             let spec = desktop

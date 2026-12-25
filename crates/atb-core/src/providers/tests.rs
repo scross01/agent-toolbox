@@ -245,6 +245,7 @@ fn two_agents_one_endpoint_group_together() {
         provider_id: None,
         secret_only: false,
         secret_source: None,
+        gptme_merge: false,
         decl: ProviderDeclaration {
             agent: agent.into(),
             name: "gateway".into(),
@@ -307,6 +308,7 @@ fn a_declaration_carries_its_normalised_form() {
             provider_id: None,
             secret_only: false,
             secret_source: None,
+            gptme_merge: false,
             decl,
         }],
         &mut findings,
@@ -333,6 +335,7 @@ fn the_first_declaration_keeps_the_endpoint_when_ids_match() {
         provider_id: Some("gw".into()),
         secret_only: false,
         secret_source: None,
+        gptme_merge: true,
         decl: ProviderDeclaration {
             agent: "gptme".into(),
             name: "Gateway".into(),
@@ -618,8 +621,8 @@ fn gptme_config(raw: &str, file: &str) -> GptmeConfig {
         raw: raw.to_string(),
         path: std::path::PathBuf::from(format!("/x/{file}")),
         display: format!("~/.config/gptme/{file}"),
-        agent: "gptme",
-        label: "gptme",
+        agent: "gptme".to_string(),
+        label: "gptme".to_string(),
     }
 }
 
@@ -2182,4 +2185,189 @@ fn a_json_mcp_row_quotes_its_own_key_not_a_nested_one() {
         assert!(server.snippet.contains("\"command\""), "{}", server.snippet);
         assert!(!server.snippet.contains("\"x\""), "{}", server.snippet);
     }
+}
+
+/// Two database rows in one file have no line; each key is its own finding.
+#[test]
+fn distinct_database_rows_each_raise_a_secret_finding() {
+    let make = |name: &str| Raw {
+        inline_secret: Some("api_keys".into()),
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
+        decl: ProviderDeclaration {
+            agent: "cherry".into(),
+            name: name.into(),
+            endpoint: Some(format!("https://{name}.example")),
+            auth: ProviderAuth::ApiKey,
+            auth_ref: None,
+            active: false,
+            configured: true,
+            enabled: Some(true),
+            from_database: true,
+            source: Provenance::new("~/cherrystudio.sqlite", None),
+            redacted: vec!["api_keys".into()],
+            snippet: String::new(),
+            normalised: None,
+        },
+    };
+    let mut findings = Vec::new();
+    let decls = dedupe(vec![make("mine"), make("other")], &mut findings);
+    assert_eq!(decls.len(), 2);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        2,
+        "{findings:#?}"
+    );
+    // Even two rows with the same name and endpoint are two credentials.
+    let mut findings = Vec::new();
+    let decls = dedupe(vec![make("mine"), make("mine")], &mut findings);
+    assert_eq!(decls.len(), 1);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        2,
+        "{findings:#?}"
+    );
+}
+
+/// A merged gptme entry whose endpoint comes from the base file points at
+/// that file's `base_url` line, not at the local file's bare `name` line.
+#[test]
+fn gptme_merged_entry_points_at_the_table_with_its_endpoint() {
+    let local = gptme_config("[[providers]]\nname = \"acme\"\n", "config.local.toml");
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    let decl = &decls[0].decl;
+    assert_eq!(decl.source.file, "~/.config/gptme/config.toml");
+    assert_eq!(decl.source.line, Some(3));
+    assert!(decl.snippet.contains(secrets::REDACTED), "{}", decl.snippet);
+    assert_eq!(decl.endpoint.as_deref(), Some("https://acme.example"));
+}
+
+/// A shadowed entry whose literal key is overridden by a more specific file
+/// still flags the base file's key: both values stay on disk.
+#[test]
+fn gptme_shadowed_entry_flags_keys_from_every_file() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\napi_key = \"sk-fixture-token-11111111\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"groq\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    assert!(merged.is_empty(), "a shadowed entry has no row");
+    let files: Vec<&str> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+        .map(|finding| finding.evidence.file.as_str())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "~/.config/gptme/config.local.toml",
+            "~/.config/gptme/config.toml"
+        ],
+        "{findings:#?}"
+    );
+}
+
+/// A custom entry whose literal key is overridden by the local file still
+/// flags the base file's key without adding a second row.
+#[test]
+fn gptme_overridden_custom_key_is_still_flagged() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key = \"sk-fixture-token-11111111\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    assert_eq!(merged.len(), 1, "{merged:#?}");
+    let files: Vec<&str> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+        .map(|finding| finding.evidence.file.as_str())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "~/.config/gptme/config.local.toml",
+            "~/.config/gptme/config.toml"
+        ],
+        "{findings:#?}"
+    );
+}
+
+/// `read_gptme` labels declarations with its caller's agent, not a constant.
+#[test]
+fn gptme_reader_uses_the_caller_agent() {
+    let decls = read_gptme(
+        "gptme-alt",
+        "[env]\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls[0].decl.agent, "gptme-alt");
+    assert!(
+        decls[0].gptme_merge,
+        "the gptme reader marks its own declarations for merge"
+    );
+}
+
+/// The gptme-specific merge precedence does not change other agents: a
+/// non-gptme merge keeps the original unknown-only auth replacement.
+#[test]
+fn a_non_gptme_merge_keeps_its_none_auth() {
+    let make = |agent: &str, auth: ProviderAuth| Raw {
+        inline_secret: None,
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
+        decl: ProviderDeclaration {
+            agent: agent.into(),
+            name: "Gateway".into(),
+            endpoint: Some("https://gw.example".into()),
+            auth,
+            auth_ref: None,
+            active: false,
+            configured: true,
+            enabled: None,
+            from_database: false,
+            source: Provenance::new("~/config.toml", Some(1)),
+            redacted: Vec::new(),
+            snippet: String::new(),
+            normalised: None,
+        },
+    };
+    let mut findings = Vec::new();
+    let merged = dedupe(
+        vec![
+            make("vibe", ProviderAuth::None),
+            make("vibe", ProviderAuth::ApiKey),
+        ],
+        &mut findings,
+    );
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].auth, ProviderAuth::None);
 }
