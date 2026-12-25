@@ -117,6 +117,76 @@ enum ReadErr {
     Schema(String),
 }
 
+/// Text-format reader: parse the raw file and return the declarations it makes.
+type TextReader = fn(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr>;
+
+/// Text-format readers, keyed by format. Adding a provider format = one
+/// `read_*` function + one row here; `read_source` never grows a new arm.
+/// Must cover all 40 non-DB variants.
+const TEXT_READERS: &[(ProviderFormat, TextReader)] = &[
+    (ProviderFormat::CodexToml, read_codex_toml_adapter),
+    (ProviderFormat::VibeToml, read_vibe_toml_adapter),
+    (ProviderFormat::GptmeToml, read_gptme_toml_adapter),
+    (
+        ProviderFormat::GptmeCredentialsToml,
+        read_gptme_credentials_toml_adapter,
+    ),
+    (ProviderFormat::OpenCodeJson, read_open_code_json_adapter),
+    (ProviderFormat::MinimaxYaml, read_minimax_yaml_adapter),
+    (ProviderFormat::ZedJsonc, read_zed_jsonc_adapter),
+    (ProviderFormat::ClaudeSettings, read_claude_settings_adapter),
+    (ProviderFormat::ClaudeOAuth, read_claude_o_auth_adapter),
+    (ProviderFormat::GeminiSettings, read_gemini_settings_adapter),
+    (ProviderFormat::GooseYaml, read_goose_yaml_adapter),
+    (ProviderFormat::PiModels, read_pi_models_adapter),
+    (ProviderFormat::KimiJson, read_kimi_json_adapter),
+    (ProviderFormat::HermesYaml, read_hermes_yaml_adapter),
+    (ProviderFormat::PiYaml, read_pi_yaml_adapter),
+    (ProviderFormat::ArrayProviders, read_array_providers_adapter),
+    (ProviderFormat::FactoryJson, read_factory_json_adapter),
+    (ProviderFormat::ContinueYaml, read_continue_yaml_adapter),
+    (ProviderFormat::VsCodeJson, read_vs_code_json_adapter),
+    (ProviderFormat::AiderYaml, read_aider_yaml_adapter),
+    (ProviderFormat::OpenHandsJson, read_open_hands_json_adapter),
+    (ProviderFormat::IflowJson, read_iflow_json_adapter),
+    (ProviderFormat::PoolsideYaml, read_poolside_yaml_adapter),
+    (ProviderFormat::KiroJson, read_kiro_json_adapter),
+    (
+        ProviderFormat::AntigravityJson,
+        read_antigravity_json_adapter,
+    ),
+    (ProviderFormat::ZcodeJson, read_zcode_json_adapter),
+    (ProviderFormat::JunieJson, read_junie_json_adapter),
+    (ProviderFormat::DshYaml, read_dsh_yaml_adapter),
+    (ProviderFormat::RaycastYaml, read_raycast_yaml_adapter),
+    (ProviderFormat::ImplicitAuth, read_implicit_auth_adapter),
+    (ProviderFormat::FreebuffJson, read_freebuff_json_adapter),
+    (ProviderFormat::OllamaJson, read_ollama_json_adapter),
+    (
+        ProviderFormat::CommandCodeJson,
+        read_command_code_json_adapter,
+    ),
+    (ProviderFormat::ManagedJson, read_managed_json_adapter),
+    (ProviderFormat::ManagedYaml, read_managed_yaml_adapter),
+    (
+        ProviderFormat::OpenWorkerJson,
+        read_open_worker_json_adapter,
+    ),
+    (ProviderFormat::WarpToml, read_warp_toml_adapter),
+    (
+        ProviderFormat::FreebuffByokJson,
+        read_freebuff_byok_json_adapter,
+    ),
+    (ProviderFormat::MuseJson, read_muse_json_adapter),
+    (ProviderFormat::CrushJson, read_crush_json_adapter),
+];
+
 fn read_source(
     format: ProviderFormat,
     agent: &str,
@@ -125,174 +195,516 @@ fn read_source(
     display: &str,
     auth_path: Option<&std::path::Path>,
 ) -> Result<Vec<Raw>, ReadErr> {
-    match format {
-        ProviderFormat::CodexToml => read_codex(agent, raw, path, display, auth_path),
-        ProviderFormat::VibeToml => read_vibe(agent, raw, path, display),
-        ProviderFormat::GptmeToml => read_gptme(agent, raw, path, display),
-        ProviderFormat::GptmeCredentialsToml => read_gptme_credentials(agent, raw, path, display),
-        ProviderFormat::OpenCodeJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            let auth = auth_store_types(auth_path);
-            read_opencode_map(agent, &doc, raw, path, display, &auth, auth_path)
-        }
-        ProviderFormat::MinimaxYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_opencode_map(agent, &doc, raw, path, display, &BTreeMap::new(), None)
-        }
-        ProviderFormat::ZedJsonc => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_zed(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::ClaudeSettings => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_claude_settings(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::ClaudeOAuth => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_claude_oauth(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::GeminiSettings => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_gemini(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::GooseYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_goose(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::PiModels => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_pi(agent, &doc, raw, path, display, auth_path)
-        }
-        ProviderFormat::KimiJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_kimi(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::HermesYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_hermes(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::PiYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_pi(agent, &doc, raw, path, display, None)
-        }
-        ProviderFormat::ArrayProviders => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_array_providers(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::FactoryJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_factory(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::ContinueYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_continue(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::VsCodeJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_vscode(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::AiderYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            Ok(read_aider(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::OpenHandsJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_openhands(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::IflowJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_iflow(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::PoolsideYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            Ok(read_poolside(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::KiroJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_kiro(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::AntigravityJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_antigravity(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::ZcodeJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_zcode(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::JunieJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_junie(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::DshYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_dsh(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::RaycastYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            read_raycast(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::ImplicitAuth => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_implicit_auth(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::FreebuffJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_freebuff(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::OllamaJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_ollama(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::CommandCodeJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_commandcode(agent, &doc, raw, path, display, auth_path))
-        }
-        ProviderFormat::ManagedJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_managed(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::ManagedYaml => {
-            let doc: Value =
-                serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
-            Ok(read_managed(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::OpenWorkerJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_openworker(agent, &doc, raw, path, display))
-        }
-        ProviderFormat::WarpToml => read_warp(agent, raw, path, display),
-        ProviderFormat::FreebuffByokJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_freebuff_byok(agent, &doc, raw, path, display)
-        }
-        ProviderFormat::MuseJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            Ok(read_muse(agent, &doc, path, display))
-        }
-        ProviderFormat::CrushJson => {
-            let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
-            read_crush_json(agent, &doc, raw, path, display)
-        }
-        // Database formats are handled in `read_all` before any text is read.
-        ProviderFormat::CherryDb
-        | ProviderFormat::ClineDb
-        | ProviderFormat::CursorDb
-        | ProviderFormat::CrushDb
-        | ProviderFormat::UnslothDb
-        | ProviderFormat::RooDb
-        | ProviderFormat::TraeDb
-        | ProviderFormat::QoderDb
-        | ProviderFormat::NodDb
-        | ProviderFormat::OmpDb => Ok(Vec::new()),
+    TEXT_READERS
+        .iter()
+        .find(|(f, _)| *f == format)
+        .map(|(_, reader)| reader(agent, raw, path, display, auth_path))
+        .unwrap_or_else(|| Err(ReadErr::Schema(format!("no reader for {format:?}"))))
+}
+
+fn read_codex_toml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    read_codex(agent, raw, path, display, auth_path)
+}
+
+fn read_vibe_toml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    read_vibe(agent, raw, path, display)
+}
+
+fn read_gptme_toml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    read_gptme(agent, raw, path, display)
+}
+
+fn read_gptme_credentials_toml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    read_gptme_credentials(agent, raw, path, display)
+}
+
+fn read_open_code_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        let auth = auth_store_types(auth_path);
+        read_opencode_map(agent, &doc, raw, path, display, &auth, auth_path)
+    }
+}
+
+fn read_minimax_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_opencode_map(agent, &doc, raw, path, display, &BTreeMap::new(), None)
+    }
+}
+
+fn read_zed_jsonc_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_zed(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_claude_settings_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_claude_settings(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_claude_o_auth_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_claude_oauth(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_gemini_settings_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_gemini(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_goose_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_goose(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_pi_models_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_pi(agent, &doc, raw, path, display, auth_path)
+    }
+}
+
+fn read_kimi_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_kimi(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_hermes_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_hermes(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_pi_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_pi(agent, &doc, raw, path, display, None)
+    }
+}
+
+fn read_array_providers_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_array_providers(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_factory_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_factory(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_continue_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_continue(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_vs_code_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_vscode(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_aider_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        Ok(read_aider(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_open_hands_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_openhands(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_iflow_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_iflow(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_poolside_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        Ok(read_poolside(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_kiro_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_kiro(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_antigravity_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_antigravity(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_zcode_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_zcode(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_junie_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_junie(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_dsh_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_dsh(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_raycast_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        read_raycast(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_implicit_auth_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_implicit_auth(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_freebuff_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_freebuff(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_ollama_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_ollama(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_command_code_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_commandcode(agent, &doc, raw, path, display, auth_path))
+    }
+}
+
+fn read_managed_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_managed(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_managed_yaml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc: Value = serde_yaml_ng::from_str(raw).map_err(|e| ReadErr::Parse(e.to_string()))?;
+        Ok(read_managed(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_open_worker_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_openworker(agent, &doc, raw, path, display))
+    }
+}
+
+fn read_warp_toml_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    read_warp(agent, raw, path, display)
+}
+
+fn read_freebuff_byok_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_freebuff_byok(agent, &doc, raw, path, display)
+    }
+}
+
+fn read_muse_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        Ok(read_muse(agent, &doc, path, display))
+    }
+}
+
+fn read_crush_json_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_crush_json(agent, &doc, raw, path, display)
     }
 }
 

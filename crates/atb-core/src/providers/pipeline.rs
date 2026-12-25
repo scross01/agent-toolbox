@@ -37,19 +37,7 @@ pub fn read_all_with(
 
         // Application databases are binary: read them read-only, never as
         // text, and an unknown schema is unknown without a finding.
-        if matches!(
-            source.format,
-            ProviderFormat::CherryDb
-                | ProviderFormat::ClineDb
-                | ProviderFormat::CursorDb
-                | ProviderFormat::CrushDb
-                | ProviderFormat::UnslothDb
-                | ProviderFormat::RooDb
-                | ProviderFormat::TraeDb
-                | ProviderFormat::QoderDb
-                | ProviderFormat::NodDb
-                | ProviderFormat::OmpDb
-        ) {
+        if source.format.is_db() {
             if !crate::paths::exists(&path) {
                 probes.push(Probe {
                     path: display,

@@ -2551,3 +2551,115 @@ fn a_non_gptme_merge_keeps_its_none_auth() {
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].auth, ProviderAuth::None);
 }
+
+/// Every `ProviderFormat` variant is either a binary database or has exactly
+/// one text reader in `TEXT_READERS`, so a new format cannot be added without
+/// registering how it is read.
+#[test]
+fn text_readers_cover_every_non_db_format() {
+    let variants = [
+        ProviderFormat::CodexToml,
+        ProviderFormat::OpenCodeJson,
+        ProviderFormat::VibeToml,
+        ProviderFormat::GptmeToml,
+        ProviderFormat::GptmeCredentialsToml,
+        ProviderFormat::ZedJsonc,
+        ProviderFormat::ClaudeSettings,
+        ProviderFormat::ClaudeOAuth,
+        ProviderFormat::GeminiSettings,
+        ProviderFormat::GooseYaml,
+        ProviderFormat::PiModels,
+        ProviderFormat::KimiJson,
+        ProviderFormat::HermesYaml,
+        ProviderFormat::MinimaxYaml,
+        ProviderFormat::PiYaml,
+        ProviderFormat::ArrayProviders,
+        ProviderFormat::FactoryJson,
+        ProviderFormat::ContinueYaml,
+        ProviderFormat::CherryDb,
+        ProviderFormat::VsCodeJson,
+        ProviderFormat::ClineDb,
+        ProviderFormat::CursorDb,
+        ProviderFormat::AiderYaml,
+        ProviderFormat::OpenHandsJson,
+        ProviderFormat::IflowJson,
+        ProviderFormat::PoolsideYaml,
+        ProviderFormat::KiroJson,
+        ProviderFormat::AntigravityJson,
+        ProviderFormat::ZcodeJson,
+        ProviderFormat::JunieJson,
+        ProviderFormat::DshYaml,
+        ProviderFormat::RaycastYaml,
+        ProviderFormat::CrushDb,
+        ProviderFormat::UnslothDb,
+        ProviderFormat::ImplicitAuth,
+        ProviderFormat::FreebuffJson,
+        ProviderFormat::OllamaJson,
+        ProviderFormat::CommandCodeJson,
+        ProviderFormat::ManagedJson,
+        ProviderFormat::ManagedYaml,
+        ProviderFormat::RooDb,
+        ProviderFormat::TraeDb,
+        ProviderFormat::QoderDb,
+        ProviderFormat::NodDb,
+        ProviderFormat::OmpDb,
+        ProviderFormat::OpenWorkerJson,
+        ProviderFormat::WarpToml,
+        ProviderFormat::FreebuffByokJson,
+        ProviderFormat::MuseJson,
+        ProviderFormat::CrushJson,
+    ];
+    let mut db = 0;
+    for format in variants {
+        if format.is_db() {
+            db += 1;
+            assert!(
+                TEXT_READERS.iter().all(|(f, _)| *f != format),
+                "{format:?} is a database format and must not have a text reader"
+            );
+        } else {
+            assert_eq!(
+                TEXT_READERS.iter().filter(|(f, _)| *f == format).count(),
+                1,
+                "{format:?} needs exactly one text reader"
+            );
+        }
+    }
+    assert_eq!(db, 10);
+    assert_eq!(TEXT_READERS.len(), 40);
+}
+
+/// `read_source` resolves the reader from the registration table, rather than
+/// from a central match; a database format has no text reader and is refused.
+#[test]
+fn read_source_dispatches_through_the_registration_table() {
+    let raw = "model_provider = \"acme\"\n\n[model_providers.acme]\nname = \"Acme\"\nbase_url = \"https://acme.example/v1\"\n";
+    let decls = read_source(
+        ProviderFormat::CodexToml,
+        "codex",
+        raw,
+        std::path::Path::new("/home/u/.codex/config.toml"),
+        "~/.codex/config.toml",
+        None,
+    )
+    .expect("codex reader");
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.agent, "codex");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://acme.example")
+    );
+    assert!(decls[0].decl.active);
+
+    assert!(matches!(
+        read_source(
+            ProviderFormat::CherryDb,
+            "cherry",
+            "",
+            std::path::Path::new("/home/u/cherry.db"),
+            "~/cherry.db",
+            None,
+        ),
+        Err(ReadErr::Schema(_))
+    ));
+}
