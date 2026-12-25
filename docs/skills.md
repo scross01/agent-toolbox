@@ -184,6 +184,7 @@ vendor only documents project-level skills.
 | codebuddy | `~/.codebuddy/skills/` | same | match | [docs](https://www.codebuddy.ai/docs/cli/skills) |
 | codebuff | `~/.claude/skills/`, `~/.agents/skills/` | both, as shared readers | match | [docs](https://staging-api.freebuff.com/docs/tips/skills) |
 | codex | `~/.agents/skills/`; deprecated `~/.codex/skills/` still loads; admin `/etc/codex/skills` | the first two; the admin path is outside `$HOME` | partial | [docs](https://learn.chatgpt.com/docs/customization/overview) |
+| cody | none (project-local custom commands only) | — | none documented | [docs](https://sourcegraph.com/docs/cody) |
 | commandcode | `~/.commandcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://commandcode.ai/docs/skills) |
 | continue | `~/.continue/skills/` | same | match | [repo](https://github.com/continuedev/continue) |
 | copilot | `~/.copilot/skills/`, `~/.agents/skills/`; the GitHub Copilot app also ships flat `app-skills/` under its data dir | the two personal directories, and the app's `app-skills/` as built-ins, never counted as installed | partial: the bundled directory path is not documented by GitHub and is unverified on macOS | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app), [built-ins](https://docs.github.com/en/copilot/reference/github-copilot-app-reference/built-in-skills) |

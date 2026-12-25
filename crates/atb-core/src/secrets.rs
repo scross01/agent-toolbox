@@ -702,6 +702,14 @@ static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
             confidence: Confidence::Medium,
         },
     ),
+    (
+        "cody",
+        SecretAdvice {
+            reference: "${VAR}",
+            store: "your environment",
+            confidence: Confidence::High,
+        },
+    ),
 ];
 
 pub fn secret_advice(agent: &str) -> Option<&'static SecretAdvice> {
@@ -1390,6 +1398,15 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line, 2);
         assert_eq!(hits[0].field, "API_KEY");
+    }
+
+    #[test]
+    fn cody_advice_uses_an_environment_reference() {
+        let advice = secret_advice("cody").expect("cody advice");
+        assert!(matches!(advice.confidence, Confidence::High));
+        assert_eq!(advice.reference, "${VAR}");
+        let remediation = secret_remediation(Some("cody"), "~/.sourcegraph/cody_settings.json");
+        assert!(remediation.contains("${VAR}"), "{remediation}");
     }
 
     #[test]

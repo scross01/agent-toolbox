@@ -4198,4 +4198,60 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Sourcegraph Cody reaches EOL on 31 January 2027
+    // (https://sourcegraph.com/blog/sunsetting-cody-future-of-code-intelligence).
+    // Keep `discontinued: false` until 1 February 2027; then flip it so a scan
+    // reports Cody only while ~/.sourcegraph still exists. Cody is distinct from
+    // Amp. MCP is declared only for the vendor-documented stores:
+    // ~/.sourcegraph/cody_settings.json (JetBrains/CLI fallback, HOCON parsed by
+    // Typesafe Config) and the `cody.mcpServers` key in VS Code user settings.
+    // The wrong guess ~/.sourcegraph/cody/mcp.json is deliberately absent.
+    // Cody documents no user-level skills, providers, plugins or hooks.
+    Harness {
+        id: "cody",
+        name: "Sourcegraph Cody",
+        kind: AgentKind::Cli,
+        bins: &["cody"],
+        roots: &[common(".sourcegraph")],
+        app: "",
+        linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[
+            McpSource {
+                path: common("~/.sourcegraph/cody_settings.json"),
+                format: McpFormat::Hocon,
+                key: "cody.mcpServers",
+                owners: &["cody"],
+                label: "Sourcegraph Cody",
+            },
+            McpSource {
+                path: macos("~/Library/Application Support/Code/User/settings.json"),
+                format: McpFormat::Jsonc,
+                key: "cody.mcpServers",
+                owners: &["cody"],
+                label: "Sourcegraph Cody",
+            },
+            McpSource {
+                path: linux("~/.config/Code/User/settings.json"),
+                format: McpFormat::Jsonc,
+                key: "cody.mcpServers",
+                owners: &["cody"],
+                label: "Sourcegraph Cody",
+            },
+            McpSource {
+                path: windows("AppData/Roaming/Code/User/settings.json"),
+                format: McpFormat::Jsonc,
+                key: "cody.mcpServers",
+                owners: &["cody"],
+                label: "Sourcegraph Cody",
+            },
+        ],
+        skill_owned: &[],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
 ];

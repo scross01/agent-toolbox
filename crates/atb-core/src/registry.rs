@@ -32,6 +32,8 @@ pub enum McpFormat {
     Yaml,
     /// A YAML sequence of entries that name themselves; Continue writes this.
     YamlList,
+    /// HOCON, a JSON superset; read-only (Typesafe Config syntax).
+    Hocon,
 }
 
 impl McpFormat {
@@ -49,7 +51,7 @@ impl McpFormat {
         match self {
             McpFormat::Json | McpFormat::Jsonc => true,
             McpFormat::Toml => !key.contains('.'),
-            McpFormat::Yaml | McpFormat::YamlList => false,
+            McpFormat::Yaml | McpFormat::YamlList | McpFormat::Hocon => false,
         }
     }
 }
@@ -1261,6 +1263,71 @@ mod tests {
         assert_eq!(source.key, "mcp.servers");
     }
 
+    /// Sourcegraph Cody reaches EOL on 31 January 2027. The row stays active
+    /// until then; from 1 February 2027 the only registry change needed to
+    /// hide a Cody row with no `~/.sourcegraph` directory is
+    /// `discontinued: true` (pinned by detect's discontinued-row test).
+    #[test]
+    fn cody_row_declares_documented_mcp_and_is_not_discontinued_yet() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "cody").collect();
+        assert_eq!(rows.len(), 1, "exactly one cody row");
+        let def = rows[0];
+        assert_eq!(def.name, "Sourcegraph Cody");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.bins, ["cody"]);
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".sourcegraph");
+        assert!(def.roots[0].applies_to(Os::Macos));
+        assert!(def.roots[0].applies_to(Os::Linux));
+        assert!(def.roots[0].applies_to(Os::Windows));
+        assert_eq!(def.app, "");
+        assert_eq!(def.linux_app, "");
+        assert!(!def.discontinued);
+        assert!(def.desktop_roots.is_empty());
+        assert!(def.vendor_mcp_cli.is_none());
+        assert!(def.usage_aliases.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.plugin_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        assert!(!super::discontinued("cody"));
+        assert!(!super::queryable("cody"));
+        assert!(!super::shared_readers("~/.agents/skills").contains(&"cody"));
+
+        assert_eq!(def.mcp_owned.len(), 4);
+        for source in def.mcp_owned {
+            assert_eq!(source.owners, ["cody"]);
+            assert_eq!(source.key, "cody.mcpServers");
+            assert!(!source.path.raw.contains("cody/mcp.json"));
+        }
+        let hocon: Vec<&super::McpSource> = def
+            .mcp_owned
+            .iter()
+            .filter(|source| matches!(source.format, super::McpFormat::Hocon))
+            .collect();
+        assert_eq!(hocon.len(), 1);
+        assert_eq!(hocon[0].path.raw, "~/.sourcegraph/cody_settings.json");
+        assert_eq!(hocon[0].path.os, &[Os::Macos, Os::Linux, Os::Windows]);
+
+        let expected = [
+            (
+                Os::Macos,
+                "~/Library/Application Support/Code/User/settings.json",
+            ),
+            (Os::Linux, "~/.config/Code/User/settings.json"),
+            (Os::Windows, "AppData/Roaming/Code/User/settings.json"),
+        ];
+        for (os, raw) in expected {
+            let source = def
+                .mcp_owned
+                .iter()
+                .find(|source| source.path.raw == raw)
+                .unwrap_or_else(|| panic!("cody declares {raw}"));
+            assert!(matches!(source.format, super::McpFormat::Jsonc));
+            assert_eq!(source.path.os, &[os]);
+        }
+    }
+
     /// A toggle file is only useful for the agent that owns the skills it
     /// switches off: a stray id would mark copies that app never reads.
     #[test]
@@ -1291,7 +1358,7 @@ mod tests {
         for source in builtin_tables().mcp() {
             let yaml = matches!(
                 source.format,
-                super::McpFormat::Yaml | super::McpFormat::YamlList
+                super::McpFormat::Yaml | super::McpFormat::YamlList | super::McpFormat::Hocon
             );
             let toml_path = source.format == super::McpFormat::Toml && source.key.contains('.');
             let writable = !yaml && !toml_path && !source.key.is_empty();

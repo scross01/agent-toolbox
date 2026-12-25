@@ -740,6 +740,62 @@ mod tests {
         assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
     }
 
+    #[test]
+    fn a_whole_scan_reads_cody_hocon_without_leaking_a_secret() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-cody-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".sourcegraph")).expect("the Cody directory");
+        std::fs::write(
+            root.join(".sourcegraph/cody_settings.json"),
+            r#"
+// Cody settings
+cody.mcpServers {
+  demo {
+    command = "run"
+    env { API_KEY = "sk-fixture-token-99887766" }
+  }
+}
+"#,
+        )
+        .expect("the Cody settings file");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let cody = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "cody")
+            .expect("the cody agent row");
+        assert_eq!(cody.mcp_servers, Some(1));
+        assert_eq!(cody.model_providers, None);
+        let row = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "cody")
+            .expect("the Cody MCP row");
+        assert_eq!(row.source.file, "~/.sourcegraph/cody_settings.json");
+        assert!(
+            snap.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::SecretInPlaintext),
+            "{:?}",
+            snap.findings
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-fixture-token-99887766"),
+            "the fixture token reached the snapshot"
+        );
+    }
+
     /// A scoped scan reads exactly the surface it names: the full scan's rows
     /// where scoped, nothing elsewhere, and detection in every case.
     #[test]

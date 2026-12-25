@@ -12,7 +12,7 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    Entry, normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml,
+    Entry, normalise, read_bundles, read_db, read_hocon, read_json, read_nod, read_toml, read_yaml,
     read_yaml_list, toml_bool,
 };
 
@@ -126,6 +126,7 @@ fn read_with(
             McpFormat::Toml => read_toml(&raw, source.key),
             McpFormat::Yaml => read_yaml(&raw, source.key),
             McpFormat::YamlList => read_yaml_list(&raw, source.key),
+            McpFormat::Hocon => read_hocon(&raw, source.key),
         };
 
         match parsed {
@@ -655,6 +656,131 @@ mod tests {
                 all.servers.iter().any(|s| s.name == "other"),
                 "the second source exists in the full read"
             );
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    fn cody_home(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "atb-mcp-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".sourcegraph")).unwrap();
+        root
+    }
+
+    #[test]
+    fn hocon_settings_file_reads_cody_servers_and_redacts_a_literal_secret() {
+        let home = cody_home("cody-hocon");
+        std::fs::write(
+            home.join(".sourcegraph/cody_settings.json"),
+            r#"
+// Cody settings
+cody.mcpServers {
+  demo {
+    command = "run"
+    env {
+      API_KEY = "sk-fixture-token-99887766"
+      TZ = "UTC"
+    }
+  }
+  other {
+    command = "other-run"
+    env { TZ = "UTC" }
+  }
+}
+"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let rows: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.agent == "cody")
+                .collect();
+            assert_eq!(rows.len(), 2, "{:?}", out.servers);
+            assert_eq!(out.own_count("cody"), Some(2));
+            let secrets: Vec<&Finding> = out
+                .findings
+                .iter()
+                .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+                .collect();
+            assert_eq!(secrets.len(), 1, "{:?}", out.findings);
+            assert_eq!(secrets[0].severity, crate::model::Severity::Blocker);
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("sk-fixture-token-99887766"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn malformed_hocon_is_a_config_unparseable_finding_and_unknown_count() {
+        let home = cody_home("cody-bad-hocon");
+        std::fs::write(
+            home.join(".sourcegraph/cody_settings.json"),
+            "{ cody.mcpServers = { broken = ",
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let finding = out
+                .findings
+                .iter()
+                .find(|finding| finding.kind == FindingKind::ConfigUnparseable)
+                .unwrap_or_else(|| panic!("a parse finding: {:?}", out.findings));
+            assert_eq!(finding.severity, crate::model::Severity::Blocker);
+            assert_eq!(finding.evidence.file, "~/.sourcegraph/cody_settings.json");
+            assert!(
+                finding.detail.contains("unknown, not zero"),
+                "{}",
+                finding.detail
+            );
+            assert!(out.unknown.iter().any(|id| id == "cody"));
+            assert_eq!(out.own_count("cody"), None);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn vscode_settings_json_reads_only_codys_key() {
+        let home = cody_home("cody-vscode-settings");
+        let relative = match crate::platform::Os::current() {
+            crate::platform::Os::Macos => "Library/Application Support/Code/User/settings.json",
+            crate::platform::Os::Linux => ".config/Code/User/settings.json",
+            crate::platform::Os::Windows => "AppData/Roaming/Code/User/settings.json",
+        };
+        let path = home.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            r#"{
+  // VS Code's own server list
+  "servers": { "vscode-own": { "command": "vs" } },
+  "cody.mcpServers": { "demo": { "command": "run" } }
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("cody"), Some(1));
+            assert_eq!(out.own_count("vscode"), Some(0));
+            let row = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "cody")
+                .expect("cody's server");
+            assert_eq!(row.name, "demo");
+            assert!(out.servers.iter().all(|server| server.name != "vscode-own"));
         });
         let _ = std::fs::remove_dir_all(&home);
     }

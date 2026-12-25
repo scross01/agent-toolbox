@@ -79,6 +79,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   "aider-desk": "aiderdesk",
   openinterpreter: "openinterpreter",
   raycast: "raycast",
+  cody: "sourcegraph",
 };
 
 function hash(text: string): number {

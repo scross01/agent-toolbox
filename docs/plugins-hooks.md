@@ -114,6 +114,7 @@ configuration, so an empty count is correct.
 | cline | `~/.cline/plugins/` (JS/TS plugin objects) | same | match | [docs](https://docs.cline.bot/sdk/plugins) |
 | codebuddy | `~/.codebuddy/plugins/`; `settings.json` → `enabledPlugins` | both | match | [docs](https://www.codebuddy.ai/docs/cli/plugins-reference) |
 | codex | `~/.codex/config.toml` → `[plugins.<name>]`, `[marketplaces.*]` | `[plugins]` | match | [docs](https://developers.openai.com/codex/config-reference) |
+| cody | none | — | none documented | [docs](https://sourcegraph.com/docs/cody) |
 | commandcode | `~/.commandcode/plugins/`, `~/.agents/plugins/`, `settings.json` → `plugins[]` | the first and last | partial: `~/.agents/plugins/` is outside the declared root | [docs](https://commandcode.ai/docs/settings) |
 | copilot | `~/.copilot/installed-plugins/<marketplace>/<plugin>/` and `~/.copilot/installed-plugins/_direct/<plugin>/` (shared by Copilot CLI, the GitHub Copilot app and VS Code's Copilot harness) | the nested store, read under `copilot` | partial: installed copies are read; the CLI enablement state in `config.json` / `settings.json` is not read | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
 | crush | `~/.config/crush/plugins/*.sh` | — | missing | [docs](https://crush.charm.land/plugins/index) |
@@ -172,6 +173,7 @@ zencoder.
 | cline | `~/.cline/hooks/`, `~/Documents/Cline/Hooks/` — executables named by event | — | missing; executable code | [repo](https://github.com/cline/cline/.clinerules/hooks/README.md) |
 | codebuddy | `~/.codebuddy/settings.json` → `hooks` | same | match | [docs](https://www.codebuddy.ai/docs/cli/hooks) |
 | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` → `[hooks.*]` | both | match | [docs](https://learn.chatgpt.com/docs/hooks) |
+| cody | none | — | none documented | [docs](https://sourcegraph.com/docs/cody) |
 | commandcode | `~/.commandcode/settings.json` → `hooks` | same | match | [docs](https://commandcode.ai/docs/hooks) |
 | continue | `~/.continue/settings.json` → `hooks` (implemented, undocumented) | — | missing; treat as unverifiable | [PR](https://github.com/continuedev/continue/pull/11029) |
 | copilot | `~/.copilot/hooks/*.json`; `settings.json` → `hooks` (Copilot CLI personal files); the GitHub Copilot app's hooks are repository or plugin-supplied only | both CLI sources | match for Copilot CLI; partial for the app: its documented hooks are repository-level or plugin-supplied, both out of scope | [docs](https://docs.github.com/en/copilot/reference/hooks-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
