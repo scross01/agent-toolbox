@@ -101,7 +101,7 @@ pub(crate) fn run(start_daemon: bool, json: bool, p: &Paint) -> i32 {
 /// the table's order. Callers pass the merged registry, so an overlay agent
 /// gets a row exactly like a built-in one.
 fn usage_rows(
-    agents: &[registry::AgentDef],
+    agents: &[registry::Harness],
     usage: &atb_core::model::UsageState,
 ) -> Vec<Vec<String>> {
     agents
@@ -133,8 +133,8 @@ mod tests {
     use atb_core::model::{AgentKind, AgentUsage, UsageState};
     use std::collections::BTreeMap;
 
-    fn agent(id: &'static str, name: &'static str) -> registry::AgentDef {
-        registry::AgentDef {
+    fn agent(id: &'static str, name: &'static str) -> registry::Harness {
+        registry::Harness {
             id,
             name,
             kind: AgentKind::Cli,
@@ -142,6 +142,10 @@ mod tests {
             roots: &[],
             app: "",
             linux_app: "",
+            discontinued: false,
+            desktop_roots: &[],
+            vendor_mcp_cli: None,
+            usage_aliases: &[],
         }
     }
 

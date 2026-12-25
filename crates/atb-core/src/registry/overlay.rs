@@ -69,9 +69,9 @@
 //! after every agent is merged, so it may target one this same file adds.
 
 use super::{
-    AGENTS, AgentDef, BUILTIN_MCP_SOURCES, HOOK_SOURCES, HookFormat, HookSource, McpFormat,
+    BUILTIN_MCP_SOURCES, HARNESSES, HOOK_SOURCES, Harness, HookFormat, HookSource, McpFormat,
     McpSource, PLUGIN_SOURCES, PROVIDER_SOURCES, PluginFormat, PluginSource, ProviderSource,
-    SKILL_SOURCES, SkillSource, USAGE_ALIASES,
+    SKILL_SOURCES, SkillSource,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -84,7 +84,7 @@ use toml_edit::{DocumentMut, Item, Table};
 /// takes `&'static` facts, so the strings a build reads from the file are leaked
 /// then; the table itself is dropped when a reload replaces it.
 pub struct Merged {
-    agents: Vec<AgentDef>,
+    agents: Vec<Harness>,
     usage_aliases: Vec<(&'static str, &'static str)>,
     mcp: Vec<McpSource>,
     skills: Vec<SkillSource>,
@@ -115,8 +115,11 @@ pub enum ProblemKind {
 impl Merged {
     fn built_in() -> Self {
         Self {
-            agents: AGENTS.to_vec(),
-            usage_aliases: USAGE_ALIASES.to_vec(),
+            agents: HARNESSES.to_vec(),
+            usage_aliases: HARNESSES
+                .iter()
+                .flat_map(|h| h.usage_aliases.iter().copied())
+                .collect(),
             mcp: BUILTIN_MCP_SOURCES.to_vec(),
             skills: SKILL_SOURCES.to_vec(),
             plugins: PLUGIN_SOURCES.to_vec(),
@@ -127,7 +130,7 @@ impl Merged {
     }
 
     /// Every agent row, built-ins and overlay alike.
-    pub fn agents(&self) -> &[AgentDef] {
+    pub fn agents(&self) -> &[Harness] {
         &self.agents
     }
 
@@ -601,7 +604,7 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
                 row.bins = append(row.bins, agent.bins);
                 row.roots = append_paths(row.roots, agent.roots);
             }
-            None => merged.agents.push(AgentDef {
+            None => merged.agents.push(Harness {
                 id: leak(&agent.id),
                 name: leak(&agent.name),
                 kind: agent.kind.unwrap_or(AgentKind::Cli),
@@ -609,6 +612,10 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
                 roots: leak_paths(agent.roots),
                 app: leak(&agent.app.unwrap_or_default()),
                 linux_app: leak(&agent.linux_app.unwrap_or_default()),
+                discontinued: false,
+                desktop_roots: &[],
+                vendor_mcp_cli: None,
+                usage_aliases: &[],
             }),
         }
     }
@@ -624,13 +631,14 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
     // an agent this same file adds. The user's list is consulted before the
     // built-in one, so it is stored first.
     let mut accepted: Vec<(&'static str, &'static str)> = Vec::new();
+    let builtin_aliases = merged.usage_aliases.clone();
     // Every name some alias claims as a source. A target that is one of these
     // would need a second hop, and resolution never takes one.
     let declared: BTreeSet<&str> = overlay
         .usage_aliases
         .iter()
         .map(|alias| alias.from.as_str())
-        .chain(USAGE_ALIASES.iter().map(|(from, _)| *from))
+        .chain(builtin_aliases.iter().map(|(from, _)| *from))
         .collect();
     for alias in &overlay.usage_aliases {
         let (from, to) = (alias.from.as_str(), alias.to.as_str());
@@ -652,7 +660,7 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
             // An identity alias is a no-op, except that it cancels a built-in
             // mapping: with user-first order that is the only way to undo one
             // without a release.
-            let cancels = USAGE_ALIASES
+            let cancels = builtin_aliases
                 .iter()
                 .any(|(builtin, target)| *builtin == from && *target != to);
             if !cancels {
@@ -1154,7 +1162,7 @@ roots = ["~/.claude-extra"]
     /// The built-in roots of Claude, read from the static table so the test does
     /// not depend on the merged table it is checking.
     fn merged_agent(id: &str) -> Vec<&'static str> {
-        AGENTS
+        HARNESSES
             .iter()
             .find(|agent| agent.id == id)
             .expect("a built-in agent")
@@ -1249,7 +1257,7 @@ owners = ["nobody"]
     #[test]
     fn a_malformed_file_leaves_the_built_ins_alone() {
         let merged = with_overlay("broken", "[[agents]\nid = ");
-        assert_eq!(merged.agents.len(), AGENTS.len());
+        assert_eq!(merged.agents.len(), HARNESSES.len());
         assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
         assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
     }
@@ -1260,7 +1268,7 @@ owners = ["nobody"]
         let dir = dir("unreadable");
         fs::create_dir(dir.join("registry.toml")).unwrap();
         let merged = merge_at(&dir);
-        assert_eq!(merged.agents.len(), AGENTS.len(), "the built-ins stand");
+        assert_eq!(merged.agents.len(), HARNESSES.len(), "the built-ins stand");
         assert!(
             merged
                 .problems
@@ -1305,7 +1313,7 @@ name = "Demo Again"
     #[test]
     fn a_missing_file_keeps_the_built_ins() {
         let merged = merge_at(&dir("missing"));
-        assert_eq!(merged.agents.len(), AGENTS.len());
+        assert_eq!(merged.agents.len(), HARNESSES.len());
         assert_eq!(merged.mcp.len(), BUILTIN_MCP_SOURCES.len());
         assert_eq!(merged.skills.len(), SKILL_SOURCES.len());
     }
@@ -1390,7 +1398,8 @@ to = "claude"
             merged.usage_aliases().first(),
             Some(&("view-name", "claude"))
         );
-        assert!(merged.usage_aliases().len() > USAGE_ALIASES.len());
+        let builtin_count: usize = HARNESSES.iter().map(|h| h.usage_aliases.len()).sum();
+        assert!(merged.usage_aliases().len() > builtin_count);
         assert_eq!(usage_agent_id_in("view-name", &merged), Some("claude"));
         assert!(merged.problems().is_empty(), "{:?}", merged.problems());
     }

@@ -20,28 +20,8 @@
 //! passes it to every reader, so two versions cannot mix mid-scan; `tables_in()`
 //! builds a table from one directory for the test seam.
 
-use crate::model::AgentKind;
-use crate::platform::{ScanPath, linux, macos, unix, windows};
+use crate::platform::ScanPath;
 use std::sync::{Arc, OnceLock, RwLock};
-
-#[derive(Clone)]
-pub struct AgentDef {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub kind: AgentKind,
-    /// Executable names to resolve on `$PATH` and in Homebrew's `bin`, or the
-    /// path a vendor installs its binary at (`~/…`).
-    pub bins: &'static [&'static str],
-    /// Configuration directories, each tagged with the platforms it exists on;
-    /// a scan resolves only the ones for the machine it runs on.
-    pub roots: &'static [ScanPath],
-    /// macOS application bundle name, without `.app`.
-    pub app: &'static str,
-    /// The `Name=` of the verified Linux desktop entry that launches the app,
-    /// empty when none. Linux has no application bundle, so this is the desktop
-    /// surface's install signal there; see `desktop::Catalog`.
-    pub linux_app: &'static str,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpFormat {
@@ -237,7 +217,7 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
-pub use agents::AGENTS;
+pub use agents::{HARNESSES, Harness};
 pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{
     MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES, McpGate,
@@ -247,107 +227,6 @@ pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use plugin_sources::PLUGIN_SOURCES;
 pub use provider_sources::{PROVIDER_SOURCES, ProviderFormat, ProviderSource, queryable};
 pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
-
-/// Configuration owned by a desktop app rather than its CLI. These are the
-/// locations that differ between the two surfaces; `roots` on the agent covers
-/// the CLI side. Verified paths only — a guessed path is a false positive.
-///
-/// A table rather than a match so the ids can be held to `AGENTS`: an id that
-/// names no agent detaches its app's configuration with nothing to show for it.
-const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
-    // The app keeps its data under Application Support on macOS, under
-    // ~/.config on Linux; ~/.config/freebuff-desktop is the CLI's desktop state.
-    (
-        "freebuff",
-        &[
-            macos("Library/Application Support/Freebuff"),
-            linux(".config/Freebuff"),
-            linux(".config/freebuff-desktop"),
-        ],
-    ),
-    // Claude Code reads ~/.claude.json; the Claude app has its own file.
-    (
-        "claude",
-        &[
-            macos("Library/Application Support/Claude"),
-            windows("AppData/Roaming/Claude"),
-        ],
-    ),
-    // The app's agents, skill library and database all live under its data dir;
-    // ~/.cherrystudio is only its preference file.
-    // Linux builds keep the same internal layout under ~/.config; the
-    // community Flatpak mirrors it under ~/.var/app.
-    (
-        "cherry",
-        &[
-            macos("Library/Application Support/CherryStudio"),
-            linux(".config/CherryStudio"),
-            linux(".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"),
-            windows("AppData/Roaming/CherryStudio"),
-        ],
-    ),
-    ("kilo", &[macos("Library/Application Support/Kilo Desktop")]),
-    (
-        "commandcode",
-        &[macos("Library/Application Support/Command Code")],
-    ),
-    (
-        "unsloth",
-        &[macos("Library/Application Support/ai.unsloth.studio")],
-    ),
-    // The MiMoCode desktop app keeps its engine, skills and preferences here;
-    // ~/.mimocode is the npm-installed CLI.
-    (
-        "mimocode",
-        &[macos("Library/Application Support/Xiaomi MiMo AI")],
-    ),
-    // Jan's settings and data sit in its platform data folder; ~/.jan is only
-    // a legacy skills directory. Windows keeps the same layout under %APPDATA%.
-    (
-        "jan",
-        &[
-            macos("Library/Application Support/Jan"),
-            linux(".local/share/Jan"),
-            linux(".var/app/ai.jan.Jan/data/Jan"),
-            windows("AppData/Roaming/Jan"),
-        ],
-    ),
-    // GitHub Copilot is built on Copilot CLI and shares ~/.copilot, declared on
-    // the agent above. Its app-only data dir holds the shipped `app-skills/`
-    // library; the WebView storage and cookies under the same dir are never read.
-    (
-        "copilot",
-        &[
-            macos("Library/Application Support/com.github.githubapp"),
-            linux(".local/share/com.github.githubapp"),
-            windows("AppData/Roaming/com.github.githubapp"),
-        ],
-    ),
-    // The Goose desktop app shares ~/.config/goose with the CLI, declared on
-    // the agent above. Goose's XDG data and state directories hold sessions,
-    // logs and caches; the CLI and desktop both write there. They are declared
-    // as the desktop surface's roots so a desktop app without a bundle or
-    // entry still shows its data. Goose uses the XDG locations on macOS and
-    // Linux, and no Windows equivalent is documented.
-    (
-        "goose",
-        &[unix(".local/share/goose"), unix(".local/state/goose")],
-    ),
-    // The gptme desktop app is a Tauri app (identifier org.gptme.tauri) that
-    // runs the same gptme-server and reads ~/.config/gptme, declared on the
-    // agent above. Its own app-config directory holds only crash-log.jsonl,
-    // which is never parsed; it is declared so the macOS and Linux desktop
-    // surfaces have an app-only root. Windows has no bundle or desktop-entry
-    // signal, and a crash-log-only directory is not an install signal, so no
-    // Windows desktop root is declared.
-    (
-        "gptme",
-        &[
-            macos("Library/Application Support/org.gptme.tauri"),
-            linux(".config/org.gptme.tauri"),
-        ],
-    ),
-];
 
 /// Every root the registry declares for an agent, CLI and desktop alike: the
 /// directories that hold its own data, which a copy resolving into them belongs
@@ -375,11 +254,14 @@ pub fn declared_roots_of(tables: &Merged, id: &str, os: crate::platform::Os) -> 
     roots
 }
 
+/// Configuration owned by a desktop app rather than its CLI: the locations that
+/// differ between the two surfaces, carried on each `Harness` row and held to
+/// `HARNESSES` so an id cannot detach data with nothing to show for it.
 pub fn desktop_roots(id: &str) -> &'static [ScanPath] {
-    DESKTOP_ROOTS
+    HARNESSES
         .iter()
-        .find(|(agent_id, _)| *agent_id == id)
-        .map(|(_, roots)| *roots)
+        .find(|h| h.id == id)
+        .map(|h| h.desktop_roots)
         .unwrap_or(&[])
 }
 
@@ -575,16 +457,20 @@ pub fn shared_readers(path: &str) -> &'static [&'static str] {
 /// Products their vendor has retired. The row stays in the registry so a machine
 /// that still carries the configuration is told what it belongs to, but a scan
 /// reports one only while that configuration exists — see `detect_all`.
-const DISCONTINUED: &[&str] = &["codebuff", "continue", "roocode"];
-
 pub fn discontinued(id: &str) -> bool {
-    DISCONTINUED.contains(&id)
+    HARNESSES.iter().any(|h| h.id == id && h.discontinued)
 }
 
 /// The row, cloned: a reload can replace the table, so the caller keeps its own
 /// copy rather than a borrow.
-pub fn agent(id: &str) -> Option<AgentDef> {
-    tables().agents().iter().find(|a| a.id == id).cloned()
+pub fn agent(id: &str) -> Option<Harness> {
+    agent_in(id, &tables())
+}
+
+/// The body against one table: overlay tests pass a scratch merge so they
+/// never install a global table.
+fn agent_in(id: &str, tables: &Merged) -> Option<Harness> {
+    tables.agents().iter().find(|h| h.id == id).cloned()
 }
 
 /// The built-in tables with the user overlay applied.
@@ -666,26 +552,6 @@ pub fn reload() {
         .refresh(&dir);
 }
 
-/// Agents View reports its own harness names, which do not always equal a
-/// registry id. These are labels for the same harness already in the registry;
-/// a name not listed here stays unmapped rather than being guessed onto an
-/// unrelated agent, because a wrong attribution is worse than a dash.
-///
-/// This is the default layer: `registry.toml` may declare `[[usage_aliases]]`
-/// entries, and those are consulted first (see `usage_agent_id`).
-pub const USAGE_ALIASES: &[(&str, &str)] = &[
-    ("kilo-legacy", "kilo"),
-    ("open-code-review", "opencode"),
-    ("augure-code", "augure-cli"),
-    // Agents View's `freebuff` is the CLI; `freebuff` here is the desktop app.
-    ("freebuff", "freebuff-cli"),
-    ("freebuff-desktop", "freebuff"),
-    // It names the IDE surfaces apart from the agent binaries, but they are
-    // sessions of the same product and belong on its one row.
-    ("vscode-copilot", "vscode"),
-    ("cursor-ide", "cursor"),
-];
-
 /// Agents View parses more than one registry row under a single provider: the
 /// Codebuff archive holds Codebuff and Freebuff CLI sessions. This is coverage,
 /// not attribution: the sessions still land on the row their own name maps to.
@@ -702,8 +568,9 @@ pub fn usage_provider_rows(name: &str) -> &'static [&'static str] {
 
 /// Resolve an Agents View agent name to the id of the registry row that should
 /// carry its usage. The user overlay's aliases are consulted first, then the
-/// built-in table, then the registry id itself, so a shadowing alias must be
-/// declared on purpose.
+/// built-in `usage_aliases` declared on `HARNESSES`, then the registry id
+/// itself, so a shadowing alias must be declared on purpose. A name that
+/// matches neither stays unmapped rather than being guessed onto a neighbour.
 pub fn usage_agent_id(name: &str) -> Option<&'static str> {
     let tables = tables();
     resolve_usage(name, &tables)
@@ -733,33 +600,32 @@ pub(crate) fn usage_agent_id_in(name: &str, tables: &Merged) -> Option<&'static 
 
 /// Vendors whose CLI can own an MCP verb, used before native editing is chosen.
 ///
-/// A table rather than a match so the ids can be held to `AGENTS`: a key that
-/// names no agent delegates nothing, silently. The value is the binary to run,
-/// which need not equal the id. A vendor whose remove verb and scope are not
-/// proven is added back only with its exact remove argv (the CLI's
-/// `remove_argv` is the one table for that).
-const VENDOR_MCP_CLI: &[(&str, &str)] = &[
-    ("claude", "claude"),
-    ("codex", "codex"),
-    // agy owns `mcp add/remove/list/enable/disable` and edits the same
-    // `~/.gemini/config/mcp_config.json` this registry reads.
-    ("antigravity-cli", "agy"),
-];
-
+/// The value is the binary to run, which need not equal the harness id. A
+/// vendor whose remove verb and scope are not proven is added back only with
+/// its exact remove argv (the CLI's `remove_argv` is the one table for that).
 pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
-    VENDOR_MCP_CLI
+    HARNESSES
         .iter()
-        .find(|(agent_id, _)| *agent_id == id)
-        .map(|(_, cli)| *cli)
+        .find(|h| h.id == id)
+        .and_then(|h| h.vendor_mcp_cli)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        AGENTS, BUILTIN_MCP_SOURCES, BUILTIN_SKILL_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES,
-        SKILL_SOURCES, USAGE_ALIASES, USAGE_PROVIDER_ROWS, agent, declared_roots_of,
-        usage_agent_id,
+        BUILTIN_MCP_SOURCES, BUILTIN_SKILL_SOURCES, HARNESSES, HOOK_SOURCES, PLUGIN_SOURCES,
+        SKILL_SOURCES, USAGE_PROVIDER_ROWS, agent, agent_in, declared_roots_of, discontinued,
+        usage_agent_id, vendor_mcp_cli,
     };
+
+    /// The built-in alias pairs, flattened from the harness descriptors in
+    /// registry order.
+    fn builtin_alias_pairs() -> Vec<(&'static str, &'static str)> {
+        HARNESSES
+            .iter()
+            .flat_map(|h| h.usage_aliases.iter().copied())
+            .collect()
+    }
     use crate::paths;
     use crate::platform::Os;
 
@@ -828,7 +694,8 @@ mod tests {
     #[test]
     fn paths_do_not_leak_across_platforms() {
         for os in [Os::Linux, Os::Windows] {
-            for id in AGENTS.iter().map(|agent| agent.id) {
+            for h in HARNESSES {
+                let id = h.id;
                 for root in declared_roots_of(&super::tables(), id, os) {
                     assert!(
                         !root.starts_with("Library/Application Support")
@@ -868,14 +735,10 @@ mod tests {
 
     #[test]
     fn sources_are_scoped_to_the_platforms_they_belong_to() {
-        let specs: Vec<&crate::platform::ScanPath> = AGENTS
+        let specs: Vec<&crate::platform::ScanPath> = HARNESSES
             .iter()
             .flat_map(|agent| agent.roots.iter())
-            .chain(
-                super::DESKTOP_ROOTS
-                    .iter()
-                    .flat_map(|(_, roots)| roots.iter()),
-            )
+            .chain(HARNESSES.iter().flat_map(|h| h.desktop_roots.iter()))
             .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
             .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
@@ -926,14 +789,10 @@ mod tests {
                 .next()
         }
 
-        let specs: Vec<&crate::platform::ScanPath> = AGENTS
+        let specs: Vec<&crate::platform::ScanPath> = HARNESSES
             .iter()
             .flat_map(|agent| agent.roots.iter())
-            .chain(
-                super::DESKTOP_ROOTS
-                    .iter()
-                    .flat_map(|(_, roots)| roots.iter()),
-            )
+            .chain(HARNESSES.iter().flat_map(|h| h.desktop_roots.iter()))
             .chain(super::BUILTIN_MCP_SOURCES.iter().map(|source| &source.path))
             .chain(super::MCP_DB_SOURCES.iter().map(|source| &source.path))
             .chain(super::SKILL_SOURCES.iter().map(|source| &source.path))
@@ -1591,7 +1450,7 @@ mod tests {
     fn only_declared_aliases_shadow_a_registry_id() {
         // Alias-first lookup can redirect a harness that shares a registry id.
         // Pin the collisions so a new alias cannot silently steal usage.
-        let shadowing: Vec<&str> = USAGE_ALIASES
+        let shadowing: Vec<&str> = builtin_alias_pairs()
             .iter()
             .filter(|(from, _)| agent(from).is_some())
             .map(|(from, _)| *from)
@@ -1613,7 +1472,7 @@ mod tests {
 
     #[test]
     fn every_alias_points_at_a_real_agent() {
-        for (from, to) in USAGE_ALIASES {
+        for (from, to) in builtin_alias_pairs() {
             assert!(
                 agent(to).is_some(),
                 "alias {from} points at unknown id {to}"
@@ -1650,7 +1509,7 @@ mod tests {
     #[test]
     fn every_linux_app_entry_is_declared_once() {
         let mut seen: Vec<&str> = Vec::new();
-        for agent in AGENTS.iter().filter(|agent| !agent.linux_app.is_empty()) {
+        for agent in HARNESSES.iter().filter(|agent| !agent.linux_app.is_empty()) {
             assert!(
                 !seen.contains(&agent.linux_app),
                 "two agents claim the desktop entry {}",
@@ -1662,9 +1521,31 @@ mod tests {
 
     #[test]
     fn every_desktop_root_belongs_to_a_registry_agent() {
-        for (id, _) in super::DESKTOP_ROOTS {
+        let mut with_desktop: Vec<&str> = HARNESSES
+            .iter()
+            .filter(|h| !h.desktop_roots.is_empty())
+            .map(|h| h.id)
+            .collect();
+        with_desktop.sort_unstable();
+        assert_eq!(
+            with_desktop,
+            [
+                "cherry",
+                "claude",
+                "commandcode",
+                "copilot",
+                "freebuff",
+                "goose",
+                "gptme",
+                "jan",
+                "kilo",
+                "mimocode",
+                "unsloth",
+            ]
+        );
+        for id in with_desktop {
             assert!(
-                agent(id).is_some(),
+                agent(id).is_some() && !super::desktop_roots(id).is_empty(),
                 "desktop_roots names unknown agent id {id:?}"
             );
         }
@@ -1674,7 +1555,7 @@ mod tests {
     /// so it is one `copilot` row with an app data root, not a second agent.
     #[test]
     fn copilot_app_shares_the_copilot_row_and_declares_its_data_root() {
-        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "copilot").collect();
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "copilot").collect();
         assert_eq!(rows.len(), 1, "one copilot row, no separate app row");
         let def = rows[0];
         assert_eq!(def.name, "GitHub Copilot");
@@ -1683,7 +1564,7 @@ mod tests {
         assert_eq!(def.kind, crate::model::AgentKind::Cli);
         assert!(def.roots.iter().any(|root| root.raw == ".copilot"));
         assert!(
-            !AGENTS.iter().any(|def| def.id == "copilot-app"),
+            !HARNESSES.iter().any(|def| def.id == "copilot-app"),
             "the app must not get a second agent row"
         );
 
@@ -1753,7 +1634,7 @@ mod tests {
     /// the desktop surface of the single `goose` row, not a second agent.
     #[test]
     fn goose_desktop_app_is_declared_on_the_goose_row() {
-        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "goose").collect();
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "goose").collect();
         assert_eq!(rows.len(), 1, "one goose row, no separate desktop row");
         let def = rows[0];
         assert_eq!(def.name, "Goose");
@@ -1761,12 +1642,15 @@ mod tests {
         assert_eq!(def.app, "Goose");
         assert_eq!(def.linux_app, "Goose");
         assert_eq!(
-            AGENTS.iter().filter(|other| other.app == def.app).count(),
+            HARNESSES
+                .iter()
+                .filter(|other| other.app == def.app)
+                .count(),
             1,
             "only goose claims the Goose bundle"
         );
         assert_eq!(
-            AGENTS
+            HARNESSES
                 .iter()
                 .filter(|other| other.linux_app == def.linux_app)
                 .count(),
@@ -1807,10 +1691,10 @@ mod tests {
         }
         assert!(
             !desktop.iter().any(|spec| spec.raw == ".config/goose"),
-            "the shared config root stays on the agent, not in DESKTOP_ROOTS"
+            "the shared config root stays on the agent, not in `desktop_roots`"
         );
         assert!(
-            !AGENTS.iter().any(|def| def.id == "goose-desktop"),
+            !HARNESSES.iter().any(|def| def.id == "goose-desktop"),
             "the app must not get a second agent row"
         );
     }
@@ -1820,7 +1704,7 @@ mod tests {
     /// app-only data root without duplicating ~/.config/gptme.
     #[test]
     fn gptme_desktop_app_is_declared_on_the_gptme_row() {
-        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "gptme").collect();
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "gptme").collect();
         assert_eq!(rows.len(), 1, "one gptme row, no separate app row");
         let def = rows[0];
         assert_eq!(def.name, "gptme");
@@ -1829,12 +1713,15 @@ mod tests {
         assert_eq!(def.linux_app, "gptme");
         assert!(def.bins.contains(&"gptme"));
         assert!(
-            !AGENTS.iter().any(|def| def.id == "gptme-desktop"),
+            !HARNESSES.iter().any(|def| def.id == "gptme-desktop"),
             "the app must not get a second agent row"
         );
-        assert_eq!(AGENTS.iter().filter(|def| def.app == "gptme").count(), 1);
+        assert_eq!(HARNESSES.iter().filter(|def| def.app == "gptme").count(), 1);
         assert_eq!(
-            AGENTS.iter().filter(|def| def.linux_app == "gptme").count(),
+            HARNESSES
+                .iter()
+                .filter(|def| def.linux_app == "gptme")
+                .count(),
             1
         );
 
@@ -1851,7 +1738,7 @@ mod tests {
         assert_eq!(desktop.len(), 2);
         assert!(
             !desktop.iter().any(|root| root.raw == ".config/gptme"),
-            "the shared config root stays on the agent, not in DESKTOP_ROOTS"
+            "the shared config root stays on the agent, not in `desktop_roots`"
         );
         assert!(
             !desktop.iter().any(|root| root.applies_to(Os::Windows)),
@@ -1918,7 +1805,7 @@ mod tests {
         assert!(!pairs.is_empty(), "BRAND_FOR_AGENT parsed as empty");
         // Completeness: every registry agent wears a real mark now, so a
         // missing entry is a gap to fill, not a fallback to accept silently.
-        for def in AGENTS {
+        for def in HARNESSES {
             assert!(
                 pairs.iter().any(|(id, _)| id == def.id),
                 "agent {:?} has no brand mark in BRAND_FOR_AGENT",
@@ -2040,9 +1927,16 @@ mod tests {
 
     #[test]
     fn every_discontinued_id_is_a_registry_agent() {
-        for id in super::DISCONTINUED {
+        let mut ids: Vec<&str> = HARNESSES
+            .iter()
+            .filter(|h| h.discontinued)
+            .map(|h| h.id)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["codebuff", "continue", "roocode"]);
+        for id in ids {
             assert!(
-                agent(id).is_some(),
+                agent(id).is_some() && discontinued(id),
                 "discontinued names unknown agent id {id:?}"
             );
         }
@@ -2087,12 +1981,75 @@ mod tests {
         // natively instead of delegated. A wrong binary name fails loudly the
         // first time it runs, so it is deliberately not asserted here — holding
         // it to `bins` would tie delegation to PATH detection.
-        for (id, _) in super::VENDOR_MCP_CLI {
+        let mut ids: Vec<&str> = HARNESSES
+            .iter()
+            .filter(|h| h.vendor_mcp_cli.is_some())
+            .map(|h| h.id)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["antigravity-cli", "claude", "codex"]);
+        for id in ids {
             assert!(
-                agent(id).is_some(),
+                agent(id).is_some() && vendor_mcp_cli(id).is_some(),
                 "vendor_mcp_cli names unknown agent id {id:?}"
             );
         }
+    }
+
+    #[test]
+    fn every_harness_has_a_unique_id_and_declared_alias_targets() {
+        let mut ids: Vec<&str> = HARNESSES.iter().map(|h| h.id).collect();
+        assert!(ids.iter().all(|id| !id.is_empty()), "empty harness id");
+        let unique = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), unique, "duplicate harness id");
+
+        let pairs = builtin_alias_pairs();
+        assert_eq!(pairs.len(), 7, "seven built-in usage aliases");
+        let mut froms: Vec<&str> = pairs.iter().map(|(from, _)| *from).collect();
+        let distinct = froms.len();
+        froms.sort_unstable();
+        froms.dedup();
+        assert_eq!(
+            froms.len(),
+            distinct,
+            "duplicate alias source shadows another"
+        );
+        for (from, to) in pairs {
+            assert!(
+                HARNESSES.iter().any(|h| h.id == to),
+                "alias {from} points at unknown harness {to}"
+            );
+        }
+    }
+
+    #[test]
+    fn agent_in_resolves_overlay_agents_from_a_scratch_table() {
+        let dir = std::env::temp_dir().join(format!(
+            "atb-overlay-agent-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        std::fs::write(
+            dir.join("registry.toml"),
+            "[[agents]]\nid = \"new-overlay\"\nname = \"New Overlay\"\n",
+        )
+        .expect("overlay");
+        let tables = super::tables_in(&dir);
+        let found = agent_in("new-overlay", &tables).expect("overlay agent resolves");
+        assert_eq!(found.id, "new-overlay");
+        assert_eq!(found.name, "New Overlay");
+        assert!(!found.discontinued);
+        assert!(found.desktop_roots.is_empty());
+        assert_eq!(found.vendor_mcp_cli, None);
+        assert!(found.usage_aliases.is_empty());
+        assert!(agent_in("claude", &tables).is_some(), "built-ins stay");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

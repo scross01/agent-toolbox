@@ -20,7 +20,7 @@ use crate::desktop;
 use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
 use crate::paths;
 use crate::platform::{self, Os, ScanPath};
-use crate::registry::{self, AgentDef};
+use crate::registry::{self, Harness};
 use std::path::Path;
 
 fn roots_of(list: &[ScanPath], os: Os) -> Vec<RootInfo> {
@@ -69,7 +69,7 @@ pub fn aggregate(surfaces: &[SurfaceState]) -> InstallState {
     }
 }
 
-pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
+pub fn detect(agent: &Harness, usage: Option<&UsageState>) -> Agent {
     detect_in(
         agent,
         usage,
@@ -80,7 +80,7 @@ pub fn detect(agent: &AgentDef, usage: Option<&UsageState>) -> Agent {
 }
 
 fn detect_in(
-    agent: &AgentDef,
+    agent: &Harness,
     usage: Option<&UsageState>,
     catalog: &desktop::Catalog,
     apps: &Path,
