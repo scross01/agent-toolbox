@@ -58,6 +58,24 @@ pub(in crate::providers) fn snippet_at(raw: &str, needles: &[&str]) -> (String, 
     let Some(index) = found.min() else {
         return (String::new(), None);
     };
+    snippet_at_index(&lines, index)
+}
+
+/// The snippet for a line whose number is already known, as a TOML item's
+/// byte span gives it.
+pub(in crate::providers) fn snippet_at_line(raw: &str, line: Option<u32>) -> (String, Option<u32>) {
+    let Some(line) = line else {
+        return (String::new(), None);
+    };
+    let lines: Vec<&str> = raw.lines().collect();
+    let index = (line as usize).saturating_sub(1);
+    if index >= lines.len() {
+        return (String::new(), None);
+    }
+    snippet_at_index(&lines, index)
+}
+
+fn snippet_at_index(lines: &[&str], index: usize) -> (String, Option<u32>) {
     let end = (index + 5).min(lines.len());
     let mut snippet = secrets::redact_text(&lines[index..end].join("\n"));
     const LIMIT: usize = 2_000;
@@ -70,6 +88,24 @@ pub(in crate::providers) fn snippet_at(raw: &str, needles: &[&str]) -> (String, 
         snippet.push_str("\n…");
     }
     (snippet, Some(index as u32 + 1))
+}
+
+/// The 1-based line of a parsed TOML item's value in the source text. The
+/// item's span names the exact table entry, so a key in another section or
+/// in a comment cannot be picked instead.
+pub(in crate::providers) fn toml_item_line(
+    raw: &str,
+    item: Option<&toml_edit::Item>,
+) -> Option<u32> {
+    let span = item?.span()?;
+    let offset = span.start.min(raw.len());
+    Some(
+        raw.as_bytes()[..offset]
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count() as u32
+            + 1,
+    )
 }
 
 pub(in crate::providers) fn provenance(
@@ -95,6 +131,10 @@ pub(in crate::providers) fn plain_decl(
     let name = display_name(&name, endpoint.as_deref());
     Raw {
         inline_secret: None,
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
         decl: ProviderDeclaration {
             agent: agent.to_string(),
             name,

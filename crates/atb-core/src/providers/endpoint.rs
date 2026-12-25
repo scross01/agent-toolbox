@@ -149,6 +149,9 @@ pub fn canonical_endpoint(name: &str) -> Option<&'static str> {
         "hyper" => "https://hyper.charm.land",
         "hanzo" => "https://api.hanzo.ai",
         "opencode" => "https://opencode.ai/inference/openai",
+        "opencodego" => "https://opencode.ai/inference/go/openai",
+        "requesty" => "https://router.requesty.ai",
+        "nvidia" => "https://integrate.api.nvidia.com",
         "inception" => "https://api.inceptionlabs.ai",
         "infron" => "https://llm.onerouter.pro",
         "cline" => "https://api.cline.bot/api",
@@ -163,6 +166,9 @@ pub fn canonical_endpoint(name: &str) -> Option<&'static str> {
         "lmstudio" => "http://localhost:1234",
         "metaai" => "https://api.meta.ai",
         "freebuff" | "manicode" | "codebuff" => "https://www.codebuff.com/api",
+        // Azure OpenAI is per-resource (`AZURE_OPENAI_ENDPOINT`), and the gptme
+        // cloud URL comes from the login token or `GPTME_CLOUD_BASE_URL`.
+        // Neither has a fixed default to claim.
         _ => return None,
     })
 }
@@ -230,7 +236,12 @@ pub(in crate::providers) fn canonical_display_name(squashed: &str) -> Option<&'s
         "poolside" => "Poolside",
         "hyper" | "charmhyper" => "Charm Hyper",
         "openrouter" => "OpenRouter",
+        "requesty" => "Requesty",
+        "nvidia" => "NVIDIA",
+        "azure" => "Azure OpenAI",
+        "gptme" => "gptme",
         "opencode" => "OpenCode",
+        "opencodego" => "OpenCode Go",
         "xiaomi" | "mimo" | "xiaomimimo" => "Xiaomi MiMo",
         "meta" => "Meta",
         "metaai" => "Meta AI",
@@ -262,6 +273,24 @@ pub(in crate::providers) fn host_display_name(endpoint: &str) -> Option<&'static
         .to_ascii_lowercase();
     if host.contains("ollama") {
         return Some("Ollama");
+    }
+    if host == "opencode.ai" {
+        // The Go subscription lives under /inference/go; a path segment
+        // prefix match keeps /inference/google from being named Go.
+        let path = endpoint
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(endpoint)
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("");
+        let after_inference = path
+            .split_once("/inference/")
+            .map(|(_, tail)| tail)
+            .unwrap_or("");
+        if after_inference == "go" || after_inference.starts_with("go/") {
+            return Some("OpenCode Go");
+        }
     }
     if (host == "localhost" || host == "127.0.0.1") && endpoint.contains(":1234") {
         return Some("LM Studio");

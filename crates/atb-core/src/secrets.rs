@@ -631,8 +631,10 @@ static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
     (
         "gptme",
         SecretAdvice {
-            reference: "${VAR}",
-            store: "~/.config/gptme/credentials.toml or your environment",
+            // gptme reads `[env]` values as env fallbacks; it does not expand
+            // a `${VAR}` reference written in the file.
+            reference: "",
+            store: "~/.config/gptme/credentials.toml (written by gptme /account setup) or your environment",
             confidence: Confidence::High,
         },
     ),
@@ -720,6 +722,12 @@ pub fn secret_remediation(agent: Option<&str>, file: &str) -> String {
             text.push_str(&format!(
                 " Replace the value in {file} with {} and set the variable in your environment (or {}).",
                 advice.reference, advice.store
+            ));
+        }
+        Some(advice) if advice.confidence == Confidence::High => {
+            text.push_str(&format!(
+                " Remove the value from {file} and keep the key in {} instead.",
+                advice.store
             ));
         }
         _ => text.push_str(
