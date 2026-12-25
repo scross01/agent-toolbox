@@ -23,10 +23,10 @@ fn is_credential_flag(arg: &str) -> bool {
 /// redactor, which covers a header credential (`-H "Authorization: Bearer …"`)
 /// without a second rule; a shortened display alone is not a credential.
 fn scrub_arg(arg: &str) -> (String, bool) {
-    if let Some((flag, _)) = arg.split_once('=') {
-        if is_credential_flag(flag) {
-            return (format!("{flag}={}", secrets::REDACTED), true);
-        }
+    if let Some((flag, _)) = arg.split_once('=')
+        && is_credential_flag(flag)
+    {
+        return (format!("{flag}={}", secrets::REDACTED), true);
     }
     if secrets::looks_secret(arg) {
         return (secrets::redact(), true);
@@ -231,7 +231,7 @@ pub(crate) fn nod_connect(data_dir: &std::path::Path) -> Result<postgres::Client
             return Err(NodRead::Unreadable(format!(
                 "{}: {error}",
                 state_file.display()
-            )))
+            )));
         }
     };
     let Some(password) = state.get("password").and_then(serde_json::Value::as_str) else {
@@ -497,11 +497,11 @@ fn empty_shape(value: &serde_json::Value) -> bool {
 }
 
 fn note_toml_env_shape(read: &mut Read, name: &str, table: &dyn toml_edit::TableLike) {
-    if let Some(env) = table.get("env") {
-        if env.as_table_like().is_none() {
-            read.unrecognised
-                .push(format!("`{name}`: `env` is present but not a table"));
-        }
+    if let Some(env) = table.get("env")
+        && env.as_table_like().is_none()
+    {
+        read.unrecognised
+            .push(format!("`{name}`: `env` is present but not a table"));
     }
 }
 
@@ -1440,9 +1440,11 @@ mod tests {
             .insert("GITHUB_TOKEN".into(), "ghp_abcdefghijklmnop".into());
         let server = normalise("demo", entry, &["claude"], &[], "~/.claude.json", "{}");
         assert_eq!(server.redacted, vec!["env.GITHUB_TOKEN (github_token)"]);
-        assert!(!serde_json::to_string(&server)
-            .unwrap()
-            .contains("ghp_abcdefghijklmnop"));
+        assert!(
+            !serde_json::to_string(&server)
+                .unwrap()
+                .contains("ghp_abcdefghijklmnop")
+        );
 
         let mut entry = Entry::new();
         entry

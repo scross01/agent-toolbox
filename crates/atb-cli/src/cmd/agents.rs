@@ -1,7 +1,7 @@
 //! The agent table, with the state filter and the counts each surface contributes.
 
-use crate::out::*;
 use crate::StateFilter;
+use crate::out::*;
 use atb_core::model::InstallState;
 use atb_core::scan;
 

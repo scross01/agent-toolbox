@@ -69,9 +69,9 @@
 //! after every agent is merged, so it may target one this same file adds.
 
 use super::{
-    AgentDef, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
-    ProviderSource, SkillSource, AGENTS, BUILTIN_MCP_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES,
-    PROVIDER_SOURCES, SKILL_SOURCES, USAGE_ALIASES,
+    AGENTS, AgentDef, BUILTIN_MCP_SOURCES, HOOK_SOURCES, HookFormat, HookSource, McpFormat,
+    McpSource, PLUGIN_SOURCES, PROVIDER_SOURCES, PluginFormat, PluginSource, ProviderSource,
+    SKILL_SOURCES, SkillSource, USAGE_ALIASES,
 };
 use crate::model::AgentKind;
 use crate::platform::{self, ALL};
@@ -1210,10 +1210,12 @@ owners = ["nobody"]
                 .any(|source| source.path.raw == "/etc/passwd"),
             "an absolute path is refused"
         );
-        assert!(merged
-            .skills
-            .iter()
-            .all(|source| source.owners != ["nobody"]));
+        assert!(
+            merged
+                .skills
+                .iter()
+                .all(|source| source.owners != ["nobody"])
+        );
 
         let refused: Vec<&OverlayProblem> = merged
             .problems
@@ -1224,9 +1226,11 @@ owners = ["nobody"]
             })
             .collect();
         assert_eq!(refused.len(), 2, "one per refused source: {refused:?}");
-        assert!(refused
-            .iter()
-            .all(|problem| problem.message.contains("nobody")));
+        assert!(
+            refused
+                .iter()
+                .all(|problem| problem.message.contains("nobody"))
+        );
     }
 
     #[test]

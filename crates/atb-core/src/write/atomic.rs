@@ -7,7 +7,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use super::{restrict, TEMP_COUNTER};
+use super::{TEMP_COUNTER, restrict};
 
 /// Replace `path` with `text` as a private file: `0600` on unix whether or not
 /// it existed, and no backup or journal entry. For the one credential the user
@@ -58,11 +58,11 @@ fn atomic_write_as(target: &Path, content: &str, mode: Option<u32>) -> io::Resul
     let mut file = options.open(&tmp)?;
     file.write_all(content.as_bytes())?;
     drop(file);
-    if let Some(mode) = mode {
-        if let Err(error) = restrict(&tmp, mode) {
-            let _ = fs::remove_file(&tmp);
-            return Err(error);
-        }
+    if let Some(mode) = mode
+        && let Err(error) = restrict(&tmp, mode)
+    {
+        let _ = fs::remove_file(&tmp);
+        return Err(error);
     }
     match fs::rename(&tmp, target) {
         Ok(()) => Ok(()),

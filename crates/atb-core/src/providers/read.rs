@@ -22,14 +22,13 @@ pub(in crate::providers) fn classify_credential(
     if let Some(inner) = value.strip_prefix("${").and_then(|v| v.strip_suffix('}')) {
         return (ProviderAuth::EnvKey, Some(inner.trim().to_string()), false);
     }
-    if let Some(var) = value.strip_prefix('$') {
-        if !var.is_empty()
-            && var
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
-            return (ProviderAuth::EnvKey, Some(var.to_string()), false);
-        }
+    if let Some(var) = value.strip_prefix('$')
+        && !var.is_empty()
+        && var
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    {
+        return (ProviderAuth::EnvKey, Some(var.to_string()), false);
     }
     if value.starts_with('!') {
         return (ProviderAuth::Command, None, false);
@@ -385,10 +384,10 @@ pub(in crate::providers) fn find_base_url(value: &Value) -> Option<String> {
     match value {
         Value::Object(map) => {
             for key in ["baseUrl", "base_url", "apiUrl", "api_url", "url"] {
-                if let Some(url) = map.get(key).and_then(Value::as_str) {
-                    if url.contains("://") {
-                        return Some(url.to_string());
-                    }
+                if let Some(url) = map.get(key).and_then(Value::as_str)
+                    && url.contains("://")
+                {
+                    return Some(url.to_string());
                 }
             }
             map.values().find_map(find_base_url)

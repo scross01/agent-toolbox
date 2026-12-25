@@ -772,22 +772,22 @@ fn redact_json_pairs(line: &str) -> String {
         if let Some(after_colon) = trimmed.strip_prefix(':') {
             let value_trimmed = after_colon.trim_start();
             let gap2 = &after_colon[..after_colon.len() - value_trimmed.len()];
-            if let Some(value_rest) = value_trimmed.strip_prefix('"') {
-                if let Some(value_end) = value_rest.find('"') {
-                    let value = &value_rest[..value_end];
-                    if is_secret_key(key) && !value.is_empty() {
-                        out.push('"');
-                        out.push_str(key);
-                        out.push('"');
-                        out.push_str(gap);
-                        out.push(':');
-                        out.push_str(gap2);
-                        out.push('"');
-                        out.push_str(REDACTED);
-                        out.push('"');
-                        rest = &value_rest[value_end + 1..];
-                        continue;
-                    }
+            if let Some(value_rest) = value_trimmed.strip_prefix('"')
+                && let Some(value_end) = value_rest.find('"')
+            {
+                let value = &value_rest[..value_end];
+                if is_secret_key(key) && !value.is_empty() {
+                    out.push('"');
+                    out.push_str(key);
+                    out.push('"');
+                    out.push_str(gap);
+                    out.push(':');
+                    out.push_str(gap2);
+                    out.push('"');
+                    out.push_str(REDACTED);
+                    out.push('"');
+                    rest = &value_rest[value_end + 1..];
+                    continue;
                 }
             }
         }

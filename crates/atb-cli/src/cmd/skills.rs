@@ -275,11 +275,7 @@ fn verify_skill(path: &str, json: bool, p: &Paint) -> i32 {
 }
 
 fn files_word(count: usize) -> &'static str {
-    if count == 1 {
-        "file"
-    } else {
-        "files"
-    }
+    if count == 1 { "file" } else { "files" }
 }
 
 /// Every way one file differs, in one phrase, so a file that changed in two

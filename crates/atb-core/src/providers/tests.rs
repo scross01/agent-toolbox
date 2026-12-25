@@ -183,9 +183,11 @@ fn endpoints_normalise_to_one_identifier() {
     assert_eq!(normalize_endpoint("{env:BASE}/v1"), None);
     assert_eq!(normalize_endpoint("api.openai.com/v1"), None);
     assert_eq!(
-            normalize_endpoint("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"),
-            Some("https://generativelanguage.googleapis.com".to_string())
-        );
+        normalize_endpoint(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        ),
+        Some("https://generativelanguage.googleapis.com".to_string())
+    );
     // The version is stripped wherever it trails the path prefix, and
     // only there: Z.ai's coding plan spells its base both ways and is
     // one provider, while the regular API keeps a different prefix
@@ -402,9 +404,11 @@ fn an_inline_provider_key_never_reaches_output() {
     let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
     assert!(!text.contains("sk-fixture-token-99887766"), "{text}");
     assert!(text.contains(secrets::REDACTED));
-    assert!(findings
-        .iter()
-        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.kind == FindingKind::SecretInPlaintext)
+    );
 }
 
 /// An auth-store-only provider (no entry in the config's `provider` map)
@@ -721,9 +725,11 @@ fn gptme_env_key_and_selection_read() {
     let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
     assert!(!text.contains("sk-or-fixture-token-99887766"), "{text}");
     assert!(text.contains(secrets::REDACTED));
-    assert!(findings
-        .iter()
-        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.kind == FindingKind::SecretInPlaintext)
+    );
 }
 
 #[test]
@@ -1231,9 +1237,11 @@ fn gptme_shadowed_entry_still_flags_a_plaintext_key() {
     let mut findings = Vec::new();
     let merged = dedupe(decls, &mut findings);
     assert!(merged.is_empty(), "no row for a shadowed entry");
-    assert!(findings
-        .iter()
-        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.kind == FindingKind::SecretInPlaintext)
+    );
 }
 
 /// A `config.local.toml` entry with the same id overrides the base URL of
@@ -1414,14 +1422,16 @@ fn gptme_builtin_shadows_a_custom_provider_with_its_name() {
     );
 
     let shadowed_only = "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\n";
-    assert!(read_gptme(
-        "gptme",
-        shadowed_only,
-        std::path::Path::new("/x/config.toml"),
-        "~/.config/gptme/config.toml",
-    )
-    .unwrap()
-    .is_empty());
+    assert!(
+        read_gptme(
+            "gptme",
+            shadowed_only,
+            std::path::Path::new("/x/config.toml"),
+            "~/.config/gptme/config.toml",
+        )
+        .unwrap()
+        .is_empty()
+    );
 }
 
 /// A custom provider's `api_key_env` is resolved against `[env]`: a literal
@@ -1446,9 +1456,11 @@ fn gptme_custom_env_key_literal_is_flagged_and_redacted() {
     let merged = dedupe(decls, &mut findings);
     let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
     assert!(!text.contains("sk-or-fixture-token-99887766"), "{text}");
-    assert!(findings
-        .iter()
-        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.kind == FindingKind::SecretInPlaintext)
+    );
 }
 
 /// An inline `api_key` beside `api_key_env` is still a plaintext secret.
@@ -2204,12 +2216,14 @@ fn raycast_reads_each_custom_provider() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].decl.name, "My Provider");
     assert_eq!(rows[0].decl.agent, "raycast");
-    assert!(rows[0]
-        .decl
-        .endpoint
-        .as_deref()
-        .unwrap()
-        .contains("api.example.com"));
+    assert!(
+        rows[0]
+            .decl
+            .endpoint
+            .as_deref()
+            .unwrap()
+            .contains("api.example.com")
+    );
     assert_eq!(
         rows[1].decl.auth,
         ProviderAuth::None,
@@ -2294,10 +2308,12 @@ fn a_whole_scan_reads_raycast() {
         .iter()
         .find(|provider| provider.agents.contains(&"raycast".to_string()))
         .expect("a provider declared by Raycast");
-    assert!(provider
-        .declarations
-        .iter()
-        .any(|decl| decl.agent == "raycast"));
+    assert!(
+        provider
+            .declarations
+            .iter()
+            .any(|decl| decl.agent == "raycast")
+    );
     let skill = snap
         .skills
         .iter()

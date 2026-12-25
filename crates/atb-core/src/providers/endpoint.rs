@@ -403,16 +403,16 @@ pub(in crate::providers) fn display_name(name: &str, endpoint: Option<&str>) -> 
         return canonical.to_string();
     }
     if !clean.contains(char::is_whitespace) {
-        if let Some(ep) = endpoint {
-            if let Some(canonical) = host_display_name(ep) {
-                return canonical.to_string();
-            }
+        if let Some(ep) = endpoint
+            && let Some(canonical) = host_display_name(ep)
+        {
+            return canonical.to_string();
         }
         for needle in EMBEDDED_IDS {
-            if squashed.contains(needle) {
-                if let Some(canonical) = canonical_display_name(needle) {
-                    return canonical.to_string();
-                }
+            if squashed.contains(needle)
+                && let Some(canonical) = canonical_display_name(needle)
+            {
+                return canonical.to_string();
             }
         }
         // A bare hostname names an endpoint-type connection (`api.example.com`

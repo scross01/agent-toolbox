@@ -22,9 +22,9 @@ use atomic::atomic_write;
 pub(crate) use atomic::replace_private;
 pub use diff::diff_lines;
 use diff::trim_context;
+pub(crate) use journal::{JournalLock, lock_journal};
 use journal::{append_journal_in, drop_entries_in, rewrite_journal_in};
 pub use journal::{journal_checked, journal_in, journal_in_checked};
-pub(crate) use journal::{lock_journal, JournalLock};
 
 /// Suffix for the temp file of an atomic write, so two applies to one file in
 /// one process cannot collide on the same name.
@@ -616,10 +616,11 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
                 }
                 let content = fs::read_to_string(backup)?;
                 let current = fs::read_to_string(&entry.target).unwrap_or_default();
-                if let Some(expected) = &entry.expected {
-                    if fingerprint(&current) != *expected && current != content {
-                        return Err(stale_error(Path::new(&entry.target)));
-                    }
+                if let Some(expected) = &entry.expected
+                    && fingerprint(&current) != *expected
+                    && current != content
+                {
+                    return Err(stale_error(Path::new(&entry.target)));
                 }
             }
             EntryKind::Moved => {
@@ -667,18 +668,18 @@ pub fn undo_in(matches: Option<&str>, data_dir: &Path) -> io::Result<usize> {
                 }
                 let content = fs::read_to_string(backup)?;
                 let current = fs::read_to_string(&entry.target).unwrap_or_default();
-                if let Some(expected) = &entry.expected {
-                    if fingerprint(&current) != *expected {
-                        // The edit never landed: the target still holds what the
-                        // backup does. Drop the line; there is nothing to undo.
-                        if current == content {
-                            if let Some(dir) = backup.parent() {
-                                spent_dirs.insert(dir.to_path_buf());
-                            }
-                            continue;
+                if let Some(expected) = &entry.expected
+                    && fingerprint(&current) != *expected
+                {
+                    // The edit never landed: the target still holds what the
+                    // backup does. Drop the line; there is nothing to undo.
+                    if current == content {
+                        if let Some(dir) = backup.parent() {
+                            spent_dirs.insert(dir.to_path_buf());
                         }
-                        return Err(stale_error(Path::new(&entry.target)));
+                        continue;
                     }
+                    return Err(stale_error(Path::new(&entry.target)));
                 }
                 atomic_write(Path::new(&entry.target), &content)?;
                 reverted += 1;
@@ -745,7 +746,7 @@ fn check_undo_creation(entry: &JournalEntry) -> io::Result<bool> {
     let meta = match fs::symlink_metadata(backup) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(creation_undo_refused(target, "the backup is missing"))
+            return Err(creation_undo_refused(target, "the backup is missing"));
         }
         Err(error) => return Err(error),
     };
@@ -1124,10 +1125,12 @@ mod tests {
         let error = atomic_write(&link, "x = 2\n").expect_err("a symlink is not a write target");
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(error.to_string().contains(&link.display().to_string()));
-        assert!(fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(fs::read_to_string(&real).unwrap(), "x = 1\n");
 
         let _ = fs::remove_dir_all(&dir);
@@ -1500,10 +1503,12 @@ mod tests {
         let error = paths::with_home(&dir, || undo_in(Some(&applied.id), &data))
             .expect_err("a symlink refuses");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(fs::symlink_metadata(&target)
-            .unwrap()
-            .file_type()
-            .is_symlink());
+        assert!(
+            fs::symlink_metadata(&target)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(fs::read_to_string(&other).unwrap(), "keep\n");
         assert_eq!(journal_in(&data).len(), 1);
         assert!(Path::new(&applied.backup).is_file());

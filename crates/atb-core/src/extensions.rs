@@ -357,10 +357,11 @@ mod tests {
         let read = plugins_in(&home);
         let names: Vec<&str> = read.plugins.iter().map(|row| row.name.as_str()).collect();
         assert_eq!(names, ["@acme/plugin", "local", "opencode-vibeguard"]);
-        assert!(read
-            .plugins
-            .iter()
-            .all(|row| row.agent == "opencode" && row.enabled.is_none()));
+        assert!(
+            read.plugins
+                .iter()
+                .all(|row| row.agent == "opencode" && row.enabled.is_none())
+        );
         assert_eq!(read.own_count("opencode"), Some(3));
         std::fs::remove_dir_all(&home).ok();
     }
@@ -577,10 +578,11 @@ mod tests {
         assert_eq!(beta.marketplace.as_deref(), Some("vscode-market"));
         assert_eq!(beta.enabled, None);
         assert_eq!(read.own_count("vscode"), Some(2));
-        assert!(read
-            .plugins
-            .iter()
-            .all(|row| row.source.file == "~/.vscode/agent-plugins/installed.json"));
+        assert!(
+            read.plugins
+                .iter()
+                .all(|row| row.source.file == "~/.vscode/agent-plugins/installed.json")
+        );
         std::fs::remove_dir_all(&home).ok();
     }
 
@@ -695,10 +697,11 @@ mod tests {
         );
         let read = hooks_in(&home);
         assert_eq!(read.own_count("claude"), None);
-        assert!(read
-            .findings
-            .iter()
-            .any(|finding| finding.kind == FindingKind::ConfigUnparseable));
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnparseable)
+        );
         let serialized =
             serde_json::to_string(&(&read.findings, &read.probes)).expect("the readout serialises");
         assert!(!serialized.contains("sk-test-only"), "{serialized}");
@@ -726,10 +729,11 @@ mod tests {
         let read = hooks_in(&home);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
         assert_eq!(read.own_count("claude"), None);
-        assert!(read
-            .findings
-            .iter()
-            .any(|finding| finding.kind == FindingKind::ConfigUnreadable));
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnreadable)
+        );
         std::fs::remove_dir_all(&home).ok();
     }
 
@@ -801,10 +805,11 @@ mod tests {
         let read = plugins_in(&home);
         assert_eq!(read.own_count("claude"), Some(0));
         assert!(read.findings.is_empty(), "{:?}", read.findings);
-        assert!(read
-            .probes
-            .iter()
-            .any(|probe| probe.result == ProbeResult::Absent));
+        assert!(
+            read.probes
+                .iter()
+                .any(|probe| probe.result == ProbeResult::Absent)
+        );
         std::fs::remove_dir_all(&home).ok();
     }
 
@@ -1198,10 +1203,11 @@ owners = ["claude", "codex"]
         write(&home, ".hermes/config.yaml", "plugins: [\n");
         let read = plugins_in(&home);
         assert_eq!(read.own_count("hermes"), None);
-        assert!(read
-            .findings
-            .iter()
-            .any(|finding| finding.kind == FindingKind::ConfigUnparseable));
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnparseable)
+        );
         std::fs::remove_dir_all(&home).ok();
     }
 }

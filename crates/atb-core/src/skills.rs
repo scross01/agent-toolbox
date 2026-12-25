@@ -24,14 +24,14 @@ mod size;
 mod toggles;
 pub mod verify;
 
-pub use manifest::read as read_manifest;
 pub use manifest::SkillManifest;
-pub use verify::{verify, verify_all, InstallVerification, VerifyState};
+pub use manifest::read as read_manifest;
+pub use verify::{InstallVerification, VerifyState, verify, verify_all};
 
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
-    builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled, read_json_names,
-    read_skill_overrides, read_vibe_filters, skill_disabled, ToggleRead, ToggleSet,
+    ToggleRead, ToggleSet, builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled,
+    read_json_names, read_skill_overrides, read_vibe_filters, skill_disabled,
 };
 
 /// Free text copied from a SKILL.md is not trusted to be safe in an export.
@@ -668,11 +668,11 @@ fn read_scoped(
             }
 
             let manifest_display = paths::display(&manifest);
-            if secret_scanned.insert(manifest_display.clone()) {
-                if let Some(finding) = secret_finding(&dir_name, &manifest_display, &text) {
-                    out.findings
-                        .push(finding.about(source.owners.iter().copied()));
-                }
+            if secret_scanned.insert(manifest_display.clone())
+                && let Some(finding) = secret_finding(&dir_name, &manifest_display, &text)
+            {
+                out.findings
+                    .push(finding.about(source.owners.iter().copied()));
             }
 
             let mut agents: Vec<String> = source.owners.iter().map(|s| s.to_string()).collect();
@@ -857,11 +857,11 @@ fn read_scoped(
         let install_check = installed_from
             .as_ref()
             .map(|source| check_install(source, hub.as_deref()));
-        if install_check == Some(InstallCheck::Changed) {
-            if let (Some(source), Some(dir)) = (&installed_from, hub.as_deref()) {
-                out.findings
-                    .push(changed_skill(&name, source, dir).about(owners.iter().cloned()));
-            }
+        if install_check == Some(InstallCheck::Changed)
+            && let (Some(source), Some(dir)) = (&installed_from, hub.as_deref())
+        {
+            out.findings
+                .push(changed_skill(&name, source, dir).about(owners.iter().cloned()));
         }
 
         out.skills.push(Skill {

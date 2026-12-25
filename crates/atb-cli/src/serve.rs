@@ -10,8 +10,8 @@ use atb_core::edit::{PendingPlans, ShellError};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// How many handlers may run at once. Loopback review does not need more, and
@@ -603,10 +603,10 @@ fn serve_static(path: &str, dir: &Path) -> (u16, Response) {
     let Ok(root) = std::fs::canonicalize(dir) else {
         return (404, Response::error("the UI folder is not there"));
     };
-    if let Some(file) = canonical_file(&root, &rel) {
-        if let Ok(bytes) = std::fs::read(&file) {
-            return (200, Response::bytes(mime_for(&rel), bytes));
-        }
+    if let Some(file) = canonical_file(&root, &rel)
+        && let Ok(bytes) = std::fs::read(&file)
+    {
+        return (200, Response::bytes(mime_for(&rel), bytes));
     }
     // Single-page fallback, also confined to the served folder.
     match canonical_file(&root, "index.html") {
@@ -858,10 +858,10 @@ mod tests {
             } else {
                 None
             };
-            if let Some(list) = target {
-                if let Some(literal) = first_quoted(line) {
-                    list.push(literal);
-                }
+            if let Some(list) = target
+                && let Some(literal) = first_quoted(line)
+            {
+                list.push(literal);
             }
         }
         (commands, routes)
