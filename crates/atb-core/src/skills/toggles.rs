@@ -223,7 +223,7 @@ pub(super) fn read_skill_overrides(raw: &str, key: &str) -> Result<BTreeSet<Stri
             other => {
                 return Err(format!(
                     "`{key}.{name}` is `{other}`, which is not a known visibility word"
-                ))
+                ));
             }
         }
     }
@@ -476,12 +476,16 @@ mod tests {
         );
 
         // No key, or an empty one, means the app has no opinion.
-        assert!(read_disabled("model: {}\n", "skills.disabled")
-            .unwrap()
-            .is_empty());
-        assert!(read_disabled("skills:\n  disabled:\n", "skills.disabled")
-            .unwrap()
-            .is_empty());
+        assert!(
+            read_disabled("model: {}\n", "skills.disabled")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            read_disabled("skills:\n  disabled:\n", "skills.disabled")
+                .unwrap()
+                .is_empty()
+        );
 
         // A present key of another shape is unknown, not "all on".
         assert!(read_disabled("skills:\n  disabled: true\n", "skills.disabled").is_err());
@@ -650,15 +654,19 @@ mod tests {
         .unwrap();
         assert_eq!(names.len(), 1);
 
-        assert!(read_json_names(r#"{"skills": {}}"#, "skills.disabled")
-            .unwrap()
-            .is_empty());
+        assert!(
+            read_json_names(r#"{"skills": {}}"#, "skills.disabled")
+                .unwrap()
+                .is_empty()
+        );
         assert!(read_json_names(r#"{"skills": {"disabled": true}}"#, "skills.disabled").is_err());
-        assert!(read_json_names(
-            r#"{"skills": {"disabled": ["demo", 1]}}"#,
-            "skills.disabled"
-        )
-        .is_err());
+        assert!(
+            read_json_names(
+                r#"{"skills": {"disabled": ["demo", 1]}}"#,
+                "skills.disabled"
+            )
+            .is_err()
+        );
         assert!(read_json_names("[]", "skills.disabled").is_err());
     }
 
@@ -679,11 +687,13 @@ mod tests {
                 .is_empty()
         );
         assert!(read_skill_overrides(r#"{"skillOverrides": ["demo"]}"#, "skillOverrides").is_err());
-        assert!(read_skill_overrides(
-            r#"{"skillOverrides": {"demo": "hidden"}}"#,
-            "skillOverrides"
-        )
-        .is_err());
+        assert!(
+            read_skill_overrides(
+                r#"{"skillOverrides": {"demo": "hidden"}}"#,
+                "skillOverrides"
+            )
+            .is_err()
+        );
         assert!(
             read_skill_overrides(r#"{"skillOverrides": {"demo": true}}"#, "skillOverrides")
                 .is_err()
@@ -723,10 +733,12 @@ path = "/Users/u/.codex/skills/implied/SKILL.md"
 
         // No key is no opinion; a key in another shape, or an entry with
         // neither name nor path, is unknown rather than "nothing switched off".
-        assert!(read_codex_skill_config("model = \"x\"\n", "skills.config")
-            .unwrap()
-            .names
-            .is_empty());
+        assert!(
+            read_codex_skill_config("model = \"x\"\n", "skills.config")
+                .unwrap()
+                .names
+                .is_empty()
+        );
         assert!(read_codex_skill_config("skills = \"x\"\n", "skills.config").is_err());
         assert!(
             read_codex_skill_config("[[skills.config]]\nenabled = false\n", "skills.config")
@@ -871,10 +883,12 @@ path = "/Users/u/.codex/skills/implied/SKILL.md"
         assert!(parse_vibe_lists("disabled_skills = [1]\n").is_err());
         assert!(parse_vibe_lists("disabled_skills = [\"re:(\"]\n").is_err());
         assert!(parse_default_agent("default_agent = [\"x\"]\n").is_err());
-        assert!(parse_vibe_lists("theme = \"dark\"\n")
-            .unwrap()
-            .deny
-            .is_none());
+        assert!(
+            parse_vibe_lists("theme = \"dark\"\n")
+                .unwrap()
+                .deny
+                .is_none()
+        );
     }
 
     /// The agent Vibe runs by default can override the global lists; its deny

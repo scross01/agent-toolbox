@@ -170,9 +170,10 @@ fn the_documented_table_matches_the_registry() {
     );
     let rows = verify_against_registry(&markdown).expect("documented table matches AGENTS");
     assert_eq!(rows.len(), AGENTS.len());
-    assert!(rows
-        .iter()
-        .all(|row| row.cells.len() == HEADER.len() && row.cells.iter().all(|c| !c.is_empty())));
+    assert!(
+        rows.iter()
+            .all(|row| row.cells.len() == HEADER.len() && row.cells.iter().all(|c| !c.is_empty()))
+    );
 }
 
 #[test]

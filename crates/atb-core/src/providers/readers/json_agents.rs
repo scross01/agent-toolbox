@@ -430,13 +430,13 @@ pub(in crate::providers) fn read_pi(
     let mut selected: Option<String> = None;
     if let Some(dir) = path.parent() {
         let settings = dir.join("settings.json");
-        if let Ok(text) = fs::read_to_string(&settings) {
-            if let Ok(settings) = jsonc::parse_jsonc(&text) {
-                selected = settings
-                    .get("defaultProvider")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-            }
+        if let Ok(text) = fs::read_to_string(&settings)
+            && let Ok(settings) = jsonc::parse_jsonc(&text)
+        {
+            selected = settings
+                .get("defaultProvider")
+                .and_then(Value::as_str)
+                .map(str::to_string);
         }
     }
 
@@ -649,26 +649,24 @@ pub(in crate::providers) fn read_hermes(
 
     // The active `model:` block itself, when it names its own endpoint and
     // no providers entry already carries that endpoint.
-    if let (Some(id), Some(base)) = (&active_id, &active_base) {
-        if let Some(endpoint) = normalize_endpoint(base) {
-            if !out
-                .iter()
-                .any(|r| r.decl.endpoint.as_deref() == Some(endpoint.as_str()))
-            {
-                let (snippet, line) = snippet_at(raw, &[base, "base_url"]);
-                out.push(plain_decl(
-                    agent,
-                    id.clone(),
-                    Some(endpoint),
-                    ProviderAuth::Unknown,
-                    None,
-                    true,
-                    provenance(display, path, line),
-                    Vec::new(),
-                    snippet,
-                ));
-            }
-        }
+    if let (Some(id), Some(base)) = (&active_id, &active_base)
+        && let Some(endpoint) = normalize_endpoint(base)
+        && !out
+            .iter()
+            .any(|r| r.decl.endpoint.as_deref() == Some(endpoint.as_str()))
+    {
+        let (snippet, line) = snippet_at(raw, &[base, "base_url"]);
+        out.push(plain_decl(
+            agent,
+            id.clone(),
+            Some(endpoint),
+            ProviderAuth::Unknown,
+            None,
+            true,
+            provenance(display, path, line),
+            Vec::new(),
+            snippet,
+        ));
     }
     Ok(out)
 }

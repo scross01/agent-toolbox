@@ -335,10 +335,12 @@ mod tests {
         let stray = crate::paths::with_home(&home, || {
             read(&crate::paths::display(&home.join("elsewhere")))
         });
-        assert!(stray
-            .unwrap_err()
-            .to_string()
-            .starts_with("no skill copy at"));
+        assert!(
+            stray
+                .unwrap_err()
+                .to_string()
+                .starts_with("no skill copy at")
+        );
 
         let _ = fs::remove_dir_all(&home);
     }

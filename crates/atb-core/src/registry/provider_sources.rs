@@ -6,7 +6,7 @@
 //! reads unknown — never zero. The companion `docs/model-providers.md`
 //! records the survey behind this table, agent by agent.
 
-use crate::platform::{common, linux, macos, unix, windows, ScanPath};
+use crate::platform::{ScanPath, common, linux, macos, unix, windows};
 
 /// The shape of one agent's provider declarations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

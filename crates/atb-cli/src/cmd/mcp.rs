@@ -1,7 +1,7 @@
 //! MCP servers per agent, the toggle plan, and handing the edit to a vendor CLI.
 
 use crate::out::*;
-use atb_core::edit::{plan_id, PlanView};
+use atb_core::edit::{PlanView, plan_id};
 use atb_core::model::{McpEditState, McpServer};
 use atb_core::{edit, registry, scan, write};
 
@@ -431,11 +431,11 @@ fn view_json(
     // The applied write serializes itself, so this envelope carries the same
     // `id`, `target` and `backup` the window and the server return, and no
     // shell can leave the backup out.
-    if let Some(result) = result {
-        if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(result) {
-            for (key, field) in fields {
-                value[key] = field;
-            }
+    if let Some(result) = result
+        && let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(result)
+    {
+        for (key, field) in fields {
+            value[key] = field;
         }
     }
     if let Some(error) = error {
@@ -524,7 +524,7 @@ fn vendor_exit(code: Option<i32>) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{delegable, remove_argv, vendor_exit, view_json, Change};
+    use super::{Change, delegable, remove_argv, vendor_exit, view_json};
     use atb_core::edit::PlanView;
     use atb_core::write::Applied;
 

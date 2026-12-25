@@ -7,7 +7,7 @@
 //! truth.
 
 use atb_core::model::{Finding, FindingKind, Severity, Snapshot};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const SCHEMA: &str = "https://json.schemastore.org/sarif-2.1.0.json";
@@ -260,18 +260,24 @@ mod tests {
             12
         );
         // No line on the attention finding: a location without a region.
-        assert!(results[1]["locations"][0]["physicalLocation"]
-            .get("region")
-            .is_none());
+        assert!(
+            results[1]["locations"][0]["physicalLocation"]
+                .get("region")
+                .is_none()
+        );
         // No real path: no location, and the label moves into the message.
         assert!(results[3]["locations"].is_null());
-        assert!(results[3]["message"]["text"]
-            .as_str()
-            .expect("a message")
-            .contains("~/.contract/agent"));
-        assert!(results
-            .iter()
-            .all(|result| result["ruleId"] != "secret_in_plaintext"));
+        assert!(
+            results[3]["message"]["text"]
+                .as_str()
+                .expect("a message")
+                .contains("~/.contract/agent")
+        );
+        assert!(
+            results
+                .iter()
+                .all(|result| result["ruleId"] != "secret_in_plaintext")
+        );
     }
 
     /// Two findings of one kind share a rule, and the id is the enum's wire

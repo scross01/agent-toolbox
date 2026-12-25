@@ -487,12 +487,11 @@ pub(in crate::providers) fn group(declarations: Vec<ProviderDeclaration>) -> Vec
             .declarations
             .iter()
             .any(|decl| canonical_display_name(&squash(&decl.name)).is_some());
-        if names_known_provider {
-            if let Some(endpoint) = &provider.endpoint {
-                if let Some(canonical) = host_display_name(endpoint) {
-                    provider.name = canonical.to_string();
-                }
-            }
+        if names_known_provider
+            && let Some(endpoint) = &provider.endpoint
+            && let Some(canonical) = host_display_name(endpoint)
+        {
+            provider.name = canonical.to_string();
         }
     }
     providers.sort_by(|a, b| {

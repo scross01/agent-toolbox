@@ -399,23 +399,22 @@ fn assemble(
         if agent.state == InstallState::Installed
             && !agent.roots.is_empty()
             && agent.roots.iter().all(|r| !r.exists)
+            && let Some(missing) = agent.roots.first()
         {
-            if let Some(missing) = agent.roots.first() {
-                findings.push(
-                    Finding::new(
-                        FindingCategory::Agent,
-                        FindingKind::PathAbsent,
-                        format!("{} has no config at {}", agent.name, missing.path),
-                        "The agent is installed but this registry path does not exist.",
-                        Provenance::new(missing.path.clone(), None),
-                        None,
-                    )
-                    .about([agent.id.clone()])
-                    .targeting(FindingTarget::Agent {
-                        id: agent.id.clone(),
-                    }),
-                );
-            }
+            findings.push(
+                Finding::new(
+                    FindingCategory::Agent,
+                    FindingKind::PathAbsent,
+                    format!("{} has no config at {}", agent.name, missing.path),
+                    "The agent is installed but this registry path does not exist.",
+                    Provenance::new(missing.path.clone(), None),
+                    None,
+                )
+                .about([agent.id.clone()])
+                .targeting(FindingTarget::Agent {
+                    id: agent.id.clone(),
+                }),
+            );
         }
     }
 
@@ -973,9 +972,11 @@ mod tests {
             .find(|skill| skill.name == "af")
             .expect("the app built-in");
         assert_eq!(builtin_row.agent, "copilot");
-        assert!(builtin_row
-            .dir
-            .contains("com.github.githubapp/app-skills/af"));
+        assert!(
+            builtin_row
+                .dir
+                .contains("com.github.githubapp/app-skills/af")
+        );
         assert!(
             !snap.skills.iter().any(|skill| skill.name == "af"),
             "the app built-in must not be an installed copy"
@@ -995,10 +996,11 @@ mod tests {
                 .iter()
                 .all(|copy| copy.dir.starts_with("~/") && copy.real_path.starts_with("~/"))
         }));
-        assert!(snap
-            .built_in_skills
-            .iter()
-            .all(|skill| skill.dir.starts_with("~/")));
+        assert!(
+            snap.built_in_skills
+                .iter()
+                .all(|skill| skill.dir.starts_with("~/"))
+        );
 
         let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
         assert!(!serialized.contains("sk-test-copilot-mcp"));
@@ -1374,15 +1376,17 @@ mod tests {
         ];
         let mcp = McpReadout {
             servers: vec![server("a", false), server("gone", true)],
-            findings: vec![Finding::new(
-                FindingCategory::Agent,
-                FindingKind::SecretInPlaintext,
-                "a: secret",
-                "d",
-                Provenance::new("~/.a", None),
-                None,
-            )
-            .about(["a"])],
+            findings: vec![
+                Finding::new(
+                    FindingCategory::Agent,
+                    FindingKind::SecretInPlaintext,
+                    "a: secret",
+                    "d",
+                    Provenance::new("~/.a", None),
+                    None,
+                )
+                .about(["a"]),
+            ],
             probes: Vec::new(),
             unknown: Vec::new(),
         };
@@ -1565,12 +1569,13 @@ mod tests {
 
         assert!(snap.findings.iter().all(|finding| !finding.ignored));
         assert!(snap.ignored_findings.is_empty());
-        assert!(snap
-            .probes
-            .iter()
-            .any(|probe| probe.label == "Ignored findings"
-                && probe.result == ProbeResult::Unreadable
-                && probe.detail.is_some()));
+        assert!(
+            snap.probes
+                .iter()
+                .any(|probe| probe.label == "Ignored findings"
+                    && probe.result == ProbeResult::Unreadable
+                    && probe.detail.is_some())
+        );
 
         let _ = std::fs::remove_dir_all(&home);
     }

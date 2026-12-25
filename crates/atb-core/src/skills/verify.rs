@@ -21,8 +21,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const API: &str = "https://api.github.com";
 /// How many changed files get a second request to tell an edit from a line
@@ -322,13 +322,15 @@ fn in_parallel<T: Send>(count: usize, workers: usize, work: impl Fn(usize) -> T 
     let results: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= count {
-                    break;
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= count {
+                        break;
+                    }
+                    let value = work(index);
+                    results.lock().unwrap()[index] = Some(value);
                 }
-                let value = work(index);
-                results.lock().unwrap()[index] = Some(value);
             });
         }
     });
@@ -635,10 +637,9 @@ fn compare(
         }
         if let (Some(upstream), Some(local)) =
             (upstream_executable(&file.mode), local_file.executable)
+            && upstream != local
         {
-            if upstream != local {
-                kinds.push(DifferenceKind::Mode);
-            }
+            kinds.push(DifferenceKind::Mode);
         }
         if !kinds.is_empty() {
             changed.push(FileDifference {
@@ -996,9 +997,11 @@ mod tests {
         assert_eq!(calls, 5, "one request per file inside the cap");
         assert_eq!(unchecked, ["f5"]);
         assert!(changed.iter().all(|difference| difference.path != "f5"));
-        assert!(changed
-            .iter()
-            .all(|difference| difference.kinds == [DifferenceKind::LineEndings]));
+        assert!(
+            changed
+                .iter()
+                .all(|difference| difference.kinds == [DifferenceKind::LineEndings])
+        );
         assert_eq!(
             settle(&changed, &unchecked, 0, 0),
             (VerifyState::Unknown, 0)
@@ -1128,9 +1131,11 @@ mod tests {
         in_parallel(10, 4, |index| {
             counts[index].fetch_add(1, Ordering::Relaxed);
         });
-        assert!(counts
-            .iter()
-            .all(|count| count.load(Ordering::Relaxed) == 1));
+        assert!(
+            counts
+                .iter()
+                .all(|count| count.load(Ordering::Relaxed) == 1)
+        );
     }
 
     #[test]

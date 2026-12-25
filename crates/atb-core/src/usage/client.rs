@@ -66,7 +66,7 @@ pub(super) fn http_get(
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                continue
+                continue;
             }
             Err(error) => return Err(error.into()),
         }

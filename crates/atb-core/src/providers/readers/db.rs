@@ -193,11 +193,10 @@ pub(in crate::providers) fn read_cline_db(
         let conn = open_readonly(path)?;
         let mut names = Vec::new();
         if let Ok(mut stmt) = conn.prepare("select key from ItemTable where key like 'secret://%'")
+            && let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0))
         {
-            if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
-                for row in rows.flatten() {
-                    names.push(row.to_ascii_lowercase());
-                }
+            for row in rows.flatten() {
+                names.push(row.to_ascii_lowercase());
             }
         }
         names
@@ -249,10 +248,10 @@ pub(in crate::providers) fn read_cline_db(
                     .unwrap_or("cline")
                     .to_string();
                 for (key, entry) in obj {
-                    if key.to_ascii_lowercase().contains("baseurl") {
-                        if let Some(url) = entry.as_str().filter(|u| u.contains("://")) {
-                            push_found(&name, Some(url.to_string()), false, &mut found);
-                        }
+                    if key.to_ascii_lowercase().contains("baseurl")
+                        && let Some(url) = entry.as_str().filter(|u| u.contains("://"))
+                    {
+                        push_found(&name, Some(url.to_string()), false, &mut found);
                     }
                 }
             }
@@ -491,10 +490,10 @@ pub(in crate::providers) fn read_roo_db(
                 add(provider, None, active, &mut found);
             }
         }
-        if let Some(url) = str_field(obj, &["openRouterBaseUrl"]) {
-            if let Some(entry) = found.get_mut("openrouter") {
-                entry.0 = Some(url.to_string());
-            }
+        if let Some(url) = str_field(obj, &["openRouterBaseUrl"])
+            && let Some(entry) = found.get_mut("openrouter")
+        {
+            entry.0 = Some(url.to_string());
         }
     }
     let mut out: Vec<Raw> = Vec::new();
@@ -642,13 +641,13 @@ pub(in crate::providers) fn read_nod_db(
         Err(NodRead::NotRunning) => {
             return Err(ReadErr::Schema(
                 "the model_connections table, database not running".into(),
-            ))
+            ));
         }
         Err(NodRead::Unreadable(detail)) => return Err(ReadErr::Schema(detail)),
         Err(_) => {
             return Err(ReadErr::Schema(
                 "the model connection could not be established".into(),
-            ))
+            ));
         }
     };
     let rows = match client.query(

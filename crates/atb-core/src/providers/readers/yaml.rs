@@ -34,54 +34,53 @@ pub(in crate::providers) fn read_goose(
     let mut custom_ids: Vec<String> = Vec::new();
 
     // Custom providers are their own files beside the config.
-    if let Some(dir) = path.parent().map(|dir| dir.join("custom_providers")) {
-        if let Ok(entries) = fs::read_dir(&dir) {
-            let mut files: Vec<std::path::PathBuf> = entries
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-                .collect();
-            files.sort();
-            for file in files {
-                let Ok(text) = fs::read_to_string(&file) else {
-                    continue;
-                };
-                let Ok(Value::Object(obj)) = jsonc::parse_jsonc(&text) else {
-                    continue;
-                };
-                let Some(name) = str_field(&obj, &["name"]) else {
-                    continue;
-                };
-                let label = str_field(&obj, &["display_name", "name"]).unwrap_or(name);
-                let active = active_id
-                    .as_deref()
-                    .is_some_and(|id| squash(id) == squash(name) || squash(id) == squash(label));
-                custom_ids.push(squash(name));
-                custom_ids.push(squash(label));
-                let declared = str_field(&obj, &["base_url", "baseUrl", "api_url"]);
-                let endpoint =
-                    endpoint_for(label, declared).or_else(|| endpoint_for(name, declared));
-                let env_var = str_field(&obj, &["api_key_env", "api_key_env_var"])
-                    .filter(|value| !value.is_empty());
-                let (snippet, line) = snippet_at(&text, &[declared.unwrap_or(""), name]);
-                out.push(plain_decl(
-                    agent,
-                    label.to_string(),
-                    endpoint,
-                    match env_var {
-                        Some(_) => ProviderAuth::EnvKey,
-                        None => match declared.and_then(normalize_endpoint) {
-                            Some(endpoint) if is_loopback(&endpoint) => ProviderAuth::None,
-                            _ => ProviderAuth::Unknown,
-                        },
+    if let Some(dir) = path.parent().map(|dir| dir.join("custom_providers"))
+        && let Ok(entries) = fs::read_dir(&dir)
+    {
+        let mut files: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        files.sort();
+        for file in files {
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(Value::Object(obj)) = jsonc::parse_jsonc(&text) else {
+                continue;
+            };
+            let Some(name) = str_field(&obj, &["name"]) else {
+                continue;
+            };
+            let label = str_field(&obj, &["display_name", "name"]).unwrap_or(name);
+            let active = active_id
+                .as_deref()
+                .is_some_and(|id| squash(id) == squash(name) || squash(id) == squash(label));
+            custom_ids.push(squash(name));
+            custom_ids.push(squash(label));
+            let declared = str_field(&obj, &["base_url", "baseUrl", "api_url"]);
+            let endpoint = endpoint_for(label, declared).or_else(|| endpoint_for(name, declared));
+            let env_var = str_field(&obj, &["api_key_env", "api_key_env_var"])
+                .filter(|value| !value.is_empty());
+            let (snippet, line) = snippet_at(&text, &[declared.unwrap_or(""), name]);
+            out.push(plain_decl(
+                agent,
+                label.to_string(),
+                endpoint,
+                match env_var {
+                    Some(_) => ProviderAuth::EnvKey,
+                    None => match declared.and_then(normalize_endpoint) {
+                        Some(endpoint) if is_loopback(&endpoint) => ProviderAuth::None,
+                        _ => ProviderAuth::Unknown,
                     },
-                    env_var.map(str::to_string),
-                    active,
-                    provenance(&crate::paths::display(&file), &file, line),
-                    Vec::new(),
-                    snippet,
-                ));
-            }
+                },
+                env_var.map(str::to_string),
+                active,
+                provenance(&crate::paths::display(&file), &file, line),
+                Vec::new(),
+                snippet,
+            ));
         }
     }
 
@@ -92,14 +91,13 @@ pub(in crate::providers) fn read_goose(
             continue;
         };
         for suffix in ["_HOST", "_BASE_URL"] {
-            if let Some(prefix) = key.strip_suffix(suffix) {
-                if !prefix.is_empty()
-                    && prefix
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
-                {
-                    hosts.insert(prefix.to_ascii_lowercase(), value.to_string());
-                }
+            if let Some(prefix) = key.strip_suffix(suffix)
+                && !prefix.is_empty()
+                && prefix
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                hosts.insert(prefix.to_ascii_lowercase(), value.to_string());
             }
         }
     }

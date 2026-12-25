@@ -14,19 +14,18 @@ pub(in crate::providers) fn read_codex(
     // What the sign-in store holds, by presence only.
     let mut store_oauth = false;
     let mut store_key = false;
-    if let Some(auth) = auth_path {
-        if let Ok(text) = fs::read_to_string(auth) {
-            if let Ok(Value::Object(map)) = jsonc::parse_jsonc(&text) {
-                store_oauth = map
-                    .get("tokens")
-                    .and_then(Value::as_object)
-                    .is_some_and(|tokens| !tokens.is_empty());
-                store_key = map
-                    .get("OPENAI_API_KEY")
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| !key.is_empty());
-            }
-        }
+    if let Some(auth) = auth_path
+        && let Ok(text) = fs::read_to_string(auth)
+        && let Ok(Value::Object(map)) = jsonc::parse_jsonc(&text)
+    {
+        store_oauth = map
+            .get("tokens")
+            .and_then(Value::as_object)
+            .is_some_and(|tokens| !tokens.is_empty());
+        store_key = map
+            .get("OPENAI_API_KEY")
+            .and_then(Value::as_str)
+            .is_some_and(|key| !key.is_empty());
     }
     let selected = doc
         .get("model_provider")
@@ -98,10 +97,10 @@ pub(in crate::providers) fn read_codex(
     // other table names; `[provider] default_provider` (Jcode) and
     // `[model] {provider, name, baseUrl}` (Smallcode) select within them.
     let mut toml_selected = selected.clone();
-    if let Some(provider) = doc.get("provider").and_then(|item| item.as_table_like()) {
-        if toml_selected.is_none() {
-            toml_selected = toml_str(provider, "default_provider");
-        }
+    if let Some(provider) = doc.get("provider").and_then(|item| item.as_table_like())
+        && toml_selected.is_none()
+    {
+        toml_selected = toml_str(provider, "default_provider");
     }
     if let Some(providers) = doc.get("providers").and_then(|item| item.as_table_like()) {
         for (id, item) in providers.iter() {
@@ -593,10 +592,8 @@ pub(in crate::providers) fn read_gptme_configs(
                 }
                 // A literal key overridden by a more specific file is still
                 // on disk, so it still needs its own finding.
-                if api_key_inline {
-                    if let Some(source) = api_key_source {
-                        entry.api_key_literals.push(source);
-                    }
+                if api_key_inline && let Some(source) = api_key_source {
+                    entry.api_key_literals.push(source);
                 }
                 if entry.api_key_env.is_none() {
                     entry.api_key_env = api_key_env;
@@ -661,20 +658,18 @@ pub(in crate::providers) fn read_gptme_configs(
                 let builtin_key = GPTME_ENV_PROVIDERS
                     .iter()
                     .any(|(key, _)| key.eq_ignore_ascii_case(var));
-                if !builtin_key {
-                    if let Some((item, env_file, value)) = env_entry(var) {
-                        let (_, _, inline) = classify_gptme_credential(&value);
-                        if inline {
-                            let source = toml_item_line(env_file.config.raw.as_str(), Some(item))
-                                .map(|line| {
-                                    provenance(
-                                        &env_file.config.display,
-                                        &env_file.config.path,
-                                        Some(line),
-                                    )
-                                });
-                            secrets_found.push((format!("env.{var}"), source));
-                        }
+                if !builtin_key && let Some((item, env_file, value)) = env_entry(var) {
+                    let (_, _, inline) = classify_gptme_credential(&value);
+                    if inline {
+                        let source =
+                            toml_item_line(env_file.config.raw.as_str(), Some(item)).map(|line| {
+                                provenance(
+                                    &env_file.config.display,
+                                    &env_file.config.path,
+                                    Some(line),
+                                )
+                            });
+                        secrets_found.push((format!("env.{var}"), source));
                     }
                 }
             }
@@ -776,17 +771,17 @@ pub(in crate::providers) fn read_gptme_configs(
         };
         // An inline `api_key` beside `api_key_env` is still a plaintext
         // secret, even when the env var supplies the key gptme uses.
-        if api_key_env.as_deref().is_some_and(|var| !var.is_empty()) {
-            if let Some(key) = api_key {
-                let (_, _, inline) = classify_gptme_credential(key);
-                if inline {
-                    redacted.push("api_key".to_string());
-                    if inline_secret.is_none() {
-                        inline_secret = Some("api_key".to_string());
-                        secret_source = api_key_source.map(|(file, line)| {
-                            provenance(&file.config.display, &file.config.path, line)
-                        });
-                    }
+        if api_key_env.as_deref().is_some_and(|var| !var.is_empty())
+            && let Some(key) = api_key
+        {
+            let (_, _, inline) = classify_gptme_credential(key);
+            if inline {
+                redacted.push("api_key".to_string());
+                if inline_secret.is_none() {
+                    inline_secret = Some("api_key".to_string());
+                    secret_source = api_key_source.map(|(file, line)| {
+                        provenance(&file.config.display, &file.config.path, line)
+                    });
                 }
             }
         }
@@ -980,53 +975,51 @@ pub(in crate::providers) fn read_gptme_configs(
     // A selected provider with no declaration of its own (a subscription
     // sign-in, or a key supplied from the environment) still names the
     // provider gptme is configured to use.
-    if !selection_handled {
-        if let Some(provider) = selected_provider.as_deref() {
-            let (snippet, line, sel_display, sel_path) = match selection_line {
-                Some((line, target)) => {
-                    let (snippet, line) = snippet_at_line(target.config.raw.as_str(), Some(line));
-                    (
-                        snippet,
-                        line,
-                        target.config.display.clone(),
-                        target.config.path.as_path(),
-                    )
-                }
-                None => {
-                    let first = &docs[0].config;
-                    let (snippet, line) = snippet_at(
-                        first.raw.as_str(),
-                        &[selected_model.as_deref().unwrap_or("")],
-                    );
-                    (snippet, line, first.display.clone(), first.path.as_path())
-                }
-            };
-            let endpoint = canonical_endpoint(provider)
-                .map(str::to_string)
-                .or_else(|| {
-                    if provider.eq_ignore_ascii_case("azure") {
-                        azure_endpoint.clone()
-                    } else if provider.eq_ignore_ascii_case("gptme") {
-                        gptme_cloud_endpoint.clone()
-                    } else {
-                        None
-                    }
-                });
-            out.push(
-                plain_decl(
-                    agent,
-                    provider.to_string(),
-                    endpoint,
-                    ProviderAuth::Unknown,
-                    None,
-                    true,
-                    provenance(&sel_display, sel_path, line),
-                    Vec::new(),
+    if !selection_handled && let Some(provider) = selected_provider.as_deref() {
+        let (snippet, line, sel_display, sel_path) = match selection_line {
+            Some((line, target)) => {
+                let (snippet, line) = snippet_at_line(target.config.raw.as_str(), Some(line));
+                (
                     snippet,
+                    line,
+                    target.config.display.clone(),
+                    target.config.path.as_path(),
                 )
-                .with_id(provider),
-            );
-        }
+            }
+            None => {
+                let first = &docs[0].config;
+                let (snippet, line) = snippet_at(
+                    first.raw.as_str(),
+                    &[selected_model.as_deref().unwrap_or("")],
+                );
+                (snippet, line, first.display.clone(), first.path.as_path())
+            }
+        };
+        let endpoint = canonical_endpoint(provider)
+            .map(str::to_string)
+            .or_else(|| {
+                if provider.eq_ignore_ascii_case("azure") {
+                    azure_endpoint.clone()
+                } else if provider.eq_ignore_ascii_case("gptme") {
+                    gptme_cloud_endpoint.clone()
+                } else {
+                    None
+                }
+            });
+        out.push(
+            plain_decl(
+                agent,
+                provider.to_string(),
+                endpoint,
+                ProviderAuth::Unknown,
+                None,
+                true,
+                provenance(&sel_display, sel_path, line),
+                Vec::new(),
+                snippet,
+            )
+            .with_id(provider),
+        );
     }
 
     for raw in &mut out {

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::{data_dir, restrict, write_private, JournalEntry, TEMP_COUNTER};
+use super::{JournalEntry, TEMP_COUNTER, data_dir, restrict, write_private};
 
 /// A lock beside the journal.
 ///

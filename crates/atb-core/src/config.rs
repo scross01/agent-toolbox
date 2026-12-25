@@ -62,13 +62,13 @@ pub fn token_path() -> PathBuf {
 impl Config {
     pub fn load() -> Self {
         let mut config = Self::default();
-        if let Ok(text) = fs::read_to_string(path()) {
-            if let Ok(doc) = text.parse::<toml_edit::DocumentMut>() {
-                config.agentsview_url = doc
-                    .get("agentsview_url")
-                    .and_then(|item| item.as_str())
-                    .map(str::to_string);
-            }
+        if let Ok(text) = fs::read_to_string(path())
+            && let Ok(doc) = text.parse::<toml_edit::DocumentMut>()
+        {
+            config.agentsview_url = doc
+                .get("agentsview_url")
+                .and_then(|item| item.as_str())
+                .map(str::to_string);
         }
         config.agentsview_token = fs::read_to_string(token_path())
             .ok()
@@ -326,7 +326,7 @@ fn build_url_plan(
             return Err(crate::error::CoreError::Refused(format!(
                 "cannot read {}: {error}",
                 paths::display(file)
-            )))
+            )));
         }
     };
     let mut doc = existing
@@ -347,7 +347,7 @@ fn build_url_plan(
         SettingPatch::Keep => {
             return Err(crate::error::CoreError::Refused(
                 "an internal settings plan cannot keep every URL while building a write".into(),
-            ))
+            ));
         }
     }
     let target = paths::resolve_target(file);
@@ -519,8 +519,8 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_settings_at, apply_settings_at_with, normalize_url, save_agentsview_token_at,
-        save_agentsview_url_at, SaveConfigRequest, SettingPatch, SettingsFaults, SettingsPatch,
+        SaveConfigRequest, SettingPatch, SettingsFaults, SettingsPatch, apply_settings_at,
+        apply_settings_at_with, normalize_url, save_agentsview_token_at, save_agentsview_url_at,
     };
 
     fn scratch(name: &str) -> std::path::PathBuf {
@@ -938,9 +938,11 @@ mod tests {
                 },
             )
             .expect_err("the URL write fails after the token write");
-            assert!(error
-                .to_string()
-                .contains("the previous token was restored"));
+            assert!(
+                error
+                    .to_string()
+                    .contains("the previous token was restored")
+            );
         });
         assert_eq!(std::fs::read_to_string(&file).unwrap(), config);
         assert!(!token_file.exists(), "the newly created token is removed");

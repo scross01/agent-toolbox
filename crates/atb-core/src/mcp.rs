@@ -12,14 +12,14 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list,
-    toml_bool, Entry,
+    Entry, normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml,
+    read_yaml_list, toml_bool,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
 /// with the model-provider reader: one database, two tables, one way of
 /// asking.
-pub(crate) use readers::{nod_connect, NodRead};
+pub(crate) use readers::{NodRead, nod_connect};
 
 use crate::model::{
     Finding, FindingCategory, FindingKind, FindingTarget, McpServer, Probe, ProbeResult, Provenance,
@@ -317,10 +317,10 @@ fn read_with(
     for server in &mut out.servers {
         // A managed bundle was not part of the comparison, so it takes no
         // marker from the declarations that were.
-        if !server.managed {
-            if let Some(fields) = labels.get(&server.name) {
-                server.divergent = fields.clone();
-            }
+        if !server.managed
+            && let Some(fields) = labels.get(&server.name)
+        {
+            server.divergent = fields.clone();
         }
     }
     out.servers

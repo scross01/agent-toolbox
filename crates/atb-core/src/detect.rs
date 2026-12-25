@@ -271,10 +271,12 @@ mod tests {
             .iter()
             .find(|surface| surface.surface == Surface::Desktop)
             .expect("a desktop surface");
-        assert!(surface
-            .app
-            .as_deref()
-            .is_some_and(|path| path.ends_with("cherry.desktop")));
+        assert!(
+            surface
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("cherry.desktop"))
+        );
         assert_eq!(
             surface.binary, None,
             "an absent Exec target names no binary"
@@ -310,10 +312,12 @@ mod tests {
             .find(|surface| surface.surface == Surface::Desktop)
             .expect("a desktop surface");
         assert_eq!(surface.state, InstallState::Installed);
-        assert!(surface
-            .app
-            .as_deref()
-            .is_some_and(|path| path.ends_with("appimagekit_opencode.desktop")));
+        assert!(
+            surface
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("appimagekit_opencode.desktop"))
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -345,14 +349,18 @@ mod tests {
             .find(|surface| surface.surface == Surface::Desktop)
             .expect("a desktop surface");
         assert_eq!(surface.state, InstallState::Installed);
-        assert!(surface
-            .app
-            .as_deref()
-            .is_some_and(|path| path.ends_with("OpenCode.app")));
-        assert!(surface
-            .binary
-            .as_deref()
-            .is_some_and(|path| path.ends_with("MacOS/OpenCode")));
+        assert!(
+            surface
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("OpenCode.app"))
+        );
+        assert!(
+            surface
+                .binary
+                .as_deref()
+                .is_some_and(|path| path.ends_with("MacOS/OpenCode"))
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -382,10 +390,12 @@ mod tests {
             .find(|surface| surface.surface == Surface::Desktop)
             .expect("a desktop surface");
         assert_eq!(surface.app, None, "the macOS bundle is ignored on Linux");
-        assert!(!surface
-            .roots
-            .iter()
-            .any(|root| root.path.contains("Application Support")));
+        assert!(
+            !surface
+                .roots
+                .iter()
+                .any(|root| root.path.contains("Application Support"))
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -420,10 +430,12 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("appimagekit_copilot.desktop")));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("appimagekit_copilot.desktop"))
+            );
             assert_eq!(desktop.roots.len(), 1);
             assert_eq!(desktop.roots[0].path, "~/.local/share/com.github.githubapp");
             assert!(!desktop.roots[0].label.contains(".copilot"));
@@ -459,10 +471,12 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("GitHub Copilot.app")));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("GitHub Copilot.app"))
+            );
             assert!(desktop.roots.iter().any(|root| {
                 root.path
                     .ends_with("Library/Application Support/com.github.githubapp")
@@ -488,10 +502,12 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::ConfigOnly);
-            assert!(desktop
-                .roots
-                .iter()
-                .any(|root| root.path.ends_with("AppData/Roaming/com.github.githubapp")));
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with("AppData/Roaming/com.github.githubapp"))
+            );
         });
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -525,18 +541,24 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("Goose.app")));
-            assert!(desktop
-                .roots
-                .iter()
-                .any(|root| root.path == "~/.local/share/goose"));
-            assert!(desktop
-                .roots
-                .iter()
-                .any(|root| root.path == "~/.local/state/goose"));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Goose.app"))
+            );
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path == "~/.local/share/goose")
+            );
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path == "~/.local/state/goose")
+            );
             let cli = agent
                 .surfaces
                 .iter()
@@ -567,15 +589,19 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("goose.desktop")));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("goose.desktop"))
+            );
             assert_eq!(desktop.roots.len(), 2);
-            assert!(desktop
-                .roots
-                .iter()
-                .all(|root| root.path != "~/.config/goose"));
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .all(|root| root.path != "~/.config/goose")
+            );
         });
         std::fs::remove_dir_all(&dir).unwrap();
 
@@ -675,10 +701,12 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("gptme.desktop")));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("gptme.desktop"))
+            );
             assert_eq!(desktop.roots.len(), 1);
             assert_eq!(desktop.roots[0].path, "~/.config/org.gptme.tauri");
             assert!(!desktop.roots[0].label.contains(".config/gptme"));
@@ -745,10 +773,12 @@ mod tests {
                 .find(|surface| surface.surface == Surface::Desktop)
                 .expect("a desktop surface");
             assert_eq!(desktop.state, InstallState::Installed);
-            assert!(desktop
-                .app
-                .as_deref()
-                .is_some_and(|path| path.ends_with("gptme.app")));
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("gptme.app"))
+            );
             assert!(desktop.roots.iter().any(|root| {
                 root.path
                     .ends_with("Library/Application Support/org.gptme.tauri")

@@ -164,21 +164,27 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // The VS Code extension keeps its own settings under the editor's global
     // storage, which is where its server list actually lives.
     McpSource {
-        path: macos("~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        path: macos(
+            "~/Library/Application Support/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kilo"],
         label: "Kilo Code (VS Code)",
     },
     McpSource {
-        path: linux("~/.config/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        path: linux(
+            "~/.config/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kilo"],
         label: "Kilo Code (VS Code)",
     },
     McpSource {
-        path: windows("AppData/Roaming/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json"),
+        path: windows(
+            "AppData/Roaming/Code/User/globalStorage/kilocode.kilo-code/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["kilo"],
@@ -538,21 +544,27 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // Cline keeps its servers in the editor's extension storage (or the CLI's
     // own data dir), not in ~/.cline.
     McpSource {
-        path: macos("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        path: macos(
+            "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["cline"],
         label: "Cline (VS Code)",
     },
     McpSource {
-        path: linux("~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        path: linux(
+            "~/.config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["cline"],
         label: "Cline (VS Code)",
     },
     McpSource {
-        path: windows("AppData/Roaming/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        path: windows(
+            "AppData/Roaming/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["cline"],
@@ -568,21 +580,27 @@ pub const MCP_SOURCES: &[McpSource] = &[
     // Roo Code stores user servers in the VS Code extension's settings dir;
     // project servers live in .roo/mcp.json (out of scope).
     McpSource {
-        path: macos("Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        path: macos(
+            "Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["roocode"],
         label: "Roo Code (VS Code)",
     },
     McpSource {
-        path: linux("~/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        path: linux(
+            "~/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["roocode"],
         label: "Roo Code (VS Code)",
     },
     McpSource {
-        path: windows("AppData/Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"),
+        path: windows(
+            "AppData/Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json",
+        ),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["roocode"],

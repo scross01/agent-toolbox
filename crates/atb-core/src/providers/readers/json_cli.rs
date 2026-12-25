@@ -463,10 +463,10 @@ pub(in crate::providers) fn read_antigravity(
                 continue;
             };
             // `gemini-api://<base>/models/<id>` embeds the endpoint.
-            if let Some(rest) = name.strip_prefix("gemini-api://") {
-                if let Some((base, _)) = rest.split_once("/models/") {
-                    endpoint = normalize_endpoint(&format!("https://{base}"));
-                }
+            if let Some(rest) = name.strip_prefix("gemini-api://")
+                && let Some((base, _)) = rest.split_once("/models/")
+            {
+                endpoint = normalize_endpoint(&format!("https://{base}"));
             }
         }
     }

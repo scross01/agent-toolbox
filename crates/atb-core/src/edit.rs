@@ -177,7 +177,7 @@ pub fn plan_mcp_toggle(
             return Err(CoreError::Refused(format!(
                 "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
                 target.file
-            )))
+            )));
         }
         McpFormat::Toml => {
             if let Some(after) =
@@ -251,7 +251,7 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
             return Err(CoreError::Refused(format!(
                 "{} is YAML; Agent Toolbox reads it but cannot edit it yet",
                 target.file
-            )))
+            )));
         }
         McpFormat::Toml => {
             if let Some(after) = delete_toml_sequence(&target.before, target.source.key, name)
@@ -620,14 +620,13 @@ impl PendingPlans {
         let view = PlanView::new(id.clone(), &plan);
         let mut held = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         held.retain(|_, held| held.at.elapsed() < PLAN_TTL);
-        if held.len() >= PLAN_CAP {
-            if let Some(oldest) = held
+        if held.len() >= PLAN_CAP
+            && let Some(oldest) = held
                 .iter()
                 .min_by_key(|(_, held)| held.at)
                 .map(|(id, _)| id.clone())
-            {
-                held.remove(&oldest);
-            }
+        {
+            held.remove(&oldest);
         }
         held.insert(
             id,
@@ -830,9 +829,11 @@ mod tests {
         ];
         let error = pick(&rows, "kilo", "brave-search", None).unwrap_err();
         assert!(error.to_string().contains("declared 2 times"), "{error}");
-        assert!(error
-            .to_string()
-            .contains("~/Library/Application Support/Code/mcp.json"));
+        assert!(
+            error
+                .to_string()
+                .contains("~/Library/Application Support/Code/mcp.json")
+        );
 
         let chosen = pick(
             &rows,
@@ -846,13 +847,15 @@ mod tests {
             "~/Library/Application Support/Code/mcp.json"
         );
 
-        assert!(pick(
-            &rows,
-            "kilo",
-            "brave-search",
-            Some("~/.config/kilo/other.json")
-        )
-        .is_err());
+        assert!(
+            pick(
+                &rows,
+                "kilo",
+                "brave-search",
+                Some("~/.config/kilo/other.json")
+            )
+            .is_err()
+        );
     }
 
     /// One row needs no file: the name is the whole request.
@@ -1214,9 +1217,10 @@ mod tests {
                 .count(),
             0
         );
-        assert!(diff
-            .iter()
-            .any(|line| line.text.contains("disabled = true")));
+        assert!(
+            diff.iter()
+                .any(|line| line.text.contains("disabled = true"))
+        );
         assert_eq!(std::fs::read_to_string(&target).unwrap(), VIBE);
 
         let data = dir.join("data");

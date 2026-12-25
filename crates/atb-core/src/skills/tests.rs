@@ -94,10 +94,12 @@ fn a_builtin_source_reports_its_skills_without_a_copy() {
         // It is not in the installed inventory, and it has no copy there.
         let tables = registry::tables_in(&crate::config::dir());
         let installed = read_all(&tables);
-        assert!(!installed
-            .skills
-            .iter()
-            .any(|skill| skill.name == "skill-creator"));
+        assert!(
+            !installed
+                .skills
+                .iter()
+                .any(|skill| skill.name == "skill-creator")
+        );
     });
     let _ = fs::remove_dir_all(&home);
 }
@@ -376,10 +378,12 @@ fn a_changed_folder_is_an_attention_finding() {
     assert!(finding.title.contains("find-skills"), "{}", finding.title);
     assert!(finding.detail.contains("vercel-labs/skills"));
     assert_eq!(finding.evidence.file, "/home/u/.agents/skills/find-skills");
-    assert!(finding
-        .remediation
-        .unwrap()
-        .contains("npx skills add vercel-labs/skills"));
+    assert!(
+        finding
+            .remediation
+            .unwrap()
+            .contains("npx skills add vercel-labs/skills")
+    );
 }
 
 #[test]
@@ -435,10 +439,11 @@ fn a_skill_with_a_reference_is_not() {
     crate::paths::with_home(&home, || {
         let tables = registry::tables_in(&crate::config::dir());
         let out = read_all(&tables);
-        assert!(out
-            .findings
-            .iter()
-            .all(|f| f.kind != FindingKind::SecretInPlaintext));
+        assert!(
+            out.findings
+                .iter()
+                .all(|f| f.kind != FindingKind::SecretInPlaintext)
+        );
     });
     let _ = fs::remove_dir_all(&home);
 }
@@ -508,10 +513,11 @@ fn line_endings_and_extra_spaces_do_not_read_as_drift() {
             .find(|skill| skill.name == "demo")
             .expect("the skill is installed");
         assert_eq!(skill.state, SkillState::Duplicate);
-        assert!(out
-            .findings
-            .iter()
-            .all(|finding| finding.kind != FindingKind::SkillDrift));
+        assert!(
+            out.findings
+                .iter()
+                .all(|finding| finding.kind != FindingKind::SkillDrift)
+        );
     });
 
     // A changed word is content, not spacing, and still reads as drift.
@@ -638,9 +644,11 @@ fn a_sheet_never_reads_another_agent() {
         assert_eq!(sheet.name, "asked");
         assert_eq!(sheet.copy.dir, "~/.claude/skills/asked");
         assert!(sheet.hub.is_none());
-        assert!(!serde_json::to_string(&sheet.copy)
-            .unwrap()
-            .contains("other"));
+        assert!(
+            !serde_json::to_string(&sheet.copy)
+                .unwrap()
+                .contains("other")
+        );
     });
     let _ = fs::remove_dir_all(&home);
 }

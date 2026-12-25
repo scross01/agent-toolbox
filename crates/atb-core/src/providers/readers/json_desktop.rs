@@ -410,16 +410,13 @@ pub(in crate::providers) fn read_openworker(
     };
     // Sibling prefs name the default `provider:model` selection.
     let mut selected: Option<(String, String)> = None;
-    if let Some(dir) = path.parent() {
-        if let Ok(text) = fs::read_to_string(dir.join("prefs.json")) {
-            if let Ok(prefs) = jsonc::parse_jsonc(&text) {
-                if let Some(selection) = prefs.get("default_model").and_then(Value::as_str) {
-                    if let Some((provider, model)) = selection.split_once(':') {
-                        selected = Some((provider.to_string(), model.to_string()));
-                    }
-                }
-            }
-        }
+    if let Some(dir) = path.parent()
+        && let Ok(text) = fs::read_to_string(dir.join("prefs.json"))
+        && let Ok(prefs) = jsonc::parse_jsonc(&text)
+        && let Some(selection) = prefs.get("default_model").and_then(Value::as_str)
+        && let Some((provider, model)) = selection.split_once(':')
+    {
+        selected = Some((provider.to_string(), model.to_string()));
     }
     let mut out: Vec<Raw> = Vec::new();
     for (key, entry) in root {

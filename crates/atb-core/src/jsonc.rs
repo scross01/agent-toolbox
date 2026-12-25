@@ -61,12 +61,12 @@ pub fn strip_trailing_commas(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'"' {
-            if let Some(end) = string_end(b, i) {
-                out.push_str(&src[i..=end.min(b.len() - 1)]);
-                i = end + 1;
-                continue;
-            }
+        if b[i] == b'"'
+            && let Some(end) = string_end(b, i)
+        {
+            out.push_str(&src[i..=end.min(b.len() - 1)]);
+            i = end + 1;
+            continue;
         }
         if b[i] == b',' {
             let mut j = i + 1;

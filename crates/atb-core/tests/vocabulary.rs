@@ -10,7 +10,7 @@
 use atb_core::model::{InstallState, Severity, Surface, Transport};
 use atb_core::paths::short_binary;
 use atb_core::skills::verify::DifferenceKind;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 fn entry(label: &str) -> Value {
     json!({ "label": label })

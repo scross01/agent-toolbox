@@ -19,9 +19,9 @@ mod client;
 mod daemon;
 mod parse;
 
-use client::{http_get, HttpErr};
+use client::{HttpErr, http_get};
 pub use daemon::start_daemon;
-use daemon::{discover, read_token, Daemon};
+use daemon::{Daemon, discover, read_token};
 use parse::{
     absorb_agents, absorb_analytics_summary, absorb_daily, absorb_providers, absorb_usage_summary,
     cause_for,
@@ -134,16 +134,14 @@ fn collect() -> UsageState {
                 UsageCause::DaemonNotRunning,
                 &endpoint,
                 Some(format!("{message}; no request or token left this machine")),
-            )
+            );
         }
     };
 
     // The advertised version describes the daemon record, so the gate only
     // applies when that record is what supplied the address.
-    if !from_config {
-        if let Err((cause, detail)) = api_version_gate(daemon.as_ref()) {
-            return unavailable(cause, &endpoint, Some(detail));
-        }
+    if !from_config && let Err((cause, detail)) = api_version_gate(daemon.as_ref()) {
+        return unavailable(cause, &endpoint, Some(detail));
     }
 
     // An explicitly stored token wins over the daemon record's: it is there
@@ -158,11 +156,12 @@ fn collect() -> UsageState {
 
     let mut ping = http_get(&addr, "/api/ping", token.as_deref());
     // A configured endpoint may want the token the daemon record did not mention.
-    if matches!(&ping, Ok((401, _)) | Ok((403, _))) && token.is_none() {
-        if let Some(discovered) = read_token(&dir) {
-            token = Some(discovered);
-            ping = http_get(&addr, "/api/ping", token.as_deref());
-        }
+    if matches!(&ping, Ok((401, _)) | Ok((403, _)))
+        && token.is_none()
+        && let Some(discovered) = read_token(&dir)
+    {
+        token = Some(discovered);
+        ping = http_get(&addr, "/api/ping", token.as_deref());
     }
 
     let ping = match ping {

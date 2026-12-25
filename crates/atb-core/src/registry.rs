@@ -21,7 +21,7 @@
 //! builds a table from one directory for the test seam.
 
 use crate::model::AgentKind;
-use crate::platform::{linux, macos, unix, windows, ScanPath};
+use crate::platform::{ScanPath, linux, macos, unix, windows};
 use std::sync::{Arc, OnceLock, RwLock};
 
 #[derive(Clone)]
@@ -240,12 +240,12 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 pub use agents::AGENTS;
 pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{
-    McpGate, MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES,
+    MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES, McpGate,
     OPAQUE_MCP_SOURCES,
 };
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use plugin_sources::PLUGIN_SOURCES;
-pub use provider_sources::{queryable, ProviderFormat, ProviderSource, PROVIDER_SOURCES};
+pub use provider_sources::{PROVIDER_SOURCES, ProviderFormat, ProviderSource, queryable};
 pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
 
 /// Configuration owned by a desktop app rather than its CLI. These are the
@@ -756,9 +756,9 @@ pub fn vendor_mcp_cli(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        agent, declared_roots_of, usage_agent_id, AGENTS, BUILTIN_MCP_SOURCES,
-        BUILTIN_SKILL_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES, SKILL_SOURCES, USAGE_ALIASES,
-        USAGE_PROVIDER_ROWS,
+        AGENTS, BUILTIN_MCP_SOURCES, BUILTIN_SKILL_SOURCES, HOOK_SOURCES, PLUGIN_SOURCES,
+        SKILL_SOURCES, USAGE_ALIASES, USAGE_PROVIDER_ROWS, agent, declared_roots_of,
+        usage_agent_id,
     };
     use crate::paths;
     use crate::platform::Os;
@@ -847,15 +847,23 @@ mod tests {
             }
         }
 
-        assert!(declared_roots_of(&super::tables(), "cherry", Os::Macos)
-            .iter()
-            .any(|root| root.starts_with("Library/Application Support")));
-        assert!(declared_roots_of(&super::tables(), "cherry", Os::Linux)
-            .contains(&".config/CherryStudio"));
-        assert!(declared_roots_of(&super::tables(), "cherry", Os::Linux)
-            .contains(&".var/app/com.cherry_ai.CherryStudio/config/CherryStudio"));
-        assert!(declared_roots_of(&super::tables(), "cherry", Os::Windows)
-            .contains(&"AppData/Roaming/CherryStudio"));
+        assert!(
+            declared_roots_of(&super::tables(), "cherry", Os::Macos)
+                .iter()
+                .any(|root| root.starts_with("Library/Application Support"))
+        );
+        assert!(
+            declared_roots_of(&super::tables(), "cherry", Os::Linux)
+                .contains(&".config/CherryStudio")
+        );
+        assert!(
+            declared_roots_of(&super::tables(), "cherry", Os::Linux)
+                .contains(&".var/app/com.cherry_ai.CherryStudio/config/CherryStudio")
+        );
+        assert!(
+            declared_roots_of(&super::tables(), "cherry", Os::Windows)
+                .contains(&"AppData/Roaming/CherryStudio")
+        );
     }
 
     #[test]
@@ -894,9 +902,11 @@ mod tests {
         assert!(windows.contains(&"AppData/Local/zot/mcp.json"));
 
         for platform in [linux, windows] {
-            assert!(!platform
-                .iter()
-                .any(|path| path.starts_with("~/Library/Application Support")));
+            assert!(
+                !platform
+                    .iter()
+                    .any(|path| path.starts_with("~/Library/Application Support"))
+            );
             assert!(!platform.iter().any(|path| path.starts_with("Library/")));
         }
     }
@@ -1034,17 +1044,20 @@ mod tests {
             .iter()
             .filter(|source| source.owners == ["zot"])
             .collect();
-        assert!(mcp
-            .iter()
-            .any(|source| source.path.raw.ends_with("zot/mcp.json")));
+        assert!(
+            mcp.iter()
+                .any(|source| source.path.raw.ends_with("zot/mcp.json"))
+        );
 
         let skills: Vec<&super::SkillSource> = super::SKILL_SOURCES
             .iter()
             .filter(|source| source.owners == ["zot"])
             .collect();
-        assert!(skills
-            .iter()
-            .any(|source| source.path.raw.ends_with("zot/skills")));
+        assert!(
+            skills
+                .iter()
+                .any(|source| source.path.raw.ends_with("zot/skills"))
+        );
     }
 
     /// Linux desktop apps ship both natively and as Flatpaks, and the sandbox
@@ -1058,22 +1071,28 @@ mod tests {
         assert!(super::MCP_DB_SOURCES.iter().any(|source| {
             source.path.raw == cherry_flatpak && source.owners.contains(&"cherry")
         }));
-        assert!(super::PROVIDER_SOURCES
-            .iter()
-            .any(|source| { source.path.raw == cherry_flatpak && source.agent == "cherry" }));
+        assert!(
+            super::PROVIDER_SOURCES
+                .iter()
+                .any(|source| { source.path.raw == cherry_flatpak && source.agent == "cherry" })
+        );
         assert!(
             SKILL_SOURCES.iter().any(|source| source.path.raw == "~/.var/app/com.cherry_ai.CherryStudio/config/CherryStudio/Data/Agents/.claude/skills"),
             "the Flatpak's skill library is declared"
         );
 
         let jan_flatpak = "~/.var/app/ai.jan.Jan/data/Jan/data/mcp_config.json";
-        assert!(super::BUILTIN_MCP_SOURCES
-            .iter()
-            .any(|source| { source.path.raw == jan_flatpak && source.owners.contains(&"jan") }));
+        assert!(
+            super::BUILTIN_MCP_SOURCES
+                .iter()
+                .any(|source| { source.path.raw == jan_flatpak && source.owners.contains(&"jan") })
+        );
         assert!(SKILL_SOURCES.iter().any(|source| source.path.raw
             == "~/.var/app/ai.jan.Jan/data/Jan/data/agent-workspace/skills"));
-        assert!(declared_roots_of(&super::tables(), "jan", Os::Linux)
-            .contains(&".var/app/ai.jan.Jan/data/Jan"));
+        assert!(
+            declared_roots_of(&super::tables(), "jan", Os::Linux)
+                .contains(&".var/app/ai.jan.Jan/data/Jan")
+        );
     }
 
     /// Grok Build and MiniMax Code each keep their server list and skill links
@@ -1553,10 +1572,12 @@ mod tests {
         assert_eq!(desktop.app, "Augure");
         assert!(desktop.bins.is_empty(), "the app is not a CLI surface");
         assert!(!desktop.roots.iter().any(|root| root.raw == ".augure"));
-        assert!(desktop
-            .roots
-            .iter()
-            .any(|root| root.raw == ".augure-desktop"));
+        assert!(
+            desktop
+                .roots
+                .iter()
+                .any(|root| root.raw == ".augure-desktop")
+        );
     }
 
     #[test]

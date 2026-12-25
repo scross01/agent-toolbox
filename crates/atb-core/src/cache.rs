@@ -126,9 +126,11 @@ mod tests {
             1,
             "one scan serves all readers"
         );
-        assert!(answers
-            .iter()
-            .all(|answer| Arc::ptr_eq(answer, &answers[0])));
+        assert!(
+            answers
+                .iter()
+                .all(|answer| Arc::ptr_eq(answer, &answers[0]))
+        );
         let _ = std::fs::remove_dir_all(&*home);
     }
 

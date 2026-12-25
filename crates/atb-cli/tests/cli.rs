@@ -365,9 +365,11 @@ fn undo_creation_cli_restores_absence_after_first_url_save() {
     );
     let config = home.join(".config/agent-toolbox/config.toml");
     assert!(config.is_file(), "the first save creates the settings file");
-    assert!(std::fs::read_to_string(&config)
-        .unwrap()
-        .contains("agentsview_url"));
+    assert!(
+        std::fs::read_to_string(&config)
+            .unwrap()
+            .contains("agentsview_url")
+    );
 
     let undone = atb(&["undo"]);
     assert_eq!(
