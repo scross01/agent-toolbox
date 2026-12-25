@@ -154,7 +154,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | forge | `~/.forge/.mcp.json` (recovery tooling) or `~/forge/.mcp.json` (vendor README) → `mcpServers` | `~/.forge/.mcp.json` | partial: the vendor README names a root the registry does not declare | [repo](https://github.com/tailcallhq/forgecode/) |
 | freebuff | Desktop installs bundles in `~/.freebuff/mcp.json` | same, as managed bundles | match | [docs](https://freebuff.com/docs/skills) |
 | freebuff-cli | `~/.agents/mcp.json` → `mcpServers` | same, as a shared reader | match | [docs](https://freebuff.com/docs/skills) |
-| gptme | `~/.config/gptme/config.toml` → `[[mcp.servers]]`; `config.local.toml` merges by name | both | match | [docs](https://gptme.org/docs/mcp.html) |
+| gptme | `~/.config/gptme/config.toml` → `[[mcp.servers]]`; `config.local.toml` merges by name; `[mcp] enabled` defaults false | both; all gptme ports are marked disabled until the strongest user layer (`local` > `config` > `runtime`) declares `[mcp] enabled = true` | match | [docs](https://gptme.org/docs/mcp.html) |
 | goose | `~/.config/goose/config.yaml` → `extensions` (Windows `%APPDATA%\Block\goose\config\config.yaml`) | both | match; non-MCP extension types are skipped | [docs](https://goose-docs.ai/docs/guides/config-files/) |
 | grok | `~/.grok/config.toml` → `[mcp_servers]` | same | match | [docs](https://docs.grok.com/build/features/mcp-servers) |
 | hanzo | `~/.hanzo/config.toml` or `~/.hanzo/dev/config.toml` → `[mcp_servers]`; `~/.code/config.toml` (CODE_HOME) | all three | match; the legacy Codex file is not attributed | [docs](https://docs.hanzo.ai/docs/dev/configuration/example-config/) |
@@ -197,6 +197,23 @@ configuration; `out of scope` means the vendor only documents a project file.
 | nod | profile PostgreSQL `discovered_connections` | same, read-only while the app runs | match | [docs](https://docs.n8n.io/) |
 | muse | Muse Code: `~/.config/muse/settings.json` → `mcpServers` (legacy `mcp_servers` accepted) | same | match | [docs](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/) |
 | ollama | none: an MCP client PR was closed, and its experimental `~/.ollama/mcp-servers.json` never shipped | — | none documented | [PR](https://github.com/ollama/ollama/pull/13700) |
+
+**gptme's global MCP switch.** gptme's `MCPConfig.enabled` defaults to false, so
+a `[[mcp.servers]]` entry is declared but does not start until
+`[mcp] enabled = true` is set. The user files merge `config.local.toml` over
+`config.toml` over `config.runtime.toml`, and the strongest layer that declares
+`enabled` wins. The scan applies that gate to every gptme port, including
+servers gptme discovers from Claude, Codex and Cursor, because `gptme-util mcp
+list` reports MCP disabled in that state. Project `gptme.toml` can override the
+switch per workspace and is out of scope. To check an install directly, run
+`gptme-util capabilities --format json` and read `config.mcp_enabled`, or
+`gptme-util mcp list`, which prints `MCP is disabled in config` when off.
+
+**gptme's MCP import is user-level.** gptme imports servers from Claude Code
+(`~/.claude.json`), Codex (`~/.codex/config.toml`), Cursor (`~/.cursor/mcp.json`)
+and Claude Desktop from any workspace, including an isolated project directory.
+It does not read `~/.agents/mcp.json`. gptme 0.39.0 has no import reader; the
+shared readers table records the 0.40 behaviour.
 
 ### Application databases
 

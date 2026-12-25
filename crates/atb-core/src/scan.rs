@@ -1235,6 +1235,97 @@ mod tests {
         );
     }
 
+    /// gptme's `[mcp] enabled` defaults to false and gates all of its MCP
+    /// rows. The strongest user layer that declares it wins (local over main
+    /// over runtime), and a per-server `enabled = true` cannot open the gate.
+    #[test]
+    fn a_whole_scan_applies_gptme_mcp_global_switch() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-gptme-mcp-gate-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".config/gptme")).expect("gptme dir");
+        std::fs::create_dir_all(root.join(".cursor")).expect("cursor dir");
+        std::fs::write(
+            root.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"shared":{"command":"run"}}}"#,
+        )
+        .expect("cursor mcp");
+        let servers = "[[mcp.servers]]\nname = \"time\"\nenabled = true\ncommand = \"uvx\"\nargs = [\"mcp-server-time\"]\n";
+        std::fs::write(root.join(".config/gptme/config.toml"), servers).expect("main config");
+
+        let enabled = |snap: &crate::model::Snapshot, name: &str, shared: bool| {
+            snap.mcp
+                .iter()
+                .find(|row| row.agent == "gptme" && row.name == name && row.shared == shared)
+                .unwrap_or_else(|| panic!("gptme {name} row (shared={shared})"))
+                .enabled
+        };
+
+        let snap = scan_in(&root);
+        assert!(!enabled(&snap, "time", false), "default gate is off");
+        assert!(
+            !enabled(&snap, "shared", true),
+            "imported servers obey the gate"
+        );
+
+        std::fs::write(
+            root.join(".config/gptme/config.toml"),
+            format!("[mcp]\nenabled = true\n\n{servers}"),
+        )
+        .expect("gate on");
+        let snap = scan_in(&root);
+        assert!(enabled(&snap, "time", false));
+        assert!(enabled(&snap, "shared", true));
+
+        std::fs::write(
+            root.join(".config/gptme/config.local.toml"),
+            "[mcp]\nauto_start = true\n",
+        )
+        .expect("local without gate");
+        let snap = scan_in(&root);
+        assert!(
+            enabled(&snap, "time", false),
+            "an undeclared local gate inherits main"
+        );
+
+        std::fs::write(
+            root.join(".config/gptme/config.local.toml"),
+            "[mcp]\nenabled = false\n",
+        )
+        .expect("local gate off");
+        let snap = scan_in(&root);
+        assert!(!enabled(&snap, "time", false), "local overrides main");
+
+        std::fs::remove_file(root.join(".config/gptme/config.local.toml")).ok();
+        std::fs::write(root.join(".config/gptme/config.toml"), servers).expect("main again");
+        std::fs::write(
+            root.join(".config/gptme/config.runtime.toml"),
+            "[mcp]\nenabled = true\n",
+        )
+        .expect("runtime gate on");
+        let snap = scan_in(&root);
+        assert!(
+            enabled(&snap, "time", false),
+            "runtime supplies a default gate"
+        );
+
+        std::fs::write(
+            root.join(".config/gptme/config.toml"),
+            format!("[mcp]\nenabled = false\n\n{servers}"),
+        )
+        .expect("main overrides runtime");
+        let snap = scan_in(&root);
+        assert!(!enabled(&snap, "time", false), "main overrides runtime");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// OpenCode V2 nests servers under `mcp.servers`, with `timeout` beside
     /// them. The wrapper and the timeout setting are not servers.
     #[test]

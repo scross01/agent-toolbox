@@ -240,7 +240,8 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 pub use agents::AGENTS;
 pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{
-    MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES, OPAQUE_MCP_SOURCES,
+    McpGate, MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES,
+    OPAQUE_MCP_SOURCES,
 };
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use plugin_sources::PLUGIN_SOURCES;
@@ -1778,6 +1779,29 @@ mod tests {
                 crate::platform::resolve_on(spec, os),
                 Some(paths::root(raw))
             );
+        }
+    }
+
+    /// A global MCP gate names a real agent and config layers under one of its
+    /// declared roots; otherwise the gate could silence another agent or miss.
+    #[test]
+    fn every_mcp_gate_names_a_registry_agent_and_its_config_layers() {
+        assert!(!super::MCP_GATES.is_empty());
+        for gate in super::MCP_GATES {
+            let def = agent(gate.agent)
+                .unwrap_or_else(|| panic!("gate names unknown agent {:?}", gate.agent));
+            for layer in gate.layers {
+                let root = paths::root(layer.raw);
+                assert!(
+                    def.roots
+                        .iter()
+                        .any(|declared| root.starts_with(paths::root(declared.raw))),
+                    "{} is not under a root of {}",
+                    layer.raw,
+                    gate.agent
+                );
+            }
+            assert!(!gate.default_enabled, "gptme's MCP gate defaults off");
         }
     }
 
