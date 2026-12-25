@@ -552,12 +552,21 @@ pub(super) fn read_bundles(raw: &str) -> Result<Read, String> {
 
 pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
+    read_json_value(&value, key)
+}
+
+pub(super) fn read_hocon(raw: &str, key: &str) -> Result<Read, String> {
+    let value = crate::hocon::parse(raw)?;
+    read_json_value(&value, key)
+}
+
+fn read_json_value(value: &serde_json::Value, key: &str) -> Result<Read, String> {
     // An empty key means the file is the server map itself (AiderDesk), so the
     // root object is read instead of a member of it.
     let mut resolved = if key.is_empty() {
-        Some(&value)
+        Some(value)
     } else {
-        json_key(&value, key)
+        json_key(value, key)
     };
     // Jcode accepts both the canonical `mcpServers` and its historical
     // `servers`; a file may carry either spelling.
@@ -567,10 +576,10 @@ pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
             "servers" => Some("mcpServers"),
             _ => None,
         };
-        resolved = alternate.and_then(|alternate| json_key(&value, alternate));
+        resolved = alternate.and_then(|alternate| json_key(value, alternate));
     }
     let Some(found) = resolved else {
-        if key_shape_wrong(&value, key) {
+        if key_shape_wrong(value, key) {
             return Ok(Read::wrong(format!(
                 "`{key}` is present but its parent is not a mapping"
             )));
@@ -1428,6 +1437,27 @@ mod tests {
     fn other_nod_path_kinds_are_not_mcp() {
         assert!(nod_entry(&nod_paths("http"), true).is_none());
         assert!(nod_entry(&serde_json::json!([]), true).is_none());
+    }
+
+    #[test]
+    fn read_hocon_expands_the_dotted_key_and_rejects_malformed_input() {
+        let raw = r#"
+            // Cody settings
+            cody.mcpServers {
+                demo {
+                    command = "run"
+                    args = ["--flag"]
+                }
+            }
+        "#;
+        let read = read_hocon(raw, "cody.mcpServers").expect("valid HOCON");
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(read.rows[0].0, "demo");
+        assert_eq!(read.rows[0].1.command.as_deref(), Some("run"));
+        assert_eq!(read.rows[0].1.args, vec!["--flag"]);
+        assert!(read.unrecognised.is_empty());
+
+        assert!(read_hocon("{ cody.mcpServers = { broken = ", "cody.mcpServers").is_err());
     }
 
     /// The raw value is in hand when the label is made, and only the label

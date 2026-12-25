@@ -12,6 +12,7 @@ pub mod edit;
 pub mod error;
 pub mod extensions;
 pub mod findings;
+pub mod hocon;
 pub mod ignore;
 pub mod jsonc;
 pub mod mcp;

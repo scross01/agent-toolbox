@@ -154,13 +154,14 @@ login writes `~/.config/gptme/auth/gptme-cloud-<hash>.json`. That directory of
 hashed files is not a provider source, so a signed-in user shows unknown auth
 for the `gptme` provider unless `GPTME_CLOUD_API_KEY` is set in `[env]`.
 
-## Not queryable, and why (3)
+## Not queryable, and why (4)
 
 An agent here reports its provider count as unknown (`—`), never zero.
 
 | Agent | Reason |
 |---|---|
 | amp | Provider connections live in the Amp account (server-side); the local settings file has none. |
+| cody | Sourcegraph endpoint and access token live in OS secure storage or `SRC_ENDPOINT` / `SRC_ACCESS_TOKEN` env vars; no local plaintext provider list. |
 | antigravity | IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
 | windsurf | BYOK keys are entered only on the vendor's web account page; the selected-model choice persists in an unpublished protobuf (`user_settings.pb`), so there is no readable local provider record. |
 

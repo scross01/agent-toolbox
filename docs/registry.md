@@ -40,7 +40,7 @@ bins and roots are appended.
 ```toml
 [[mcp]]
 path = "~/.my-agent/mcp.json"
-format = "json"         # json | jsonc | toml | yaml | yaml_list
+format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon
 key = "mcpServers"      # empty when the file is the server map itself
 owners = ["my-agent"]
 label = "My Agent"      # optional; the first owner's name by default

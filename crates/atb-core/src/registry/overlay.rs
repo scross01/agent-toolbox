@@ -984,6 +984,7 @@ fn format_of(raw: &str) -> Option<McpFormat> {
         "toml" => Some(McpFormat::Toml),
         "yaml" => Some(McpFormat::Yaml),
         "yaml_list" => Some(McpFormat::YamlList),
+        "hocon" => Some(McpFormat::Hocon),
         _ => None,
     }
 }
@@ -1165,7 +1166,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 91);
+        assert_eq!(mcp.len(), 95);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1540,6 +1541,22 @@ name = "Demo Again"
         );
         // The built-ins still stand.
         assert!(!merged.agents().is_empty());
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_read_only_hocon_source() {
+        let merged = with_overlay(
+            "hocon",
+            "[[mcp]]\npath = \"~/.demo/cody.hocon\"\nformat = \"hocon\"\nkey = \"cody.mcpServers\"\nowners = [\"cody\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/cody.hocon")
+            .expect("the overlay hocon source");
+        assert_eq!(source.format, McpFormat::Hocon);
+        assert!(!source.format.writable_under(source.key));
     }
 
     #[test]

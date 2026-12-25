@@ -21,6 +21,7 @@ Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or
 <!-- agents:start -->
 | ID | Platforms | MCP | Skills | Providers | Plugins | Hooks | Editability | Evidence |
 |---|---|---|---|---|---|---|---|---|
+| cody | macOS, Linux, Windows | supported | unsupported | unknown | unsupported | unsupported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | claude | macOS, Linux, Windows | experimental | supported | supported | supported | supported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | codex | macOS, Linux, Windows | supported | experimental | supported | supported | supported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | opencode | macOS, Linux, Windows | supported | supported | supported | supported | unsupported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
@@ -106,6 +107,7 @@ Platforms list where the registry row declares roots or install signals; source-
 - The Goose desktop app is the desktop surface of the single `goose` row (`Goose.app` on macOS, `Name=Goose` on Linux), sharing `~/.config/goose/config.yaml` with the CLI; its XDG data and state directories (`~/.local/share/goose`, `~/.local/state/goose`) are declared as the desktop roots on macOS and Linux. No Windows data or state directory is documented, so none is declared. Its file-based secret storage (`secrets.yaml`) is a plaintext store named in the MCP secret notes, not a separate MCP source.
 - The GitHub Copilot app is the desktop surface of the single `copilot` row; its bundled `app-skills/` path is unverified on macOS, and its app-only BYOK providers and WebView settings are opaque and not read.
 - VS Code shares the Copilot harness files under `~/.copilot`, which stay owned by `copilot`; the `vscode` row owns only its own MCP and provider files and `~/.vscode/agent-plugins/installed.json`. Its Local harness is deprecated and not read.
+- Sourcegraph Cody reaches EOL on 31 January 2027; its row is active today, and on 1 February 2027 `discontinued: true` will make a scan report it only while `~/.sourcegraph` exists. Its MCP stores are `~/.sourcegraph/cody_settings.json` (HOCON, read-only) and VS Code user `settings.json` `cody.mcpServers` (JSONC); it has no documented user skills, plugins or hooks, and its Sourcegraph auth lives in OS secure storage or env vars, so providers are unknown. Cody is distinct from Amp.
 
 ## Overlays and community provenance
 

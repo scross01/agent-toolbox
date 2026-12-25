@@ -27,6 +27,7 @@ and is not writable from here.
 | JSON, JSONC | a server map under a key; a dotted key follows nesting (`mcp.servers`); an empty key means the file is the map |
 | TOML | `[mcp_servers.<name>]` tables, `[[mcp_servers]]` array-of-tables (Vibe), or a dotted path (`mcp.servers`) |
 | YAML | a server map (Hermes, Goose, Poolside) or a self-naming sequence (Continue) |
+| HOCON | a JSON superset parsed by Typesafe Config (`~/.sourcegraph/cody_settings.json`); read-only |
 
 The readers accept the field spellings vendors use: `command`/`args`/`env`,
 `environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
@@ -85,6 +86,7 @@ syntax only for a HIGH row.
 |---|---|---|---|
 | Claude Code | `~/.claude.json` user/local server `env`/`headers` | `${VAR}` / `${VAR:-default}` in command, args, env, url, headers; OAuth for remote; OS keychain for OAuth | HIGH |
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
+| Sourcegraph Cody | `~/.sourcegraph/cody_settings.json` (HOCON) and VS Code `settings.json` `cody.mcpServers` | `${VAR}` / `${?VAR}` in HOCON env/headers | HIGH |
 | Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
 | GitHub Copilot (CLI and app) | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
 | VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads from the deprecated Local harness (profile `mcp.json` files are not read); the Copilot harness uses `~/.copilot/mcp-config.json`, read under the `copilot` row | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
@@ -119,6 +121,10 @@ A credential value that is a reference (`${VAR}`, `$VAR`, `{env:VAR}`,
 reported. `crates/atb-core/src/secrets.rs` holds that rule; every new vendor
 syntax goes there, with a test, before this table mentions it.
 
+HOCON substitutions are resolved from the process environment only (no
+`include` or config-path interpolation); quoted strings stay literal, and
+resolved literal secrets are redacted by the normal pipeline.
+
 ## MCP, agent by agent
 
 Status: `match` reads what the vendor documents; `missing` reads none of it;
@@ -143,6 +149,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | codebuddy | `~/.codebuddy/.mcp.json`, `~/.codebuddy/mcp.json` (deprecated), `~/.codebuddy.json` (legacy) | all three | match | [docs](https://www.codebuddy.ai/docs/cli/mcp) |
 | codebuff | `~/.agents/mcp.json` | the file is read, but codebuff is not recorded as a reader | partial | [docs](https://staging-api.freebuff.com/docs/tips/mcp-servers) |
 | codex | `~/.codex/config.toml` → `[mcp_servers]` | same | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
+| cody | VS Code user `settings.json` → `cody.mcpServers`; JetBrains/CLI `~/.sourcegraph/cody_settings.json` → `cody.mcpServers` (HOCON) | both, with a HOCON reader | match | [docs](https://sourcegraph.com/docs/cody/capabilities/agentic-context-fetching) |
 | commandcode | `~/.commandcode/mcp.json` (user), `settings.json` → inline `mcp.servers` (an array), `~/.commandcode/projects/<p>/mcp.json` (local) | user `mcp.json` only | partial: the inline form is an array the reader does not accept, and the per-project form is out of scope | [docs](https://commandcode.ai/docs/mcp) |
 | continue | `~/.continue/config.yaml` → `mcpServers` sequence; legacy `config.json` | both | match | [docs](https://docs.continue.dev/reference) |
 | copilot | `~/.copilot/mcp-config.json` → `mcpServers` (shared by Copilot CLI and the GitHub Copilot app) | same | match | [docs](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference), [app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app) |
@@ -254,6 +261,8 @@ Gemini CLI is the product that documented that file, and it is not a registry
 agent. The IDE's legacy `~/.gemini/antigravity/mcp_config.json` and
 `mcp-server-enablement.json` are likewise unread.
 
+**Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
+
 **Remaining vendor files with no source.** Unsloth keeps servers in
 `studio.db`, and its table was not present in the audit machine's database, so
 nothing is declared. Command Code's inline `mcp.servers` is an array, which the
@@ -321,6 +330,7 @@ Raycast's custom model providers and skills live in plain files and are read
 | SQLite table | Cherry Studio | `read_db`, opened read-only |
 | PostgreSQL table | Nod | `read_nod`, loopback query while running |
 | Managed bundles | Freebuff Desktop | `read_bundles` |
+| HOCON server map | Sourcegraph Cody | `read_hocon` |
 
 Still absent:
 
@@ -367,6 +377,7 @@ Vendor pages, by group:
 - Anthropic: [MCP](https://code.claude.com/docs/en/mcp),
   [MCP quickstart](https://code.claude.com/docs/en/mcp-quickstart)
 - OpenAI: [customization](https://learn.chatgpt.com/docs/customization/overview)
+- Sourcegraph: [Cody](https://sourcegraph.com/docs/cody), [MCP](https://sourcegraph.com/docs/cody/capabilities/agentic-context-fetching)
 - Google: [Antigravity settings](https://antigravity.google/docs/settings/),
   [customization discovery](https://antigravity.google/docs/customization-discovery/),
   [CLI migration](https://antigravity.google/docs/cli/gcli-migration/)
