@@ -13,7 +13,7 @@ mod readers;
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
     normalise, read_bundles, read_db, read_json, read_nod, read_toml, read_yaml, read_yaml_list,
-    Entry,
+    toml_bool, Entry,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
@@ -305,6 +305,10 @@ fn read_with(
         });
     }
 
+    // A global switch (gptme's `[mcp] enabled`) turns every port of its agent
+    // off at once, whatever the individual server entries declare.
+    apply_gates(&mut out, files);
+
     // The comparison is a fact about the rows, so it is made once here, and
     // both the finding and the row marker come from that one pass. The panel
     // prints the names; it never compares two declarations itself.
@@ -322,6 +326,38 @@ fn read_with(
     out.servers
         .sort_by(|a, b| a.name.cmp(&b.name).then(a.agent.cmp(&b.agent)));
     out
+}
+
+/// Apply each declared global MCP switch after every source is read. The
+/// vendor's user-config merge decides: the strongest layer that declares the
+/// key wins, and a row whose agent's switch is off is disabled.
+fn apply_gates(out: &mut McpReadout, files: &crate::cache::FileCache) {
+    for gate in registry::MCP_GATES {
+        if gate_enabled(gate, files) {
+            continue;
+        }
+        for row in out.servers.iter_mut().filter(|row| row.agent == gate.agent) {
+            row.enabled = false;
+        }
+    }
+}
+
+fn gate_enabled(gate: &registry::McpGate, files: &crate::cache::FileCache) -> bool {
+    for layer in gate.layers {
+        if !layer.applies_here() {
+            continue;
+        }
+        let Some(path) = crate::platform::resolve(layer) else {
+            continue;
+        };
+        let Ok(raw) = files.read_to_string(&path) else {
+            continue;
+        };
+        if let Some(enabled) = toml_bool(&raw, gate.key) {
+            return enabled;
+        }
+    }
+    gate.default_enabled
 }
 
 /// A source that answered: a found probe, then its rows.

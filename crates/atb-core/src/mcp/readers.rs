@@ -828,6 +828,18 @@ pub(super) fn read_yaml_list(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
+/// The boolean a TOML file declares at a dotted key such as `mcp.enabled`.
+/// `None` means the key is absent, misshapen or the file does not parse.
+pub(super) fn toml_bool(raw: &str, key: &str) -> Option<bool> {
+    let doc: toml_edit::Document<&str> = toml_edit::Document::parse(raw).ok()?;
+    let mut parts = key.split('.');
+    let mut item = doc.get(parts.next()?)?;
+    for part in parts {
+        item = item.as_table_like()?.get(part)?;
+    }
+    item.as_bool()
+}
+
 /// Look a key up flat first, then as a dotted path, so gptme's
 /// `[[mcp.servers]]` tables read the same as a top-level table.
 fn toml_item<'a>(doc: &'a toml_edit::Table, key: &str) -> Option<&'a toml_edit::Item> {

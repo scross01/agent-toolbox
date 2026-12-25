@@ -21,6 +21,16 @@ pub enum ProviderFormat {
     /// Mistral Vibe TOML: `[[providers]]` tables with `name`, `api_base`,
     /// `api_key_env_var` and `api_style`, linked from `[[models]]`.
     VibeToml,
+    /// gptme config TOML (`config.toml`, `config.local.toml` and the
+    /// read-only `config.runtime.toml` defaults): custom `[[providers]]`
+    /// tables (`base_url`, `api_key_env`), built-in providers from `[env]`
+    /// API keys, and the active provider selected by `[models].default` or
+    /// `[env].MODEL`.
+    GptmeToml,
+    /// gptme's `credentials.toml` auth store: a `[providers]` map of
+    /// provider id to stored key, read for presence only. Values are never
+    /// carried into output.
+    GptmeCredentialsToml,
     /// Zed settings JSONC: `language_models.openai_compatible.<name>.api_url`
     /// (and the built-in providers' `api_url` overrides).
     ZedJsonc,
@@ -368,7 +378,7 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         auth_path: None,
         label: "Smallcode",
     },
-    // Forge and gptme write `[[providers]]` tables, Vibe's shape.
+    // Forge writes `[[providers]]` tables, Vibe's shape.
     ProviderSource {
         path: common("~/.forge/.forge.toml"),
         format: ProviderFormat::VibeToml,
@@ -376,12 +386,38 @@ pub static PROVIDER_SOURCES: &[ProviderSource] = &[
         auth_path: None,
         label: "Forge",
     },
+    // gptme merges config.local.toml over config.toml over the read-only
+    // config.runtime.toml defaults, and keys from `[[providers]]` / `[env]`
+    // or its `credentials.toml` store select both custom and built-in
+    // providers. Sources are read in override order so a merged declaration
+    // keeps the more specific file as its source.
+    ProviderSource {
+        path: unix("~/.config/gptme/config.local.toml"),
+        format: ProviderFormat::GptmeToml,
+        agent: "gptme",
+        auth_path: None,
+        label: "gptme (local)",
+    },
     ProviderSource {
         path: unix("~/.config/gptme/config.toml"),
-        format: ProviderFormat::VibeToml,
+        format: ProviderFormat::GptmeToml,
         agent: "gptme",
         auth_path: None,
         label: "gptme",
+    },
+    ProviderSource {
+        path: unix("~/.config/gptme/config.runtime.toml"),
+        format: ProviderFormat::GptmeToml,
+        agent: "gptme",
+        auth_path: None,
+        label: "gptme (runtime)",
+    },
+    ProviderSource {
+        path: unix("~/.config/gptme/credentials.toml"),
+        format: ProviderFormat::GptmeCredentialsToml,
+        agent: "gptme",
+        auth_path: None,
+        label: "gptme (credentials)",
     },
     // Command Code writes OpenCode's provider map in its own file.
     ProviderSource {

@@ -1,8 +1,36 @@
 //! MCP sources: the files an agent declares its servers in, and the application
 //! databases that hold them instead.
 
-use super::{McpBundleSource, McpDbKind, McpDbSource, McpFormat, McpSource};
+use super::{McpBundleSource, McpDbKind, McpDbSource, McpFormat, McpSource, ScanPath};
 use crate::platform::{common, linux, macos, unix, windows};
+
+/// A global switch that turns every MCP server an agent declares off at once.
+///
+/// `layers` lists the vendor's user-config files from strongest to weakest; the
+/// first layer that declares `key` decides, and when none does
+/// `default_enabled` applies. Project-level files are out of scope.
+pub struct McpGate {
+    pub agent: &'static str,
+    pub key: &'static str,
+    pub layers: &'static [ScanPath],
+    pub default_enabled: bool,
+}
+
+pub const MCP_GATES: &[McpGate] = &[
+    // gptme's `[mcp] enabled` defaults to false (`MCPConfig.enabled`). Its user
+    // files merge local over main over runtime defaults, and an explicit value
+    // in a stronger file wins.
+    McpGate {
+        agent: "gptme",
+        key: "mcp.enabled",
+        layers: &[
+            unix("~/.config/gptme/config.local.toml"),
+            unix("~/.config/gptme/config.toml"),
+            unix("~/.config/gptme/config.runtime.toml"),
+        ],
+        default_enabled: false,
+    },
+];
 
 pub const MCP_SOURCES: &[McpSource] = &[
     McpSource {

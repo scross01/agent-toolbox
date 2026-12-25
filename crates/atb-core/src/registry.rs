@@ -240,7 +240,8 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 pub use agents::AGENTS;
 pub use hook_sources::HOOK_SOURCES;
 pub use mcp_sources::{
-    MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_SOURCES as BUILTIN_MCP_SOURCES, OPAQUE_MCP_SOURCES,
+    McpGate, MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, MCP_SOURCES as BUILTIN_MCP_SOURCES,
+    OPAQUE_MCP_SOURCES,
 };
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use plugin_sources::PLUGIN_SOURCES;
@@ -331,6 +332,20 @@ const DESKTOP_ROOTS: &[(&str, &[ScanPath])] = &[
     (
         "goose",
         &[unix(".local/share/goose"), unix(".local/state/goose")],
+    ),
+    // The gptme desktop app is a Tauri app (identifier org.gptme.tauri) that
+    // runs the same gptme-server and reads ~/.config/gptme, declared on the
+    // agent above. Its own app-config directory holds only crash-log.jsonl,
+    // which is never parsed; it is declared so the macOS and Linux desktop
+    // surfaces have an app-only root. Windows has no bundle or desktop-entry
+    // signal, and a crash-log-only directory is not an install signal, so no
+    // Windows desktop root is declared.
+    (
+        "gptme",
+        &[
+            macos("Library/Application Support/org.gptme.tauri"),
+            linux(".config/org.gptme.tauri"),
+        ],
     ),
 ];
 
@@ -1777,6 +1792,93 @@ mod tests {
             !AGENTS.iter().any(|def| def.id == "goose-desktop"),
             "the app must not get a second agent row"
         );
+    }
+
+    /// The gptme desktop app shares the CLI config but adds its own Tauri
+    /// app-config directory, so the row declares both install signals and the
+    /// app-only data root without duplicating ~/.config/gptme.
+    #[test]
+    fn gptme_desktop_app_is_declared_on_the_gptme_row() {
+        let rows: Vec<_> = AGENTS.iter().filter(|def| def.id == "gptme").collect();
+        assert_eq!(rows.len(), 1, "one gptme row, no separate app row");
+        let def = rows[0];
+        assert_eq!(def.name, "gptme");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.app, "gptme");
+        assert_eq!(def.linux_app, "gptme");
+        assert!(def.bins.contains(&"gptme"));
+        assert!(
+            !AGENTS.iter().any(|def| def.id == "gptme-desktop"),
+            "the app must not get a second agent row"
+        );
+        assert_eq!(AGENTS.iter().filter(|def| def.app == "gptme").count(), 1);
+        assert_eq!(
+            AGENTS.iter().filter(|def| def.linux_app == "gptme").count(),
+            1
+        );
+
+        let cli = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".config/gptme")
+            .expect("the shared gptme config root");
+        assert!(cli.applies_to(Os::Macos));
+        assert!(cli.applies_to(Os::Linux));
+        assert!(!cli.applies_to(Os::Windows));
+
+        let desktop = super::desktop_roots("gptme");
+        assert_eq!(desktop.len(), 2);
+        assert!(
+            !desktop.iter().any(|root| root.raw == ".config/gptme"),
+            "the shared config root stays on the agent, not in DESKTOP_ROOTS"
+        );
+        assert!(
+            !desktop.iter().any(|root| root.applies_to(Os::Windows)),
+            "a crash-log-only directory is not a Windows install signal"
+        );
+        let expected = [
+            (Os::Macos, "Library/Application Support/org.gptme.tauri"),
+            (Os::Linux, ".config/org.gptme.tauri"),
+        ];
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing gptme desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            for other in [Os::Macos, Os::Linux, Os::Windows] {
+                if other != os {
+                    assert!(!spec.applies_to(other));
+                }
+            }
+            assert_eq!(
+                crate::platform::resolve_on(spec, os),
+                Some(paths::root(raw))
+            );
+        }
+    }
+
+    /// A global MCP gate names a real agent and config layers under one of its
+    /// declared roots; otherwise the gate could silence another agent or miss.
+    #[test]
+    fn every_mcp_gate_names_a_registry_agent_and_its_config_layers() {
+        assert!(!super::MCP_GATES.is_empty());
+        for gate in super::MCP_GATES {
+            let def = agent(gate.agent)
+                .unwrap_or_else(|| panic!("gate names unknown agent {:?}", gate.agent));
+            for layer in gate.layers {
+                let root = paths::root(layer.raw);
+                assert!(
+                    def.roots
+                        .iter()
+                        .any(|declared| root.starts_with(paths::root(declared.raw))),
+                    "{} is not under a root of {}",
+                    layer.raw,
+                    gate.agent
+                );
+            }
+            assert!(!gate.default_enabled, "gptme's MCP gate defaults off");
+        }
     }
 
     /// `BRAND_FOR_AGENT` in the UI is keyed by agent id, so a typo there leaves an

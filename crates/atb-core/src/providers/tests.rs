@@ -59,6 +59,11 @@ fn provider_names_read_consistently() {
         ("deepseek", "DeepSeek"),
         ("moonshot-ai", "Moonshot AI"),
         ("aihubmix.com", "AIHubMix"),
+        ("requesty", "Requesty"),
+        ("nvidia", "NVIDIA"),
+        ("azure", "Azure OpenAI"),
+        ("gptme", "gptme"),
+        ("opencode-go", "OpenCode Go"),
         ("hyper", "Charm Hyper"),
         ("cherry-gateway", "Cherry Gateway"),
         ("ossington", "Ossington"),
@@ -106,6 +111,9 @@ fn canonical_defaults_are_already_normalised() {
         ("hyper", "https://hyper.charm.land"),
         ("hanzo", "https://api.hanzo.ai"),
         ("opencode", "https://opencode.ai/inference/openai"),
+        ("opencode-go", "https://opencode.ai/inference/go/openai"),
+        ("requesty", "https://router.requesty.ai"),
+        ("nvidia", "https://integrate.api.nvidia.com"),
         ("inception", "https://api.inceptionlabs.ai"),
         ("infron", "https://llm.onerouter.pro"),
         ("cline", "https://api.cline.bot/api"),
@@ -234,6 +242,10 @@ fn loopback_is_the_exact_host() {
 fn two_agents_one_endpoint_group_together() {
     let make = |agent: &str, endpoint: &str| Raw {
         inline_secret: None,
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
         decl: ProviderDeclaration {
             agent: agent.into(),
             name: "gateway".into(),
@@ -293,6 +305,10 @@ fn a_declaration_carries_its_normalised_form() {
     let decls = dedupe(
         vec![Raw {
             inline_secret: None,
+            provider_id: None,
+            secret_only: false,
+            secret_source: None,
+            gptme_merge: false,
             decl,
         }],
         &mut findings,
@@ -306,6 +322,47 @@ fn a_declaration_carries_its_normalised_form() {
     assert_eq!(parsed["Contract Gateway"]["auth"], "env_key");
     assert_eq!(parsed["Contract Gateway"]["auth_ref"], "CONTRACT_API_KEY");
     assert_eq!(parsed["Contract Gateway"]["redacted"][0], "apiKey");
+}
+
+/// Two declarations of one provider id merge into one row: the first
+/// declaration keeps its endpoint (gptme's local override, then its config,
+/// are read before the base file and the credentials store), and a later one
+/// only fills fields it left unknown.
+#[test]
+fn the_first_declaration_keeps_the_endpoint_when_ids_match() {
+    let make = |endpoint: &str, auth: ProviderAuth| Raw {
+        inline_secret: None,
+        provider_id: Some("gw".into()),
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: true,
+        decl: ProviderDeclaration {
+            agent: "gptme".into(),
+            name: "Gateway".into(),
+            endpoint: Some(endpoint.into()),
+            auth,
+            auth_ref: None,
+            active: false,
+            configured: true,
+            enabled: None,
+            from_database: false,
+            source: Provenance::new("~/.config/gptme/config.local.toml", Some(1)),
+            redacted: Vec::new(),
+            snippet: String::new(),
+            normalised: None,
+        },
+    };
+    let mut findings = Vec::new();
+    let merged = dedupe(
+        vec![
+            make("https://local.example", ProviderAuth::Unknown),
+            make("https://base.example", ProviderAuth::EnvKey),
+        ],
+        &mut findings,
+    );
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].endpoint.as_deref(), Some("https://local.example"));
+    assert_eq!(merged[0].auth, ProviderAuth::EnvKey);
 }
 
 #[test]
@@ -551,6 +608,835 @@ fn vibe_active_model_matches_an_alias() {
         .map(|d| d.decl.name.as_str())
         .collect();
     assert_eq!(active, ["Mistral"], "{:?}", decls.len());
+}
+
+#[test]
+fn gptme_env_key_and_selection_read() {
+    let raw = "[env]\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\nMODEL = \"openrouter/deepseek/deepseek-v4.1-flash\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "OpenRouter");
+    assert_eq!(decl.endpoint.as_deref(), Some("https://openrouter.ai/api"));
+    assert_eq!(decl.auth, ProviderAuth::ApiKey);
+    assert!(decl.active);
+    assert_eq!(decl.source.line, Some(2));
+    assert_eq!(
+        decls[0].inline_secret.as_deref(),
+        Some("env.OPENROUTER_API_KEY")
+    );
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-or-fixture-token-99887766"), "{text}");
+    assert!(text.contains(secrets::REDACTED));
+    assert!(findings
+        .iter()
+        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+}
+
+#[test]
+fn gptme_models_default_marks_a_custom_provider_active() {
+    let raw = "[models]\ndefault = \"vllm-local/llama3.1-8b\"\n\n[[providers]]\nname = \"vllm-local\"\nbase_url = \"http://localhost:8000/v1\"\napi_key_env = \"VLLM_API_KEY\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.endpoint.as_deref(), Some("http://localhost:8000"));
+    assert_eq!(decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(decl.auth_ref.as_deref(), Some("VLLM_API_KEY"));
+    assert!(decl.active);
+}
+
+#[test]
+fn gptme_selection_alone_names_the_provider() {
+    let raw = "[models]\ndefault = \"openrouter/openrouter/free\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "OpenRouter");
+    assert_eq!(decl.endpoint.as_deref(), Some("https://openrouter.ai/api"));
+    assert_eq!(decl.auth, ProviderAuth::Unknown);
+    assert!(decl.active);
+}
+
+/// gptme does not expand a `${VAR}` reference in `[env]`, so the reader must
+/// not report it as an environment reference.
+#[test]
+fn gptme_dollar_reference_is_not_expanded() {
+    let raw = "[env]\nOPENROUTER_API_KEY = \"${OPENROUTER_API_KEY}\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+    assert_eq!(decls[0].decl.auth_ref, None);
+    assert!(decls[0].inline_secret.is_none());
+}
+
+fn gptme_config(raw: &str, file: &str) -> GptmeConfig {
+    GptmeConfig {
+        raw: raw.to_string(),
+        path: std::path::PathBuf::from(format!("/x/{file}")),
+        display: format!("~/.config/gptme/{file}"),
+        agent: "gptme".to_string(),
+        label: "gptme".to_string(),
+    }
+}
+
+/// `[models].default` is ranked above `[env].MODEL` across the merged files,
+/// not per file: a default in `config.toml` beats a `MODEL` in
+/// `config.local.toml`, and only one provider is active.
+#[test]
+fn gptme_merged_files_rank_default_above_model() {
+    let local = gptme_config(
+        "[env]\nMODEL = \"vllm-local/llama3.1-8b\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[models]\ndefault = \"openrouter/openrouter/free\"\n\n[[providers]]\nname = \"vllm-local\"\nbase_url = \"http://localhost:8000/v1\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|decl| decl.decl.active)
+        .map(|decl| decl.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["OpenRouter"], "{decls:#?}");
+}
+
+/// `local/` selected in `config.local.toml` joins the base URL and key from
+/// `config.toml`, with no extra OpenAI row.
+#[test]
+fn gptme_local_selection_reads_sibling_env() {
+    let local = gptme_config(
+        "[env]\nMODEL = \"local/llama3.2:1b\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[env]\nOPENAI_BASE_URL = \"http://127.0.0.1:11434/v1\"\nOPENAI_API_KEY = \"ollama\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("http://127.0.0.1:11434")
+    );
+    assert_eq!(
+        decls[0].decl.source.file,
+        "~/.config/gptme/config.local.toml"
+    );
+}
+
+/// A plaintext key for a custom provider, written in the sibling gptme file,
+/// is found and the finding names the file that holds it.
+#[test]
+fn gptme_sibling_env_key_literal_is_flagged() {
+    let local = gptme_config(
+        "[env]\nVLLM_API_KEY = \"sk-or-fixture-token-99887766\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"vllm\"\nbase_url = \"https://vllm.example/v1\"\napi_key_env = \"VLLM_API_KEY\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-or-fixture-token-99887766"), "{text}");
+    let finding = findings
+        .iter()
+        .find(|f| f.kind == FindingKind::SecretInPlaintext)
+        .expect("the sibling key is flagged");
+    assert_eq!(finding.evidence.file, "~/.config/gptme/config.local.toml");
+}
+
+/// An `opencode-go` selection keeps the OpenCode Go name in the grouped list,
+/// not the plain OpenCode host name.
+#[test]
+fn gptme_opencode_go_keeps_its_group_name() {
+    assert_eq!(
+        display_name("gw", Some("https://opencode.ai/inference/go/openai")),
+        "OpenCode Go"
+    );
+    assert_eq!(
+        display_name("gw", Some("https://opencode.ai/inference/google")),
+        "OpenCode",
+        "a longer path segment is not the Go subscription"
+    );
+    let raw = "[models]\ndefault = \"opencode-go/deepseek-v4.1-flash\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let providers = group(merged);
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].name, "OpenCode Go");
+    assert_eq!(
+        providers[0].endpoint.as_deref(),
+        Some("https://opencode.ai/inference/go/openai")
+    );
+}
+
+/// An empty override is not a value: the base file's key is still read.
+#[test]
+fn gptme_empty_local_value_does_not_hide_the_base_key() {
+    let local = gptme_config("[env]\nOPENROUTER_API_KEY = \"\"\n", "config.local.toml");
+    let base = gptme_config(
+        "[env]\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(decls[0].decl.name, "OpenRouter");
+    assert_eq!(decls[0].decl.source.file, "~/.config/gptme/config.toml");
+}
+
+/// A selection with no `/model` names the provider alone.
+#[test]
+fn gptme_provider_only_selection_names_the_provider() {
+    let raw = "[models]\ndefault = \"openrouter\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "OpenRouter");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("https://openrouter.ai/api")
+    );
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+    assert!(decls[0].decl.active);
+}
+
+/// `[models].default` beats `[env].MODEL` in the same file, and `GPTME_MODEL`
+/// is the fallback when neither is set.
+#[test]
+fn gptme_model_selection_precedence() {
+    let raw = "[models]\ndefault = \"openrouter/x\"\n\n[env]\nMODEL = \"groq/y\"\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let active: Vec<&str> = decls
+        .iter()
+        .filter(|decl| decl.decl.active)
+        .map(|decl| decl.decl.name.as_str())
+        .collect();
+    assert_eq!(active, ["OpenRouter"], "{decls:#?}");
+}
+
+/// `[env]` reads only the bare name: `GPTME_MODEL` is a shell alias, so a
+/// value written there selects nothing.
+#[test]
+fn gptme_env_gptme_model_is_ignored() {
+    let raw = "[env]\nGPTME_MODEL = \"groq/y\"\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert!(!decls[0].decl.active, "{decls:#?}");
+}
+
+/// gptme merges `[[providers]]` entries with the same name field by field:
+/// the local base URL and the base file's key variable both apply, and the
+/// base file's literal key is still redacted and flagged.
+#[test]
+fn gptme_custom_fields_merge_across_files() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"http://localhost:9000/v1\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\napi_key_env = \"ACME_KEY\"\n\n[env]\nACME_KEY = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("http://localhost:9000")
+    );
+    assert_eq!(decls[0].decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(
+        decls[0].decl.source.file,
+        "~/.config/gptme/config.local.toml"
+    );
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-fixture-token-99887766"), "{text}");
+}
+
+/// An empty `api_key_env` in the local file clears the base one: gptme merges
+/// entries field by field, so the empty value is not "unset".
+#[test]
+fn gptme_empty_local_key_env_clears_the_base_one() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"acme\"\napi_key_env = \"\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key_env = \"BASE_ONLY_KEY\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+    assert_eq!(decls[0].decl.auth_ref, None);
+}
+
+/// A key in a same-name base entry is part of the merged provider, so it is
+/// still flagged even though the local entry declared the name first.
+#[test]
+fn gptme_duplicate_provider_key_is_still_flagged() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("api_key"));
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-fixture-token-99887766"), "{text}");
+    let finding = findings
+        .iter()
+        .find(|finding| finding.kind == FindingKind::SecretInPlaintext)
+        .expect("the base entry's key is flagged");
+    assert_eq!(finding.evidence.file, "~/.config/gptme/config.toml");
+}
+
+/// A `providers` value that is not an array of tables is a shape error, not
+/// an empty provider list.
+#[test]
+fn gptme_non_list_providers_is_a_shape_error() {
+    let err = read_gptme(
+        "gptme",
+        "[providers]\nacme = 1\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap_err();
+    let shape = matches!(&err, ReadErr::Shape(_));
+    assert!(shape, "{err:?}");
+}
+
+/// A custom provider with no key fields still reads gptme's implicit
+/// `<NAME>_API_KEY` from `[env]`; with nothing set it stays unknown.
+#[test]
+fn gptme_implicit_provider_key_env_is_read() {
+    let raw = "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\n\n[env]\nACME_API_KEY = \"sk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("env.ACME_API_KEY"));
+
+    let bare = "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\n";
+    let decls = read_gptme(
+        "gptme",
+        bare,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+}
+
+/// `[env]` does not expand a `{env:VAR}` template, so it is not a reference.
+#[test]
+fn gptme_env_template_is_not_a_reference() {
+    let raw = "[env]\nOPENROUTER_API_KEY = \"{env:OPENROUTER_API_KEY}\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+    assert_eq!(decls[0].decl.auth_ref, None);
+    assert!(decls[0].inline_secret.is_none());
+
+    let inline = "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key = \"{env:ACME_KEY}\"\n";
+    let decls = read_gptme(
+        "gptme",
+        inline,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls[0].decl.auth, ProviderAuth::Unknown);
+    assert_eq!(decls[0].decl.auth_ref, None);
+    assert!(decls[0].inline_secret.is_none());
+}
+
+/// `config.runtime.toml` is the lowest layer: a key only it sets is read,
+/// and the same key in a higher file wins.
+#[test]
+fn gptme_runtime_defaults_are_the_lowest_layer() {
+    let local = gptme_config(
+        "[env]\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[env]\nOPENROUTER_API_KEY = \"main-value\"\n",
+        "config.toml",
+    );
+    let runtime = gptme_config(
+        "[env]\nOPENROUTER_API_KEY = \"runtime-value\"\nAZURE_OPENAI_API_KEY = \"az-fixture-key-99887766\"\n",
+        "config.runtime.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base, runtime]).unwrap();
+    let openrouter = decls
+        .iter()
+        .find(|decl| decl.decl.name == "OpenRouter")
+        .expect("the OpenRouter row");
+    assert_eq!(
+        openrouter.decl.source.file,
+        "~/.config/gptme/config.local.toml"
+    );
+    let azure = decls
+        .iter()
+        .find(|decl| decl.decl.name == "Azure OpenAI")
+        .expect("the runtime-only Azure row");
+    assert_eq!(
+        azure.decl.source.file,
+        "~/.config/gptme/config.runtime.toml"
+    );
+}
+
+/// One env var literal named by a custom provider and a built-in is one
+/// plaintext finding: the same line of the same file is the same evidence.
+#[test]
+fn a_shared_env_key_is_one_finding() {
+    let raw = "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key_env = \"GROQ_API_KEY\"\n\n[env]\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 2, "the custom and built-in rows: {decls:#?}");
+    let mut findings = Vec::new();
+    dedupe(decls, &mut findings);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        1,
+        "{findings:#?}"
+    );
+}
+
+/// Azure OpenAI and the gptme cloud have no fixed endpoint: each takes the
+/// URL from its own `[env]` key.
+#[test]
+fn gptme_env_endpoints_fill_azure_and_cloud_rows() {
+    let raw = "[env]\nAZURE_OPENAI_API_KEY = \"az-fixture-key-99887766\"\nAZURE_OPENAI_ENDPOINT = \"https://res.openai.azure.com/\"\nGPTME_CLOUD_API_KEY = \"gm-fixture-key-99887766\"\nGPTME_CLOUD_BASE_URL = \"https://cloud.gptme.example\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let find = |name: &str| {
+        decls
+            .iter()
+            .find(|decl| decl.decl.name == name)
+            .unwrap_or_else(|| panic!("{name}: {decls:#?}"))
+    };
+    assert_eq!(
+        find("Azure OpenAI").decl.endpoint.as_deref(),
+        Some("https://res.openai.azure.com")
+    );
+    assert_eq!(
+        find("gptme").decl.endpoint.as_deref(),
+        Some("https://cloud.gptme.example")
+    );
+}
+
+/// A selection matches a declaration without regard to case.
+#[test]
+fn gptme_selection_matches_case_insensitively() {
+    let raw =
+        "[env]\nMODEL = \"OpenRouter/x\"\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.name, "OpenRouter");
+    assert!(decls[0].decl.active);
+}
+
+/// A `[[providers]]` entry shadowed by a built-in emits no row, but a key
+/// written in it still raises the plaintext-credential finding.
+#[test]
+fn gptme_shadowed_entry_still_flags_a_plaintext_key() {
+    let raw = "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\napi_key = \"sk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1, "only the secret-only item");
+    assert!(decls[0].secret_only);
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("api_key"));
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    assert!(merged.is_empty(), "no row for a shadowed entry");
+    assert!(findings
+        .iter()
+        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+}
+
+/// A `config.local.toml` entry with the same id overrides the base URL of
+/// the custom provider declared in `config.toml`: one row, local endpoint.
+#[test]
+fn gptme_local_override_keeps_one_row_and_local_endpoint() {
+    let local = read_gptme(
+        "gptme",
+        "[[providers]]\nname = \"vllm-local\"\nbase_url = \"http://localhost:8000/v1\"\n",
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    let base = read_gptme(
+        "gptme",
+        "[[providers]]\nname = \"vllm-local\"\nbase_url = \"https://old.example/v1\"\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(local.into_iter().chain(base).collect(), &mut findings);
+    assert_eq!(merged.len(), 1, "{merged:#?}");
+    assert_eq!(merged[0].endpoint.as_deref(), Some("http://localhost:8000"));
+    assert_eq!(merged[0].source.file, "~/.config/gptme/config.local.toml");
+}
+
+/// `local/` and custom providers that use `OPENAI_API_KEY` do not also get
+/// an inactive OpenAI row for the same key.
+#[test]
+fn gptme_local_key_does_not_add_an_openai_row() {
+    let raw = "[env]\nMODEL = \"local/llama3.2:1b\"\nOPENAI_API_KEY = \"ollama\"\nOPENAI_BASE_URL = \"http://127.0.0.1:11434/v1\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("http://127.0.0.1:11434")
+    );
+
+    let custom = "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key_env = \"OPENAI_API_KEY\"\n[env]\nOPENAI_API_KEY = \"acme-key\"\n";
+    let decls = read_gptme(
+        "gptme",
+        custom,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    assert_eq!(decls[0].decl.name, "Acme");
+}
+
+/// A custom provider declared in `config.toml` but selected from
+/// `config.local.toml` is one row: the selection joins the declaration, and
+/// the declaration's endpoint, auth and display name survive.
+#[test]
+fn gptme_selection_in_local_merges_with_base_declaration() {
+    let local = read_gptme(
+        "gptme",
+        "[env]\nMODEL = \"vllm-local/llama3.1-8b\"\n",
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    let base = read_gptme(
+        "gptme",
+        "[[providers]]\nname = \"vllm-local\"\nbase_url = \"http://localhost:8000/v1\"\napi_key_env = \"VLLM_API_KEY\"\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(local.into_iter().chain(base).collect(), &mut findings);
+    assert_eq!(merged.len(), 1, "{merged:#?}");
+    let decl = &merged[0];
+    assert!(decl.active);
+    assert_eq!(decl.name, "Vllm Local");
+    assert_eq!(decl.endpoint.as_deref(), Some("http://localhost:8000"));
+    assert_eq!(decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(decl.auth_ref.as_deref(), Some("VLLM_API_KEY"));
+    assert_eq!(
+        decl.source.file, "~/.config/gptme/config.local.toml",
+        "the local selection names the source"
+    );
+}
+
+/// A `local/` selection with `OPENAI_BASE_URL` is a loopback provider with
+/// no credential, and is active.
+#[test]
+fn gptme_local_selection_reads_openai_base_url() {
+    let raw =
+        "[env]\nMODEL = \"local/llama3.2:1b\"\nOPENAI_BASE_URL = \"http://127.0.0.1:11434/v1\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "Local");
+    assert_eq!(decl.endpoint.as_deref(), Some("http://127.0.0.1:11434"));
+    assert_eq!(decl.auth, ProviderAuth::None);
+    assert!(decl.active);
+
+    let legacy =
+        "[env]\nMODEL = \"local/llama3.2:1b\"\nOPENAI_API_BASE = \"http://127.0.0.1:11434/v1\"\n";
+    let decls = read_gptme(
+        "gptme",
+        legacy,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(
+        decls[0].decl.endpoint.as_deref(),
+        Some("http://127.0.0.1:11434")
+    );
+}
+
+/// A key or selection named in a comment or another section never becomes
+/// the row's provenance: the parsed item's line does.
+#[test]
+fn gptme_line_points_at_the_item_not_a_text_match() {
+    let raw = "# OPENROUTER_API_KEY placeholder\n# default = \"openrouter/comment\"\n[env]\nOPENROUTER_API_KEY = \"sk-or-fixture-token-99887766\"\n[models]\ndefault = \"openrouter/openrouter/free\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.source.line, Some(4));
+    assert!(decls[0].decl.active);
+}
+
+#[test]
+fn gptme_selection_line_skips_comment_mentions() {
+    let raw =
+        "# default = \"openrouter/comment\"\n[models]\ndefault = \"openrouter/openrouter/free\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.source.line, Some(3));
+}
+
+/// A `[[providers]]` entry named like a built-in is shadowed by the built-in:
+/// its base URL is ignored, and with no built-in key it declares nothing.
+#[test]
+fn gptme_builtin_shadows_a_custom_provider_with_its_name() {
+    let raw = "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\n\n[env]\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "Groq");
+    assert_eq!(
+        decl.endpoint.as_deref(),
+        Some("https://api.groq.com/openai")
+    );
+
+    let shadowed_only = "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\n";
+    assert!(read_gptme(
+        "gptme",
+        shadowed_only,
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap()
+    .is_empty());
+}
+
+/// A custom provider's `api_key_env` is resolved against `[env]`: a literal
+/// key there is redacted and raised as a plaintext-secret finding.
+#[test]
+fn gptme_custom_env_key_literal_is_flagged_and_redacted() {
+    let raw = "[[providers]]\nname = \"vllm-local\"\nbase_url = \"https://vllm.example/v1\"\napi_key_env = \"VLLM_API_KEY\"\n\n[env]\nVLLM_API_KEY = \"sk-or-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.endpoint.as_deref(), Some("https://vllm.example"));
+    assert_eq!(decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(decl.redacted, ["env.VLLM_API_KEY"]);
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("env.VLLM_API_KEY"));
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    let text = serde_json::to_string(&merged).unwrap() + &serde_json::to_string(&findings).unwrap();
+    assert!(!text.contains("sk-or-fixture-token-99887766"), "{text}");
+    assert!(findings
+        .iter()
+        .any(|f| f.kind == FindingKind::SecretInPlaintext));
+}
+
+/// An inline `api_key` beside `api_key_env` is still a plaintext secret.
+#[test]
+fn gptme_inline_key_beside_api_key_env_is_still_a_plaintext_secret() {
+    let raw = "[[providers]]\nname = \"gw\"\nbase_url = \"https://gw.example/v1\"\napi_key_env = \"GW_KEY\"\napi_key = \"sk-fixture-token-99887766\"\n";
+    let decls = read_gptme(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/config.local.toml"),
+        "~/.config/gptme/config.local.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(decls[0].decl.auth_ref.as_deref(), Some("GW_KEY"));
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("api_key"));
+}
+
+/// A key stored in `credentials.toml` joins the provider declared in
+/// `config.toml` by the same id, even when the provider is custom.
+#[test]
+fn gptme_stored_credential_joins_the_declared_provider() {
+    let base = read_gptme(
+        "gptme",
+        "[[providers]]\nname = \"vllm-local\"\nbase_url = \"https://vllm.example/v1\"\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    let creds = read_gptme_credentials(
+        "gptme",
+        "[providers]\nvllm-local = \"sk-fixture-secret-1234567890\"\n",
+        std::path::Path::new("/x/credentials.toml"),
+        "~/.config/gptme/credentials.toml",
+    )
+    .unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(base.into_iter().chain(creds).collect(), &mut findings);
+    assert_eq!(merged.len(), 1, "{merged:#?}");
+    assert_eq!(merged[0].auth, ProviderAuth::ApiKey);
+    assert_eq!(merged[0].endpoint.as_deref(), Some("https://vllm.example"));
+}
+
+#[test]
+fn gptme_credentials_presence_never_shows_the_key() {
+    let raw = "[providers]\nopenrouter = \"sk-or-fixture-secret-1234567890\"\n";
+    let decls = read_gptme_credentials(
+        "gptme",
+        raw,
+        std::path::Path::new("/x/credentials.toml"),
+        "~/.config/gptme/credentials.toml",
+    )
+    .unwrap();
+    assert_eq!(decls.len(), 1);
+    let decl = &decls[0].decl;
+    assert_eq!(decl.name, "OpenRouter");
+    assert_eq!(decl.endpoint.as_deref(), Some("https://openrouter.ai/api"));
+    assert_eq!(decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(decl.source.line, Some(2));
+    let text = serde_json::to_string(&decls[0].decl).unwrap();
+    assert!(!text.contains("sk-or-fixture-secret-1234567890"), "{text}");
+    assert!(decl.snippet.contains(secrets::REDACTED));
+}
+
+/// gptme does not expand a `${VAR}` reference in `[env]`, so the advice
+/// must not tell the user to write one there.
+#[test]
+fn gptme_secret_remediation_points_to_the_credential_store() {
+    let text = secrets::secret_remediation(Some("gptme"), "~/.config/gptme/config.local.toml");
+    assert!(text.starts_with("Rotate this credential first"));
+    assert!(!text.contains("${"), "{text}");
+    assert!(text.contains("credentials.toml"), "{text}");
 }
 
 fn scratch_dir(tag: &str) -> std::path::PathBuf {
@@ -1378,4 +2264,189 @@ fn a_json_mcp_row_quotes_its_own_key_not_a_nested_one() {
         assert!(server.snippet.contains("\"command\""), "{}", server.snippet);
         assert!(!server.snippet.contains("\"x\""), "{}", server.snippet);
     }
+}
+
+/// Two database rows in one file have no line; each key is its own finding.
+#[test]
+fn distinct_database_rows_each_raise_a_secret_finding() {
+    let make = |name: &str| Raw {
+        inline_secret: Some("api_keys".into()),
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
+        decl: ProviderDeclaration {
+            agent: "cherry".into(),
+            name: name.into(),
+            endpoint: Some(format!("https://{name}.example")),
+            auth: ProviderAuth::ApiKey,
+            auth_ref: None,
+            active: false,
+            configured: true,
+            enabled: Some(true),
+            from_database: true,
+            source: Provenance::new("~/cherrystudio.sqlite", None),
+            redacted: vec!["api_keys".into()],
+            snippet: String::new(),
+            normalised: None,
+        },
+    };
+    let mut findings = Vec::new();
+    let decls = dedupe(vec![make("mine"), make("other")], &mut findings);
+    assert_eq!(decls.len(), 2);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        2,
+        "{findings:#?}"
+    );
+    // Even two rows with the same name and endpoint are two credentials.
+    let mut findings = Vec::new();
+    let decls = dedupe(vec![make("mine"), make("mine")], &mut findings);
+    assert_eq!(decls.len(), 1);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        2,
+        "{findings:#?}"
+    );
+}
+
+/// A merged gptme entry whose endpoint comes from the base file points at
+/// that file's `base_url` line, not at the local file's bare `name` line.
+#[test]
+fn gptme_merged_entry_points_at_the_table_with_its_endpoint() {
+    let local = gptme_config("[[providers]]\nname = \"acme\"\n", "config.local.toml");
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    assert_eq!(decls.len(), 1, "{decls:#?}");
+    let decl = &decls[0].decl;
+    assert_eq!(decl.source.file, "~/.config/gptme/config.toml");
+    assert_eq!(decl.source.line, Some(3));
+    assert!(decl.snippet.contains(secrets::REDACTED), "{}", decl.snippet);
+    assert_eq!(decl.endpoint.as_deref(), Some("https://acme.example"));
+}
+
+/// A shadowed entry whose literal key is overridden by a more specific file
+/// still flags the base file's key: both values stay on disk.
+#[test]
+fn gptme_shadowed_entry_flags_keys_from_every_file() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"groq\"\nbase_url = \"https://gw.example/v1\"\napi_key = \"sk-fixture-token-11111111\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"groq\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    assert!(merged.is_empty(), "a shadowed entry has no row");
+    let files: Vec<&str> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+        .map(|finding| finding.evidence.file.as_str())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "~/.config/gptme/config.local.toml",
+            "~/.config/gptme/config.toml"
+        ],
+        "{findings:#?}"
+    );
+}
+
+/// A custom entry whose literal key is overridden by the local file still
+/// flags the base file's key without adding a second row.
+#[test]
+fn gptme_overridden_custom_key_is_still_flagged() {
+    let local = gptme_config(
+        "[[providers]]\nname = \"acme\"\nbase_url = \"https://acme.example/v1\"\napi_key = \"sk-fixture-token-11111111\"\n",
+        "config.local.toml",
+    );
+    let base = gptme_config(
+        "[[providers]]\nname = \"acme\"\napi_key = \"sk-fixture-token-99887766\"\n",
+        "config.toml",
+    );
+    let decls = read_gptme_configs("gptme", &[local, base]).unwrap();
+    let mut findings = Vec::new();
+    let merged = dedupe(decls, &mut findings);
+    assert_eq!(merged.len(), 1, "{merged:#?}");
+    let files: Vec<&str> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+        .map(|finding| finding.evidence.file.as_str())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            "~/.config/gptme/config.local.toml",
+            "~/.config/gptme/config.toml"
+        ],
+        "{findings:#?}"
+    );
+}
+
+/// `read_gptme` labels declarations with its caller's agent, not a constant.
+#[test]
+fn gptme_reader_uses_the_caller_agent() {
+    let decls = read_gptme(
+        "gptme-alt",
+        "[env]\nGROQ_API_KEY = \"gsk-fixture-token-99887766\"\n",
+        std::path::Path::new("/x/config.toml"),
+        "~/.config/gptme/config.toml",
+    )
+    .unwrap();
+    assert_eq!(decls[0].decl.agent, "gptme-alt");
+    assert!(
+        decls[0].gptme_merge,
+        "the gptme reader marks its own declarations for merge"
+    );
+}
+
+/// The gptme-specific merge precedence does not change other agents: a
+/// non-gptme merge keeps the original unknown-only auth replacement.
+#[test]
+fn a_non_gptme_merge_keeps_its_none_auth() {
+    let make = |agent: &str, auth: ProviderAuth| Raw {
+        inline_secret: None,
+        provider_id: None,
+        secret_only: false,
+        secret_source: None,
+        gptme_merge: false,
+        decl: ProviderDeclaration {
+            agent: agent.into(),
+            name: "Gateway".into(),
+            endpoint: Some("https://gw.example".into()),
+            auth,
+            auth_ref: None,
+            active: false,
+            configured: true,
+            enabled: None,
+            from_database: false,
+            source: Provenance::new("~/config.toml", Some(1)),
+            redacted: Vec::new(),
+            snippet: String::new(),
+            normalised: None,
+        },
+    };
+    let mut findings = Vec::new();
+    let merged = dedupe(
+        vec![
+            make("vibe", ProviderAuth::None),
+            make("vibe", ProviderAuth::ApiKey),
+        ],
+        &mut findings,
+    );
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].auth, ProviderAuth::None);
 }

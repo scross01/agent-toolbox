@@ -746,15 +746,17 @@ pub const AGENTS: &[AgentDef] = &[
         linux_app: "",
     },
     // gptme documents only the XDG location, so no Windows directory is
-    // guessed for it.
+    // guessed for the CLI. The Tauri desktop app runs the same gptme-server
+    // against ~/.config/gptme; its macOS bundle and Linux entry are both
+    // `gptme`, and its app-only config directory is in DESKTOP_ROOTS.
     AgentDef {
         id: "gptme",
         name: "gptme",
         kind: AgentKind::Cli,
         bins: &["gptme"],
         roots: &[unix(".config/gptme")],
-        app: "",
-        linux_app: "",
+        app: "gptme",
+        linux_app: "gptme",
     },
     AgentDef {
         id: "openclaw",

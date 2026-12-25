@@ -647,6 +647,151 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The gptme desktop app is the desktop surface of the shared `gptme` row:
+    /// the macOS bundle and Linux desktop entry install it, Windows uses the
+    /// app-config directory, and a config-only ~/.config/gptme stays config-only.
+    #[test]
+    fn gptme_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("gptme").expect("gptme is a registry agent");
+
+        // Linux: visible desktop entry.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-gptme-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("gptme.desktop"),
+            "[Desktop Entry]\nName=gptme\nExec=/nowhere/gptme %u\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("gptme.desktop")));
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/.config/org.gptme.tauri");
+            assert!(!desktop.roots[0].label.contains(".config/gptme"));
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.iter().any(|root| root.path == "~/.config/gptme"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: config-only ~/.config/gptme stays config-only. Point bins at a
+        // missing path under the scratch home so a real gptme on the host PATH
+        // cannot change the result without removing the Cli surface.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-gptme-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/gptme")).unwrap();
+        std::fs::write(home.join(".config/gptme/config.toml"), "").unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        let mut config_only = def.clone();
+        config_only.bins = &["~/.no-such-gptme-bin"];
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&config_only, None, &empty, &apps, Os::Linux);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert_eq!(cli.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_ne!(desktop.state, InstallState::Installed);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // macOS: application bundle.
+        let dir = std::env::temp_dir().join(format!("atb-detect-gptme-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("gptme.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>gptme</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/gptme"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(desktop
+                .app
+                .as_deref()
+                .is_some_and(|path| path.ends_with("gptme.app")));
+            assert!(desktop.roots.iter().any(|root| {
+                root.path
+                    .ends_with("Library/Application Support/org.gptme.tauri")
+            }));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no bundle or desktop-entry signal is declared, and a
+        // crash-log-only directory is not an install signal.
+        let dir = std::env::temp_dir().join(format!("atb-detect-gptme-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("AppData/Roaming/org.gptme.tauri")).unwrap();
+        std::fs::write(
+            home.join("AppData/Roaming/org.gptme.tauri/crash-log.jsonl"),
+            "",
+        )
+        .unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::NotFound);
+            assert!(
+                desktop.roots.is_empty(),
+                "no Windows desktop root is declared"
+            );
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.is_empty(), "the .config root is Unix-only");
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn root(exists: bool) -> RootInfo {
         RootInfo {
             path: "~/.thing".into(),
