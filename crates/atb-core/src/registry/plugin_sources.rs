@@ -8,7 +8,7 @@ use crate::platform::{common, macos, unix, windows};
 /// leaves at their neutral value. Kept as a macro so adding a field does not
 /// mean editing twenty literals by hand.
 macro_rules! source {
-    ($path:expr, $format:expr, $keys:expr, $owners:expr, $label:expr) => {
+    ($path:expr_2021, $format:expr_2021, $keys:expr_2021, $owners:expr_2021, $label:expr_2021) => {
         PluginSource {
             path: $path,
             format: $format,
