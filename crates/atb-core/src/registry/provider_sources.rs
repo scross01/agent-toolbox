@@ -164,6 +164,25 @@ pub enum ProviderFormat {
     CrushJson,
 }
 
+impl ProviderFormat {
+    /// Whether this format is a binary application database read only.
+    pub fn is_db(&self) -> bool {
+        matches!(
+            self,
+            ProviderFormat::CherryDb
+                | ProviderFormat::ClineDb
+                | ProviderFormat::CursorDb
+                | ProviderFormat::CrushDb
+                | ProviderFormat::UnslothDb
+                | ProviderFormat::RooDb
+                | ProviderFormat::TraeDb
+                | ProviderFormat::QoderDb
+                | ProviderFormat::NodDb
+                | ProviderFormat::OmpDb
+        )
+    }
+}
+
 /// One file that declares model providers for one agent.
 #[derive(Debug, Clone, Copy)]
 pub struct ProviderSource {
