@@ -556,10 +556,18 @@ pub const HARNESSES: &[Harness] = &[
         kind: AgentKind::Cli,
         bins: &["vibe"],
         roots: &[common(".vibe")],
-        app: "",
-        linux_app: "",
+        // Vibe Desktop (Electron, macOS/Windows/Linux) shares ~/.vibe with the
+        // CLI; its macOS bundle is `Vibe.app` and its Linux entry is
+        // `Name=Vibe`. Its own Electron settings are not in config.toml and
+        // are never parsed; the verified macOS and Linux settings folders are
+        // declared as desktop roots below (Windows has no verified path).
+        app: "Vibe",
+        linux_app: "Vibe",
         discontinued: false,
-        desktop_roots: &[],
+        desktop_roots: &[
+            macos("Library/Application Support/le-chat-desktop"),
+            linux(".config/le-chat-desktop"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[

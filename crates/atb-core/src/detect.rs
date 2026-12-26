@@ -822,6 +822,142 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Vibe Desktop is the desktop surface of the single `vibe` row: its macOS
+    /// bundle and Linux `Name=Vibe` entry install it, while a home with only
+    /// the shared `~/.vibe` stays config-only and Windows has no desktop signal.
+    #[test]
+    fn vibe_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("vibe").expect("vibe is a registry agent");
+
+        // Linux: visible desktop entry named Vibe.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-vibe-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("ai.mistral.lechat.desktop.desktop"),
+            "[Desktop Entry]\nName=Vibe\nExec=/nowhere/le-chat-desktop %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("ai.mistral.lechat.desktop.desktop"))
+            );
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/.config/le-chat-desktop");
+            assert!(!desktop.roots[0].label.contains(".vibe"));
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.iter().any(|root| root.path == "~/.vibe"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: config-only ~/.vibe stays config-only. `bins` is redirected to
+        // a missing path only to keep the host PATH out of the test; the real
+        // row still declares `bins: &["vibe"]`.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-vibe-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".vibe")).unwrap();
+        std::fs::write(home.join(".vibe/config.toml"), "").unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        let mut config_only = def.clone();
+        config_only.bins = &["~/.no-such-vibe-bin"];
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&config_only, None, &empty, &apps, Os::Linux);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert_eq!(cli.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_ne!(desktop.state, InstallState::Installed);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // macOS: application bundle Vibe.app.
+        let dir = std::env::temp_dir().join(format!("atb-detect-vibe-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("Vibe.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Vibe</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Vibe"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Vibe.app"))
+            );
+            assert!(desktop.roots.iter().any(|root| {
+                root.path
+                    .ends_with("Library/Application Support/le-chat-desktop")
+            }));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no verified bundle, entry or app-only root is declared.
+        let dir = std::env::temp_dir().join(format!("atb-detect-vibe-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        let mut windows = def.clone();
+        windows.bins = &["~/.no-such-vibe-bin"];
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&windows, None, &empty, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_ne!(desktop.state, InstallState::Installed);
+            assert!(desktop.roots.is_empty());
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn root(exists: bool) -> RootInfo {
         RootInfo {
             path: "~/.thing".into(),

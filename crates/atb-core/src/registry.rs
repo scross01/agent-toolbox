@@ -1765,6 +1765,7 @@ mod tests {
                 "mimocode",
                 "t3code",
                 "unsloth",
+                "vibe",
             ]
         );
         for id in with_desktop {
@@ -1989,6 +1990,86 @@ mod tests {
                 Some(paths::root(raw))
             );
         }
+    }
+
+    /// The Mistral Vibe Desktop app is the desktop surface of the shared
+    /// `vibe` row: the macOS `Vibe.app` bundle and Linux `Name=Vibe` entry
+    /// install it, and its app-only Electron settings folders are desktop
+    /// roots without duplicating `~/.vibe`.
+    #[test]
+    fn vibe_desktop_app_is_declared_on_the_vibe_row() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|def| def.id == "vibe").collect();
+        assert_eq!(rows.len(), 1, "one vibe row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "Mistral Vibe");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.bins.contains(&"vibe"));
+        assert!(!def.discontinued);
+        assert!(
+            !HARNESSES.iter().any(|def| def.id == "vibe-desktop"),
+            "the app must not get a second agent row"
+        );
+        assert_eq!(def.app, "Vibe");
+        assert_eq!(def.linux_app, "Vibe");
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|other| other.app == def.app)
+                .count(),
+            1,
+            "only vibe claims the Vibe bundle"
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|other| other.linux_app == def.linux_app)
+                .count(),
+            1,
+            "only vibe claims the Vibe desktop entry"
+        );
+
+        let shared = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".vibe")
+            .expect("the shared ~/.vibe root stays on the row");
+        assert!(shared.applies_to(Os::Macos));
+        assert!(shared.applies_to(Os::Linux));
+        assert!(shared.applies_to(Os::Windows));
+        assert_eq!(def.roots.len(), 1, "one shared config root");
+
+        let desktop = super::desktop_roots("vibe");
+        assert_eq!(desktop.len(), 2);
+        let expected = [
+            (Os::Macos, "Library/Application Support/le-chat-desktop"),
+            (Os::Linux, ".config/le-chat-desktop"),
+        ];
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing vibe desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            for other in [Os::Macos, Os::Linux, Os::Windows] {
+                if other != os {
+                    assert!(!spec.applies_to(other));
+                }
+            }
+            assert_eq!(
+                crate::platform::resolve_on(spec, os),
+                Some(paths::root(raw))
+            );
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.vibe/config.toml");
+        assert_eq!(source.key, "mcp_servers");
+        assert_eq!(source.owners, ["vibe"]);
     }
 
     /// A global MCP gate names a real agent and config layers under one of its
