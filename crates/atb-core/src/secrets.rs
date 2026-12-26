@@ -741,6 +741,17 @@ static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
             confidence: Confidence::High,
         },
     ),
+    // FreeMilk keeps MCP sign-in tokens and API keys in the macOS Keychain
+    // (IntegrationSecretStore); the integrations file holds no reference syntax
+    // of its own, so a literal in it belongs in the Integrations tab instead.
+    (
+        "freemilk",
+        SecretAdvice {
+            reference: "",
+            store: "FreeMilk's Integrations tab (kept in the macOS Keychain)",
+            confidence: Confidence::High,
+        },
+    ),
 ];
 
 pub fn secret_advice(agent: &str) -> Option<&'static SecretAdvice> {
@@ -1447,6 +1458,17 @@ mod tests {
         assert_eq!(advice.reference, "${NAME}");
         let remediation = secret_remediation(Some("t3code"), "~/.t3/userdata/settings.json");
         assert!(remediation.contains("${NAME}"), "{remediation}");
+    }
+
+    #[test]
+    fn freemilk_advice_points_at_the_integrations_tab() {
+        let advice = secret_advice("freemilk").expect("freemilk advice");
+        assert!(matches!(advice.confidence, Confidence::High));
+        assert_eq!(advice.reference, "");
+        assert!(advice.store.contains("Keychain"), "{}", advice.store);
+        let remediation = secret_remediation(Some("freemilk"), "~/.freemilk.json");
+        assert!(!remediation.contains("${"), "{remediation}");
+        assert!(remediation.contains("Integrations tab"), "{remediation}");
     }
 
     #[test]

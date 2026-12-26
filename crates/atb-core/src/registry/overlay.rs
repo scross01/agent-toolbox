@@ -29,7 +29,7 @@
 //!
 //! [[mcp]]
 //! path = "~/.my-agent/mcp.json"
-//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json
+//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json | freemilk_json
 //! key = "mcpServers"      # empty for a bare server map
 //! owners = ["my-agent"]   # every id must name a registry row
 //! label = "My Agent"      # optional; the first owner's name by default
@@ -987,6 +987,7 @@ fn format_of(raw: &str) -> Option<McpFormat> {
         "yaml_list" => Some(McpFormat::YamlList),
         "hocon" => Some(McpFormat::Hocon),
         "t3_json" => Some(McpFormat::T3Json),
+        "freemilk_json" => Some(McpFormat::FreeMilkJson),
         _ => None,
     }
 }
@@ -1169,7 +1170,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 102);
+        assert_eq!(mcp.len(), 103);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1180,7 +1181,7 @@ mod tests {
                 .chain(SHARED_SKILLS.iter().map(skill_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(skills.len(), 83);
+        assert_eq!(skills.len(), 84);
 
         let providers = assemble_providers();
         assert_eq!(
@@ -1580,6 +1581,22 @@ name = "Demo Again"
             .expect("the overlay t3_json source");
         assert_eq!(source.format, McpFormat::T3Json);
         assert!(source.format.writable_under(source.key));
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_freemilk_json_source() {
+        let merged = with_overlay(
+            "freemilkjson",
+            "[[mcp]]\npath = \"~/.demo/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"t3code\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/integrations.json")
+            .expect("the overlay freemilk_json source");
+        assert_eq!(source.format, McpFormat::FreeMilkJson);
+        assert!(!source.format.writable_under(source.key));
     }
 
     #[test]

@@ -185,6 +185,12 @@ pub fn plan_mcp_toggle(
                 target.file
             )));
         }
+        McpFormat::FreeMilkJson => {
+            return Err(CoreError::Refused(format!(
+                "{} is a FreeMilk integrations list; Agent Toolbox reads it but cannot edit it yet",
+                target.file
+            )));
+        }
         McpFormat::Toml => {
             if let Some(after) =
                 toggle_toml_sequence(&target.before, target.source.key, name, enabled)
@@ -262,6 +268,12 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
         McpFormat::Hocon => {
             return Err(CoreError::Refused(format!(
                 "{} is HOCON; Agent Toolbox reads it but cannot edit it yet",
+                target.file
+            )));
+        }
+        McpFormat::FreeMilkJson => {
+            return Err(CoreError::Refused(format!(
+                "{} is a FreeMilk integrations list; Agent Toolbox reads it but cannot edit it yet",
                 target.file
             )));
         }

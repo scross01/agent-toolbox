@@ -12,8 +12,8 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    Entry, normalise, read_bundles, read_db, read_hocon, read_json, read_nod, read_t3_json,
-    read_toml, read_yaml, read_yaml_list, toml_bool,
+    Entry, normalise, read_bundles, read_db, read_freemilk_json, read_hocon, read_json, read_nod,
+    read_t3_json, read_toml, read_yaml, read_yaml_list, toml_bool,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
@@ -148,6 +148,7 @@ fn read_with(
             McpFormat::YamlList => read_yaml_list(&raw, source.key),
             McpFormat::Hocon => read_hocon(&raw, source.key),
             McpFormat::T3Json => read_t3_json(&raw, source.key),
+            McpFormat::FreeMilkJson => read_freemilk_json(&raw, source.key),
         };
 
         match parsed {
@@ -1193,6 +1194,78 @@ cody.mcpServers {
             );
         });
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A scan reads only the running platform's path, so the FreeMilk test runs
+    /// where its source does.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn freemilk_integrations_are_read_from_pc_integrations() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-freemilk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let path =
+            home.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            r#"[
+  { "id": "1", "name": "Linear", "kind": "mcp_server", "isOn": true,
+    "mcp": { "url": "https://mcp.linear.app/mcp" } },
+  { "id": "2", "name": "Status API", "kind": "http_api" }
+]"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("freemilk"), Some(1));
+            let row = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "freemilk")
+                .expect("the FreeMilk server");
+            assert_eq!(row.name, "Linear");
+            assert_eq!(row.url.as_deref(), Some("https://mcp.linear.app/mcp"));
+            assert_eq!(
+                row.source.file,
+                "~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"
+            );
+            assert!(row.source.line.is_some());
+            assert!(!row.writable, "the integrations list is read-only");
+            assert!(row.redacted.is_empty());
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A file that is not the list FreeMilk writes is unknown, not empty, and
+    /// names the path the user can open.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn freemilk_wrong_shape_is_unrecognised_and_unknown() {
+        let home =
+            std::env::temp_dir().join(format!("atb-mcp-freemilk-shape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let path =
+            home.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{ "not": "a list" }"#).unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let finding = out
+                .findings
+                .iter()
+                .find(|finding| finding.kind == FindingKind::ConfigUnrecognised)
+                .unwrap_or_else(|| panic!("an unrecognised-shape finding: {:?}", out.findings));
+            assert!(
+                finding.detail.contains("integrations.json"),
+                "{}",
+                finding.detail
+            );
+            assert!(out.unknown.iter().any(|id| id == "freemilk"));
+            assert_eq!(out.own_count("freemilk"), None);
+        });
         let _ = std::fs::remove_dir_all(&home);
     }
 

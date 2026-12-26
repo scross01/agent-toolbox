@@ -128,6 +128,7 @@ configuration, so an empty count is correct.
 | devin | no global path documented (`devin plugins install`) | — | none documented | [docs](https://docs.devin.ai/cli/extensibility/plugins/overview.md) |
 | factory | `.factory-plugin/plugin.json`; install directory not documented; `enabledPlugins` in settings | `enabledPlugins` | partial; the install tree is unverified | [docs](https://docs.factory.ai/harness/plugins) |
 | forge | `~/forge/plugins/` (README) / `~/.forge` canonical config; `[plugins]` in `.forge.toml` | — | missing (path needs confirming) | [PR](https://github.com/antinomyhq/forgecode/pull/2919) |
+| freemilk | none | — | none documented | [site](https://www.freemilk.ai) |
 | goose | `~/.config/goose/config.yaml` → `extensions:` map | same | match | [docs](https://github.com/block/goose/blob/main/documentation/docs/guides/config-files.md) |
 | gptme | `plugins.paths` directories; `plugins.enabled` filter | `plugins.enabled` | partial: paths are user-chosen and unchecked | [docs](https://gptme.org/docs/plugins.html) |
 | grok | `~/.grok/plugins/`, marketplace installs below it, `[plugins] paths` | `~/.grok/plugins/` direct children | partial: marketplaces and `paths` are not enumerated | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
@@ -188,6 +189,7 @@ zencoder.
 | devin | `~/.config/devin/config.json` → `hooks`; project `.devin/hooks.v1.json` | the global file | match for the global scope | [docs](https://docs.devin.ai/cli/extensibility/hooks/overview.md) |
 | factory | `~/.factory/hooks.json` (flat) **and** `~/.factory/settings.json` → `hooks` | both | match | [docs](https://docs.factory.ai/harness/hooks) |
 | freebuff | `~/.agents/hooks.json` (Desktop only) | — | missing; outside declared root | [repo](https://github.com/CodebuffAI/freebuff) |
+| freemilk | none | — | none documented | [site](https://www.freemilk.ai) |
 | gptme | `[[hooks.scripts]]` in `~/.config/gptme/config.toml` | — | missing; a different shape from `[[hooks]]` | [docs](https://gptme.org/docs/) |
 | grok | `~/.grok/hooks/*.json` | same | match | [docs](https://docs.grok.com/build/features/hooks) |
 | hanzo | `~/.code/config.toml` → `[[projects."<path>".hooks]]`; docs also say `~/.hanzo/dev/config.toml` | — | missing; conflict / outside root | [docs](https://github.com/hanzoai/dev/blob/master/docs/config.md) |

@@ -4456,4 +4456,51 @@ pub const HARNESSES: &[Harness] = &[
         }],
         hook_owned: &[],
     },
+    // FreeMilk (freemilk.ai, formerly Milq and PhoneCode) is one Mac Catalyst
+    // app whose iPhone build shares the same account; there is no CLI, so
+    // `bins` is empty and detection is the data root and the app bundle. Its
+    // own surfaces (read from the installed app 2.6.0 on 2026-12-26; the
+    // vendor publishes no developer documentation):
+    // - MCP: ~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json
+    //   is a JSON array of integrations; `kind: "mcp_server"` entries are
+    //   remote servers (see McpFormat::FreeMilkJson). Read-only, and no secret
+    //   is in the file: sign-in tokens and API keys live in the macOS Keychain.
+    // - skills: ~/Library/Application Support/FreeMilk/PCSkills holds the
+    //   user's own added skills; the app also reads ~/.claude/skills,
+    //   ~/.codex/skills and ~/.agents/skills behind its own switches, which are
+    //   UserDefaults values and not read here.
+    // - the bundled library ships inside the app bundle
+    //   (Contents/Resources/Skills), outside $HOME, and is not read.
+    // - providers: the FreeMilk account and an optional OpenAI sign-in keep
+    //   their tokens in the Keychain; there is no local provider list.
+    // - no user-level plugin or hook file.
+    Harness {
+        id: "freemilk",
+        name: "FreeMilk",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[macos("Library/Application Support/FreeMilk")],
+        app: "FreeMilk",
+        // Mac and iPhone only; no Linux build is published yet.
+        linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[McpSource {
+            path: macos("~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"),
+            format: McpFormat::FreeMilkJson,
+            key: "",
+            owners: &["freemilk"],
+            label: "FreeMilk",
+        }],
+        skill_owned: &[SkillSource {
+            path: macos("~/Library/Application Support/FreeMilk/PCSkills"),
+            owners: &["freemilk"],
+            label: "FreeMilk",
+        }],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
 ];

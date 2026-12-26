@@ -112,6 +112,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | muse | `~/.config/muse/skills` | flat directory |
 | skills | antigravity-cli | `~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity/skills` (App surface) | flat directories |
 | skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork; Linux Flatpak under `~/.var/app/ai.jan.Jan/data/Jan/data`) | flat directories |
+| skills | freemilk | `~/Library/Application Support/FreeMilk/PCSkills` | flat directory, skills added in the Integrations tab |
 | built-in | minimax | `~/.minimax/.builtin-skills` | flat directory |
 | built-in | augure-cli | `~/.augure/skills/.system` | inside its catalog |
 | built-in | augure-desktop | `~/.augure-desktop/skills/.system` | inside its catalog |
@@ -154,9 +155,9 @@ never *owned*.
 
 | Hub | Recorded readers |
 |---|---|
-| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast |
-| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast |
-| `~/.codex/skills` | cursor, kimi, minimax |
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, freemilk |
+| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast, freemilk |
+| `~/.codex/skills` | cursor, kimi, minimax, freemilk |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
 | `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast |
 | `~/.gemini/config/skills` | antigravity, gemini |
@@ -201,6 +202,7 @@ vendor only documents project-level skills.
 | ollama | `~/.ollama/skills/` (the agent's user skill root, per its bundled skill-creator) | same | match | [source](https://github.com/ollama/ollama/blob/main/agent/skills.go) |
 | freebuff | Desktop reads project `.agents/skills`; global skills sync through the app/cloud | no global directory | unverified | [docs](https://freebuff.com/docs/skills) |
 | freebuff-cli | `~/.agents/skills/`, `~/.claude/skills/` | both | match | [docs](https://freebuff.com/docs/skills) |
+| freemilk | `~/Library/Application Support/FreeMilk/PCSkills/` (skills added in the Integrations tab), plus `~/.claude/skills/`, `~/.codex/skills/` and `~/.agents/skills/` behind its own switches | `PCSkills` as its own source and the three hubs as shared readers | partial: the app's bundled library (game, game3d, ios) ships inside the app bundle, outside `$HOME`, and the per-skill and hub switches are UserDefaults values (`freemilk.skills.uses*`), neither read | [site](https://www.freemilk.ai) |
 | gptme | `~/.config/gptme/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://gptme.org/docs/skills.html) |
 | goose | `~/.agents/skills/`, `~/.claude/skills/`, `.goose/skills/`, platform config skills | all four | match | [docs](https://goose-docs.ai/docs/guides/context-engineering/using-skills/) |
 | grok | `~/.grok/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.cursor/skills/` | own dir, with the hub and Claude recorded as shared readers | partial: the Cursor-compat reader is not recorded | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
@@ -255,6 +257,15 @@ cannot be discovered on disk; a custom folder reaches this scan through
 re-read on every scan.
 
 ## Where discovery diverges
+
+**FreeMilk's own directory and its bundled library.** FreeMilk keeps the
+skills the user added in `~/Library/Application Support/FreeMilk/PCSkills`, and
+reads the three hubs at home level, each behind its own switch in the
+Integrations tab. Its shipped library (`Contents/Resources/Skills/{game,game3d,ios}`)
+is inside the app bundle, outside `$HOME`, so it is not declared; the project
+folders it also reads (`.claude/skills`, `.agents/skills`, `.codex/skills`) are
+out of scope. The vendor publishes no developer documentation; the paths were
+read from the installed app 2.6.0 on 2026-12-26.
 
 **Remaining vendor directories with no source.** Freebuff Desktop's global
 read is unconfirmed (its docs describe project `.agents/skills` and cloud

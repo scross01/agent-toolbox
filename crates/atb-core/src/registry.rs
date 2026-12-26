@@ -39,6 +39,12 @@ pub enum McpFormat {
     /// flat docs-style entry (`{command, args, env}` / `{url, headers}`) T3
     /// accepts on read. Writable: a toggle sets the entry's `enabled` bool.
     T3Json,
+    /// FreeMilk `PCIntegrations/integrations.json`: a JSON **array** of
+    /// integrations (`kind: "mcp_server" | "http_api" | "iphone"`). An MCP
+    /// entry is `{name, isOn, mcp: {url, …}}` and has no server map, so the
+    /// source key is empty and the file is read-only: the editor's
+    /// member-by-name writer cannot address an element of a mixed list.
+    FreeMilkJson,
 }
 
 impl McpFormat {
@@ -56,7 +62,9 @@ impl McpFormat {
         match self {
             McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => true,
             McpFormat::Toml => !key.contains('.'),
-            McpFormat::Yaml | McpFormat::YamlList | McpFormat::Hocon => false,
+            McpFormat::Yaml | McpFormat::YamlList | McpFormat::Hocon | McpFormat::FreeMilkJson => {
+                false
+            }
         }
     }
 }
@@ -380,6 +388,9 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents the hub as one of its default skill folders.
             "raycast",
+            // FreeMilk reads the shared hub and Codex's skills behind its own
+            // switch (freemilk.skills.usesCodexSkills) in its Integrations tab.
+            "freemilk",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -408,6 +419,9 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents this as a default skill folder.
             "raycast",
+            // FreeMilk reads Claude Code's skills behind its
+            // freemilk.skills.usesClaudeSkills switch in its Integrations tab.
+            "freemilk",
         ],
     ),
     (
@@ -415,6 +429,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
         &[
             // Cursor, Kimi and MiniMax Code also scan Codex's skill directory.
             "cursor", "kimi", "minimax",
+            // FreeMilk reads Codex's skills behind freemilk.skills.usesCodexSkills.
+            "freemilk",
         ],
     ),
     ("~/.agent/skills", &["factory", "omp"]),
@@ -1309,7 +1325,7 @@ mod tests {
     fn shared_hubs_keep_their_documented_readers() {
         for reader in [
             "copilot", "warp", "cherry", "junie", "hanzo", "minimax", "tabnine", "rovodev", "zed",
-            "gptme", "jcode", "trae", "grok", "codebuff",
+            "gptme", "jcode", "trae", "grok", "codebuff", "freemilk",
         ] {
             assert!(
                 super::shared_readers("~/.agents/skills").contains(&reader),
@@ -1318,14 +1334,14 @@ mod tests {
         }
         for reader in [
             "cursor", "augment", "warp", "cherry", "kimi", "kilo", "gptme", "minimax", "grok",
-            "codebuff",
+            "codebuff", "freemilk",
         ] {
             assert!(
                 super::shared_readers("~/.claude/skills").contains(&reader),
                 "{reader} reads Claude Code's skills directory"
             );
         }
-        for reader in ["cursor", "kimi", "minimax"] {
+        for reader in ["cursor", "kimi", "minimax", "freemilk"] {
             assert!(
                 super::shared_readers("~/.codex/skills").contains(&reader),
                 "{reader} scans Codex's skills directory"
@@ -1572,6 +1588,61 @@ mod tests {
                 .unwrap_or_else(|| panic!("cody declares {raw}"));
             assert!(matches!(source.format, super::McpFormat::Jsonc));
             assert_eq!(source.path.os, &[os]);
+        }
+    }
+
+    /// FreeMilk: one Mac Catalyst app, an integrations-list MCP file that is
+    /// read-only, one own skill directory, the three skill hubs as readers, and
+    /// no provider source (the Keychain holds the sign-ins).
+    #[test]
+    fn freemilk_row_declares_its_integrations_and_skills() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "freemilk").collect();
+        assert_eq!(rows.len(), 1, "exactly one freemilk row");
+        let def = rows[0];
+        assert_eq!(def.name, "FreeMilk");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert!(def.bins.is_empty(), "FreeMilk ships no CLI binary");
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, "Library/Application Support/FreeMilk");
+        assert_eq!(def.roots[0].os, &[Os::Macos]);
+        assert_eq!(def.app, "FreeMilk");
+        assert_eq!(def.linux_app, "");
+        assert!(!def.discontinued);
+        assert!(def.desktop_roots.is_empty());
+        assert!(def.vendor_mcp_cli.is_none());
+        assert!(def.usage_aliases.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.plugin_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        assert!(!super::discontinued("freemilk"));
+        assert!(!super::queryable("freemilk"));
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(
+            source.path.raw,
+            "~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"
+        );
+        assert_eq!(source.path.os, &[Os::Macos]);
+        assert_eq!(source.format, super::McpFormat::FreeMilkJson);
+        assert_eq!(source.key, "");
+        assert_eq!(source.owners, ["freemilk"]);
+        assert!(!source.format.writable_under(source.key));
+
+        assert_eq!(def.skill_owned.len(), 1);
+        let skills = &def.skill_owned[0];
+        assert_eq!(
+            skills.path.raw,
+            "~/Library/Application Support/FreeMilk/PCSkills"
+        );
+        assert_eq!(skills.path.os, &[Os::Macos]);
+        assert_eq!(skills.owners, ["freemilk"]);
+
+        for hub in ["~/.agents/skills", "~/.claude/skills", "~/.codex/skills"] {
+            assert!(
+                super::shared_readers(hub).contains(&"freemilk"),
+                "freemilk reads {hub}"
+            );
         }
     }
 

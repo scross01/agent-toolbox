@@ -811,6 +811,100 @@ mod tests {
         );
     }
 
+    /// One scratch home with a FreeMilk integration whose URL carries a
+    /// credential, a FreeMilk skill of its own and a hub skill it only reads:
+    /// the row, its provenance, the skills and the redaction all come out of
+    /// one scan, and the token reaches nothing serialised.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_whole_scan_reads_freemilk_integrations_and_skills_without_leaking_a_secret() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-freemilk-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let integrations =
+            root.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        std::fs::create_dir_all(integrations.parent().unwrap()).expect("the FreeMilk directory");
+        std::fs::write(
+            &integrations,
+            r#"[ { "id": "1", "name": "Linear", "kind": "mcp_server", "isOn": true,
+                 "mcp": { "url": "https://user:sk-fixture-freemilk-11223344@mcp.example.invalid/mcp" } } ]"#,
+        )
+        .expect("the FreeMilk integrations file");
+        let own_skill = root.join("Library/Application Support/FreeMilk/PCSkills/demo");
+        std::fs::create_dir_all(&own_skill).expect("the FreeMilk skill directory");
+        std::fs::write(
+            own_skill.join("SKILL.md"),
+            "---\nname: demo\ndescription: FreeMilk fixture\n---\n# Demo\n",
+        )
+        .expect("the FreeMilk skill");
+        let hub_skill = root.join(".agents/skills/shared-demo");
+        std::fs::create_dir_all(&hub_skill).expect("the shared hub skill directory");
+        std::fs::write(
+            hub_skill.join("SKILL.md"),
+            "---\nname: shared-demo\ndescription: shared fixture\n---\n# Shared\n",
+        )
+        .expect("the shared hub skill");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let freemilk = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "freemilk")
+            .expect("the FreeMilk agent row");
+        assert_eq!(freemilk.state, InstallState::Installed);
+        assert_eq!(freemilk.mcp_servers, Some(1));
+        assert_eq!(freemilk.skills, 1, "the copy FreeMilk owns");
+        assert_eq!(freemilk.skills_shared, 1, "the hub skill it only reads");
+
+        let row = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "freemilk")
+            .expect("the FreeMilk MCP row");
+        assert_eq!(row.name, "Linear");
+        assert!(!row.shared);
+        assert_eq!(
+            row.source.file,
+            "~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"
+        );
+        assert!(row.source.line.is_some());
+        assert!(!row.writable);
+        assert!(row.redacted.is_empty());
+
+        let demo = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the FreeMilk skill");
+        assert!(demo.owners.iter().any(|agent| agent == "freemilk"));
+        assert!(
+            demo.copies
+                .iter()
+                .any(|copy| copy.dir.contains("FreeMilk/PCSkills"))
+        );
+        let shared = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "shared-demo")
+            .expect("the shared hub skill");
+        assert!(shared.agents.iter().any(|agent| agent == "freemilk"));
+        assert!(!shared.owners.iter().any(|agent| agent == "freemilk"));
+
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-fixture-freemilk-11223344"),
+            "the fixture token reached the snapshot"
+        );
+    }
+
     #[test]
     fn a_whole_scan_reads_cody_hocon_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(

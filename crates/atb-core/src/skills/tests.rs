@@ -137,6 +137,46 @@ fn a_copilot_app_builtin_skill_is_reported_without_a_copy() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// FreeMilk keeps the skills the user added in its own directory, and reads
+/// the shared hub behind its switch: the first is its copy, the second only
+/// reaches it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_freemilk_skill_is_owned_and_a_hub_skill_is_only_read() {
+    let home = std::env::temp_dir().join(format!("atb-skills-freemilk-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(
+        &home.join("Library/Application Support/FreeMilk/PCSkills/demo"),
+        "demo",
+    );
+    write_skill(&home.join(".agents/skills/shared-demo"), "shared-demo");
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let readout = read_all(&tables);
+        let demo = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the FreeMilk skill");
+        assert!(demo.owners.iter().any(|agent| agent == "freemilk"));
+        let copy = demo
+            .copies
+            .iter()
+            .find(|copy| copy.dir.contains("FreeMilk/PCSkills"))
+            .expect("the PCSkills copy");
+        assert!(copy.dir.starts_with("~/"), "{}", copy.dir);
+
+        let shared = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "shared-demo")
+            .expect("the shared hub skill");
+        assert!(shared.agents.iter().any(|agent| agent == "freemilk"));
+        assert!(!shared.owners.iter().any(|agent| agent == "freemilk"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// A catalog groups skills into category folders and must stop at a skill
 /// root, or an example skill under `references/` would be counted as
 /// installed. A hidden `.system` folder is still walked here; `read_all`
