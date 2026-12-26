@@ -85,6 +85,7 @@ syntax only for a HIGH row.
 | Agent | Where a plaintext credential lands | Documented way to keep it out | Confidence |
 |---|---|---|---|
 | Claude Code | `~/.claude.json` user/local server `env`/`headers` | `${VAR}` / `${VAR:-default}` in command, args, env, url, headers; OAuth for remote; OS keychain for OAuth | HIGH |
+| Claude Desktop | `claude_desktop_config.json` server `env` | literal values in `env` (no `${VAR}` expansion is documented); a Desktop Extension field marked `sensitive` is stored in the OS keychain | HIGH |
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
 | Sourcegraph Cody | `~/.sourcegraph/cody_settings.json` (HOCON) and VS Code `settings.json` `cody.mcpServers` | `${VAR}` / `${?VAR}` in HOCON env/headers | HIGH |
 | T3 Code | `~/.t3/userdata/settings.json` `mcpServers` env/headers | `${NAME}`, `${NAME:-default}` or `${env:NAME}`; a value marked Secret moves to T3 Code's secret store | HIGH |
@@ -146,7 +147,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | augment | `~/.augment/settings.json` → `mcpServers` | same | match | [docs](https://docs.augmentcode.com/cli/integrations) |
 | cherry | `cherrystudio.sqlite` → `mcp_server` table (native or Linux Flatpak) | same | match | [source](https://github.com/CherryHQ/cherry-studio/blob/main/src/main/data/db/schemas/mcpServer.ts) |
 | chatgpt | shares `~/.codex/config.toml` | same, as a shared reader | match | [docs](https://learn.chatgpt.com/docs/customization/overview) |
-| claude | `~/.claude.json` → top-level `mcpServers` (user) and `projects.<path>.mcpServers` (local) | top-level `mcpServers` only | partial: per-project local servers are not read | [docs](https://code.claude.com/docs/en/mcp) |
+| claude | Claude Code: `~/.claude.json` → top-level `mcpServers` (user) and `projects.<path>.mcpServers` (local); Claude Desktop: `claude_desktop_config.json` → `mcpServers` at `~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows) and `~/.config/Claude/` (Linux beta) | Claude Code's top-level `mcpServers` and all three Claude Desktop files | partial: per-project local servers in `~/.claude.json` are not read | [docs](https://code.claude.com/docs/en/mcp), [Desktop](https://code.claude.com/docs/en/desktop-linux), [local servers](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) |
 | cline | CLI `~/.cline/data/settings/cline_mcp_settings.json`; IDE `…/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | both | match | [docs](https://docs.cline.bot/mcp/mcp-overview) |
 | codebuddy | `~/.codebuddy/.mcp.json`, `~/.codebuddy/mcp.json` (deprecated), `~/.codebuddy.json` (legacy) | all three | match | [docs](https://www.codebuddy.ai/docs/cli/mcp) |
 | codebuff | `~/.agents/mcp.json` | the file is read, but codebuff is not recorded as a reader | partial | [docs](https://staging-api.freebuff.com/docs/tips/mcp-servers) |
@@ -250,10 +251,13 @@ shared readers table records the 0.40 behaviour.
 | `~/.cursor/mcp.json` | gptme |
 | `~/.gemini/config/mcp_config.json` | antigravity |
 
-Two documented readers are deliberately not recorded. Oh-My-Pi imports only
-project-level Claude, Codex and OpenCode MCP config (since 19.3.0), never a
-home-directory file. Hanzo's read of `~/.codex/config.toml` is a legacy path
-only, so attributing every Codex server to Hanzo would be worse than omitting it.
+Documented readers are deliberately left out of the table when attributing
+would overstate this build. Oh-My-Pi imports only project-level Claude, Codex
+and OpenCode MCP config (since 19.3.0), never a home-directory file. Hanzo's
+read of `~/.codex/config.toml` is a legacy path only, so attributing every
+Codex server to Hanzo would be worse than omitting it. gptme also documents
+importing Claude Desktop's `claude_desktop_config.json`; those files stay
+attributed to `claude` only here.
 
 ## Where discovery diverges
 
@@ -270,6 +274,15 @@ never zero. The legacy `~/.gemini/settings.json` `mcpServers` map belongs to
 the new binary-only `gemini` row (Gemini CLI), which shares `~/.gemini` without
 declaring a root of its own. `~/.gemini/mcp-server-enablement.json` remains
 unread.
+
+**Claude Code and Claude Desktop are two files on one row.** `~/.claude.json`
+is Claude Code's file; `claude_desktop_config.json` is Claude Desktop's, at
+`~/Library/Application Support/Claude/` (macOS), `%APPDATA%\Claude\` (Windows)
+and `~/.config/Claude/` (Linux beta). Both attribute to `claude`; the Desktop
+file holds the whole-app `mcpServers` map. Claude Desktop does not document
+`${VAR}` expansion, so a plaintext Desktop credential gets Desktop-specific
+advice (no `${VAR}`; Desktop Extensions' sensitive fields use the OS keychain),
+while Claude Code keeps `${VAR}` advice.
 
 **Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
 
@@ -332,7 +345,7 @@ Raycast's custom model providers and skills live in plain files and are read
 
 | Shape | Agents | Reader |
 |---|---|---|
-| JSON server map | Claude, Codex (TOML), Cursor, Copilot, Kimi, Qwen, Augment, Zed, OMP, Pi, Amp, OpenWorker, OpenHands, Command Code, Junie, CodeBuddy, Warp, Jan, MiniMax, Tabnine, Rovo Dev, Zot | `read_json` |
+| JSON server map | Claude Code / Claude Desktop, Codex (TOML), Cursor, Copilot, Kimi, Qwen, Augment, Zed, OMP, Pi, Amp, OpenWorker, OpenHands, Command Code, Junie, CodeBuddy, Warp, Jan, MiniMax, Tabnine, Rovo Dev, Zot | `read_json` |
 | JSONC with comments | OpenCode, Kilo, MiMoCode, Zed, Amp, OpenClaw | `jsonc::parse_jsonc` |
 | Bare server map | AiderDesk | key `""`, with a `servers`/`mcpServers` unwrap |
 | Dotted key | gptme, OpenClaw, ZCode | `jsonc::dotted_get` |
@@ -392,7 +405,10 @@ No MCP configuration was modified to produce this audit.
 Vendor pages, by group:
 
 - Anthropic: [MCP](https://code.claude.com/docs/en/mcp),
-  [MCP quickstart](https://code.claude.com/docs/en/mcp-quickstart)
+  [MCP quickstart](https://code.claude.com/docs/en/mcp-quickstart),
+  [Claude Desktop on Linux](https://code.claude.com/docs/en/desktop-linux),
+  [sensitive Desktop Extension fields](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
+- Model Context Protocol: [local servers](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers)
 - OpenAI: [customization](https://learn.chatgpt.com/docs/customization/overview)
 - Sourcegraph: [Cody](https://sourcegraph.com/docs/cody), [MCP](https://sourcegraph.com/docs/cody/capabilities/agentic-context-fetching)
 - Google: [Antigravity settings](https://antigravity.google/docs/settings/),

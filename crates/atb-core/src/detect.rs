@@ -956,6 +956,161 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Claude Desktop is the desktop surface of the `claude` row: the Linux
+    /// beta entry `Name=Claude`, its `.config/Claude` root and the macOS
+    /// `Claude.app` bundle install it; Windows has no app signal but its
+    /// config root still detects the app.
+    #[test]
+    fn claude_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("claude").expect("claude is a registry agent");
+        // Keep the host PATH out of every case; the real row keeps `claude`.
+        let mut no_bin = def.clone();
+        no_bin.bins = &["~/.no-such-claude-bin"];
+
+        // Linux: visible desktop entry named Claude.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-claude-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("com.anthropic.Claude.desktop"),
+            "[Desktop Entry]\nName=Claude\nExec=/usr/bin/claude-desktop %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("com.anthropic.Claude.desktop"))
+            );
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/.config/Claude");
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert!(cli.roots.iter().any(|root| root.path == "~/.claude"));
+            assert_eq!(agent.state, InstallState::Installed);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: a config-only ~/.config/Claude is the desktop surface's root.
+        let dir = std::env::temp_dir().join(format!(
+            "atb-detect-claude-linux-config-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/Claude")).unwrap();
+        std::fs::write(
+            home.join(".config/Claude/claude_desktop_config.json"),
+            r#"{"mcpServers":{}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/.config/Claude");
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // macOS: application bundle.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-claude-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("Claude.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Claude</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Claude"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Claude.app"))
+            );
+            assert_eq!(desktop.roots.len(), 1);
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with("Library/Application Support/Claude"))
+            );
+            assert!(
+                !desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with(".config/Claude"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no bundle or entry signal; the app data root detects it.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-claude-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("AppData/Roaming/Claude")).unwrap();
+        std::fs::write(
+            home.join("AppData/Roaming/Claude/claude_desktop_config.json"),
+            r#"{"mcpServers":{}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert_eq!(desktop.roots.len(), 1);
+            assert_eq!(desktop.roots[0].path, "~/AppData/Roaming/Claude");
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Vibe Desktop is the desktop surface of the single `vibe` row: its macOS
     /// bundle and Linux `Name=Vibe` entry install it, while a home with only
     /// the shared `~/.vibe` stays config-only and Windows has no desktop signal.

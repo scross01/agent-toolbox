@@ -1169,7 +1169,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 99);
+        assert_eq!(mcp.len(), 102);
 
         let skills = assemble_skills();
         assert_eq!(

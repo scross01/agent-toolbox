@@ -1117,6 +1117,140 @@ mod tests {
         );
     }
 
+    /// Issue #8: Claude Desktop's own MCP file is read on all three platforms
+    /// on the existing `claude` row, and the Linux beta's desktop entry and
+    /// config root give the app a detection signal and declared root.
+    #[test]
+    fn claude_desktop_sources_and_signals_are_declared_on_claude_row() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "claude").collect();
+        assert_eq!(rows.len(), 1, "one claude row");
+        let def = rows[0];
+        assert_eq!(def.name, "Claude Code");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.bins.contains(&"claude"));
+        assert!(!def.discontinued);
+        assert_eq!(def.app, "Claude");
+        assert_eq!(def.linux_app, "Claude");
+        assert!(
+            !HARNESSES.iter().any(|h| h.id == "claude-desktop"),
+            "the Desktop app must not get a second agent row"
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|other| other.app == def.app)
+                .count(),
+            1,
+            "only claude claims the Claude bundle"
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|other| other.linux_app == def.linux_app)
+                .count(),
+            1,
+            "only claude claims the Claude desktop entry"
+        );
+
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".claude");
+        for os in [Os::Macos, Os::Linux, Os::Windows] {
+            assert!(
+                def.roots[0].applies_to(os),
+                "~/.claude applies on {}",
+                os.label()
+            );
+        }
+
+        let desktop: Vec<&str> = def.desktop_roots.iter().map(|root| root.raw).collect();
+        assert_eq!(desktop.len(), 3);
+        let expected = [
+            (Os::Macos, "Library/Application Support/Claude"),
+            (Os::Windows, "AppData/Roaming/Claude"),
+            (Os::Linux, ".config/Claude"),
+        ];
+        for (os, raw) in expected {
+            let spec = def
+                .desktop_roots
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing Claude desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            for other in [Os::Macos, Os::Linux, Os::Windows] {
+                if other != os {
+                    assert!(!spec.applies_to(other));
+                }
+            }
+            assert_eq!(
+                crate::platform::resolve_on(spec, os),
+                Some(paths::root(raw))
+            );
+            assert!(
+                spec.raw != ".claude",
+                "the CLI root and the desktop root are separate"
+            );
+        }
+
+        let owned = def.mcp_owned;
+        assert_eq!(owned.len(), 4);
+        let sources = [
+            (None, "~/.claude.json", "Claude Code"),
+            (
+                Some(Os::Macos),
+                "~/Library/Application Support/Claude/claude_desktop_config.json",
+                "Claude Desktop",
+            ),
+            (
+                Some(Os::Windows),
+                "AppData/Roaming/Claude/claude_desktop_config.json",
+                "Claude Desktop",
+            ),
+            (
+                Some(Os::Linux),
+                "~/.config/Claude/claude_desktop_config.json",
+                "Claude Desktop",
+            ),
+        ];
+        let mut seen: Vec<&str> = Vec::new();
+        for (os, raw, label) in sources {
+            let source = owned
+                .iter()
+                .find(|source| source.path.raw == raw)
+                .unwrap_or_else(|| panic!("claude declares {raw}"));
+            assert_eq!(source.format, super::McpFormat::Json);
+            assert_eq!(source.key, "mcpServers");
+            assert_eq!(source.owners, ["claude"]);
+            assert_eq!(source.label, label);
+            assert!(!seen.contains(&raw), "{raw} declared twice");
+            seen.push(raw);
+            if let Some(os) = os {
+                assert!(
+                    source.path.applies_to(os),
+                    "{raw} applies on {}",
+                    os.label()
+                );
+                for other in [Os::Macos, Os::Linux, Os::Windows] {
+                    if other != os {
+                        assert!(
+                            !source.path.applies_to(other),
+                            "{raw} leaks onto {}",
+                            other.label()
+                        );
+                    }
+                }
+                let file = paths::root(raw);
+                assert!(
+                    declared_roots_of(builtin_tables(), "claude", os)
+                        .into_iter()
+                        .map(paths::root)
+                        .any(|root| file.starts_with(root)),
+                    "{raw} is not under a declared claude root on {}",
+                    os.label()
+                );
+            }
+        }
+    }
+
     /// Both installs are called Freebuff, so the labels have to carry the
     /// surface; otherwise two rows in the list read as the same product twice.
     #[test]

@@ -740,6 +740,77 @@ mod tests {
         assert_eq!(snap.counters.mcp_declarations, snap.mcp.len());
     }
 
+    /// A scan reads only the running platform's path; the other two Desktop
+    /// paths are pinned by the registry test and run in their own platform CI.
+    #[test]
+    fn a_whole_scan_reads_the_current_platforms_claude_desktop_config() {
+        let relative = match crate::platform::Os::current() {
+            crate::platform::Os::Macos => {
+                "Library/Application Support/Claude/claude_desktop_config.json"
+            }
+            crate::platform::Os::Linux => ".config/Claude/claude_desktop_config.json",
+            crate::platform::Os::Windows => "AppData/Roaming/Claude/claude_desktop_config.json",
+        };
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-claude-desktop-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("the Claude Desktop directory");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"desktop-server":{"command":"desktop-runner","args":["--flag"],"env":{"DESKTOP_TOKEN":"sk-fixture-desktop-99001122"}}}}"#,
+        )
+        .expect("the Claude Desktop MCP config");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let row = snap
+            .mcp
+            .iter()
+            .find(|row| row.name == "desktop-server")
+            .expect("the Claude Desktop server row");
+        assert_eq!(row.agent, "claude");
+        assert!(!row.shared);
+        assert!(row.source.file.ends_with(relative), "{}", row.source.file);
+        assert!(row.source.file.starts_with("~/"), "{}", row.source.file);
+        let claude = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "claude")
+            .expect("the claude row");
+        assert_eq!(claude.mcp_servers, Some(1));
+
+        let finding = snap
+            .findings
+            .iter()
+            .find(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .expect("a plaintext secret finding");
+        let remediation = finding.remediation.as_deref().unwrap_or_default();
+        assert!(!remediation.contains("${"), "{remediation}");
+        assert!(
+            remediation.contains("Desktop Extension") || remediation.contains("keychain"),
+            "{remediation}"
+        );
+
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(!serialized.contains("sk-fixture-desktop-99001122"));
+        assert!(
+            snap.mcp.iter().all(|row| row.source.file.starts_with("~/")),
+            "a row came from outside the fixture: {:?}",
+            snap.mcp
+                .iter()
+                .map(|row| &row.source.file)
+                .collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn a_whole_scan_reads_cody_hocon_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(

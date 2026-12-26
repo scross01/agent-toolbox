@@ -50,22 +50,51 @@ pub const HARNESSES: &[Harness] = &[
         bins: &["claude"],
         roots: &[common(".claude")],
         app: "Claude",
-        linux_app: "",
+        // The Linux beta package ships `com.anthropic.Claude.desktop` with
+        // `Name=Claude`; the entry is the Linux desktop install signal.
+        linux_app: "Claude",
         discontinued: false,
-        // Claude Code reads ~/.claude.json; the Claude app has its own file.
+        // Claude Code reads ~/.claude.json; the Claude app keeps its own
+        // config in these platform-specific directories.
         desktop_roots: &[
             macos("Library/Application Support/Claude"),
             windows("AppData/Roaming/Claude"),
+            linux(".config/Claude"),
         ],
         vendor_mcp_cli: Some("claude"),
         usage_aliases: &[],
-        mcp_owned: &[McpSource {
-            path: common("~/.claude.json"),
-            format: McpFormat::Json,
-            key: "mcpServers",
-            owners: &["claude"],
-            label: "Claude Code",
-        }],
+        mcp_owned: &[
+            McpSource {
+                path: common("~/.claude.json"),
+                format: McpFormat::Json,
+                key: "mcpServers",
+                owners: &["claude"],
+                label: "Claude Code",
+            },
+            // Claude Desktop's own file is separate from Claude Code's
+            // ~/.claude.json and lives in the app's data directory.
+            McpSource {
+                path: macos("~/Library/Application Support/Claude/claude_desktop_config.json"),
+                format: McpFormat::Json,
+                key: "mcpServers",
+                owners: &["claude"],
+                label: "Claude Desktop",
+            },
+            McpSource {
+                path: windows("AppData/Roaming/Claude/claude_desktop_config.json"),
+                format: McpFormat::Json,
+                key: "mcpServers",
+                owners: &["claude"],
+                label: "Claude Desktop",
+            },
+            McpSource {
+                path: linux("~/.config/Claude/claude_desktop_config.json"),
+                format: McpFormat::Json,
+                key: "mcpServers",
+                owners: &["claude"],
+                label: "Claude Desktop",
+            },
+        ],
         skill_owned: &[
             // Claude Code's own directory, also loaded by tools with Claude compatibility:
             // OpenCode, Crush, Goose, Amp, Unsloth and the Freebuff CLI read it directly.

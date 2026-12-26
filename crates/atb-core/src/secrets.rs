@@ -497,6 +497,29 @@ pub enum Confidence {
     Low,
 }
 
+/// Claude Desktop's `claude_desktop_config.json` does not document `${VAR}`
+/// expansion; its Desktop Extensions store fields marked `sensitive` in the
+/// OS keychain.
+static CLAUDE_DESKTOP_ADVICE: SecretAdvice = SecretAdvice {
+    reference: "",
+    store: "a Claude Desktop Extension field marked sensitive (stored in your OS keychain)",
+    confidence: Confidence::High,
+};
+
+/// Advice for one file when an agent has two client surfaces with different
+/// secret syntax. Claude Code (the `claude` row's default) expands `${VAR}`
+/// in `~/.claude.json`; Claude Desktop's `claude_desktop_config.json` does
+/// not, so it gets its own advice. Match the file name, not the directory:
+/// the three platforms put the same name in different roots.
+fn source_advice(agent: &str, file: &str) -> Option<&'static SecretAdvice> {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    if agent == "claude" && name == "claude_desktop_config.json" {
+        Some(&CLAUDE_DESKTOP_ADVICE)
+    } else {
+        None
+    }
+}
+
 /// Keyed by registry agent id. A grouped row is repeated for each id it
 /// covers. Anything absent gets the generic advice: never guess a syntax.
 static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
@@ -731,7 +754,7 @@ pub fn secret_advice(agent: &str) -> Option<&'static SecretAdvice> {
 /// value, a fragment of it, or its length.
 pub fn secret_remediation(agent: Option<&str>, file: &str) -> String {
     let mut text = String::from("Rotate this credential first: it has been on disk in plaintext.");
-    match agent.and_then(secret_advice) {
+    match agent.and_then(|id| source_advice(id, file).or_else(|| secret_advice(id))) {
         Some(advice)
             if advice.confidence == Confidence::High && !advice.reference.is_empty() =>
         {
@@ -1436,5 +1459,26 @@ mod tests {
         let zcode = secret_remediation(Some("zcode"), "~/.zcode/cli/config.json");
         assert!(zcode.starts_with("Rotate this credential first"));
         assert!(!zcode.contains("${"), "a LOW row claims no syntax: {zcode}");
+    }
+
+    #[test]
+    fn claude_desktop_advice_does_not_recommend_var_expansion() {
+        for file in [
+            "~/Library/Application Support/Claude/claude_desktop_config.json",
+            "~/.config/Claude/claude_desktop_config.json",
+            "~\\AppData\\Roaming\\Claude\\claude_desktop_config.json",
+        ] {
+            let remediation = secret_remediation(Some("claude"), file);
+            assert!(remediation.starts_with("Rotate this credential first"));
+            assert!(!remediation.contains("${"), "{file}: {remediation}");
+            assert!(remediation.contains("Desktop Extension"), "{remediation}");
+            assert!(remediation.contains("OS keychain"), "{remediation}");
+        }
+
+        let code = secret_remediation(Some("claude"), "~/.claude.json");
+        assert!(
+            code.contains("${VAR}"),
+            "Claude Code keeps its reference: {code}"
+        );
     }
 }
