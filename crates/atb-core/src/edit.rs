@@ -163,7 +163,7 @@ pub fn plan_mcp_toggle(
     let after = match target.source.format {
         // Splice only the `enabled` member; the entry keeps its own line
         // breaks, ordering and indentation, so the diff is one line.
-        McpFormat::Json | McpFormat::Jsonc => jsonc::upsert_nested_member(
+        McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => jsonc::upsert_nested_member(
             &target.before,
             target.source.key,
             name,
@@ -249,7 +249,7 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
     let target = locate(agent_id, name, file, "remove")?;
 
     let after = match target.source.format {
-        McpFormat::Json | McpFormat::Jsonc => {
+        McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => {
             jsonc::remove_nested_member(&target.before, target.source.key, name)
                 .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
         }
@@ -799,6 +799,45 @@ mod tests {
             assert!(after.contains(r#""enabled":true"#), "{after}");
             assert!(after.contains(r#""servers""#), "{after}");
             assert!(after.contains(r#""timeout""#), "{after}");
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// T3 Code saves each server as `{enabled, transport}` under `mcpServers`;
+    /// a toggle writes the entry's `enabled` bool and a delete removes only the
+    /// named entry.
+    #[test]
+    fn a_t3_settings_toggle_and_delete_edit_the_saved_transport_entry() {
+        let home = scratch("t3-settings");
+        std::fs::create_dir_all(home.join(".t3/userdata")).expect("t3 dir");
+        let file = home.join(".t3/userdata/settings.json");
+        std::fs::write(
+            &file,
+            r#"{"mcpServers":{"supabase":{"enabled":true,"transport":{"type":"stdio","command":"npx","args":["supabase-mcp"]}},"linear":{"enabled":true,"transport":{"type":"http","url":"https://mcp.linear.app/mcp"}}}}"#,
+        )
+        .expect("the T3 settings file");
+        crate::paths::with_home(&home, || {
+            let toggle = plan_mcp_toggle(
+                "t3code",
+                "supabase",
+                Some("~/.t3/userdata/settings.json"),
+                false,
+            )
+            .expect("the T3 entry is editable");
+            let crate::write::PlanBody::Text { after, .. } = &toggle.body else {
+                panic!("a text plan");
+            };
+            assert!(after.contains(r#""enabled":false"#), "{after}");
+            assert!(after.contains(r#""transport""#), "{after}");
+            assert!(after.contains(r#""linear""#), "{after}");
+
+            let delete = plan_mcp_delete("t3code", "linear", Some("~/.t3/userdata/settings.json"))
+                .expect("the T3 entry is removable");
+            let crate::write::PlanBody::Text { after, .. } = &delete.body else {
+                panic!("a text plan");
+            };
+            assert!(!after.contains(r#""linear""#), "{after}");
+            assert!(after.contains(r#""supabase""#), "{after}");
         });
         let _ = std::fs::remove_dir_all(&home);
     }

@@ -34,6 +34,11 @@ pub enum McpFormat {
     YamlList,
     /// HOCON, a JSON superset; read-only (Typesafe Config syntax).
     Hocon,
+    /// T3 Code `settings.json`: `mcpServers` entries saved as
+    /// `{enabled, transport: {type: "stdio" | "http", ...}}`, and also the
+    /// flat docs-style entry (`{command, args, env}` / `{url, headers}`) T3
+    /// accepts on read. Writable: a toggle sets the entry's `enabled` bool.
+    T3Json,
 }
 
 impl McpFormat {
@@ -49,7 +54,7 @@ impl McpFormat {
             return false;
         }
         match self {
-            McpFormat::Json | McpFormat::Jsonc => true,
+            McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => true,
             McpFormat::Toml => !key.contains('.'),
             McpFormat::Yaml | McpFormat::YamlList | McpFormat::Hocon => false,
         }
@@ -1268,6 +1273,65 @@ mod tests {
     /// hide a Cody row with no `~/.sourcegraph` directory is
     /// `discontinued: true` (pinned by detect's discontinued-row test).
     #[test]
+    fn t3code_row_declares_settings_mcp_and_desktop_signals() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "t3code").collect();
+        assert_eq!(rows.len(), 1, "exactly one t3code row");
+        let def = rows[0];
+        assert_eq!(def.name, "T3 Code");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert!(def.bins.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".t3");
+        assert!(def.roots[0].applies_to(Os::Macos));
+        assert!(def.roots[0].applies_to(Os::Linux));
+        assert!(def.roots[0].applies_to(Os::Windows));
+        assert_eq!(def.app, "T3 Code (Beta)");
+        assert_eq!(def.linux_app, "T3 Code (Beta)");
+        assert!(!def.discontinued);
+        assert_eq!(def.desktop_roots.len(), 2);
+        let desktop: Vec<&str> = def.desktop_roots.iter().map(|root| root.raw).collect();
+        assert_eq!(
+            desktop,
+            [
+                "Library/Application Support/t3code-v2",
+                "Library/Application Support/T3 Code (Beta)",
+            ]
+        );
+        for root in def.desktop_roots {
+            assert!(root.applies_to(Os::Macos));
+            assert!(!root.applies_to(Os::Linux));
+            assert!(!root.applies_to(Os::Windows));
+        }
+        assert!(def.vendor_mcp_cli.is_none());
+        assert!(def.usage_aliases.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.plugin_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        assert!(!super::discontinued("t3code"));
+        assert!(!super::queryable("t3code"));
+        for hub in [
+            "~/.agents/skills",
+            "~/.claude/skills",
+            "~/.gemini/config/skills",
+        ] {
+            assert!(!super::shared_readers(hub).contains(&"t3code"), "{hub}");
+        }
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.t3/userdata/settings.json");
+        assert!(source.path.applies_to(Os::Macos));
+        assert!(source.path.applies_to(Os::Linux));
+        assert!(source.path.applies_to(Os::Windows));
+        assert_eq!(source.format, super::McpFormat::T3Json);
+        assert_eq!(source.key, "mcpServers");
+        assert_eq!(source.owners, ["t3code"]);
+        assert_eq!(source.label, "T3 Code");
+        assert!(source.format.writable_under(source.key));
+    }
+
+    #[test]
     fn cody_row_declares_documented_mcp_and_is_not_discontinued_yet() {
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "cody").collect();
         assert_eq!(rows.len(), 1, "exactly one cody row");
@@ -1644,6 +1708,7 @@ mod tests {
                 "jan",
                 "kilo",
                 "mimocode",
+                "t3code",
                 "unsloth",
             ]
         );

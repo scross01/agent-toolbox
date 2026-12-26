@@ -156,7 +156,7 @@ configuration, so an empty count is correct.
 No documented user-level plugin surface (a missing row is correct): aider,
 augment, chatgpt, cherry, codebuff, continue, devin, freebuff, freebuff-cli,
 hanzo, iflow, jcode, kimi, kiro, nod, ollama, openhands, openworker,
-poolside, roocode, rovodev, trae, unsloth, warp, windsurf, zed,
+poolside, roocode, rovodev, t3code, trae, unsloth, warp, windsurf, zed,
 zencoder.
 
 ## Hooks
@@ -220,7 +220,7 @@ zencoder.
 No documented user-level hook surface (a missing row is correct): aider,
 amp, augure-desktop, chatgpt, cherry, codebuff, deepseek-harness, forge,
 freebuff-cli, goose, kilo, nod, ollama, opencode, openworker, pi, roocode,
-trae, unsloth, warp, zcode, zed, zencoder, zot.
+t3code, trae, unsloth, warp, zcode, zed, zencoder, zot.
 
 ## Where discovery diverges
 

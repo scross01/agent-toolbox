@@ -710,6 +710,14 @@ static SECRET_ADVICE: &[(&str, SecretAdvice)] = &[
             confidence: Confidence::High,
         },
     ),
+    (
+        "t3code",
+        SecretAdvice {
+            reference: "${NAME}",
+            store: "the T3 Code secret store",
+            confidence: Confidence::High,
+        },
+    ),
 ];
 
 pub fn secret_advice(agent: &str) -> Option<&'static SecretAdvice> {
@@ -1407,6 +1415,15 @@ mod tests {
         assert_eq!(advice.reference, "${VAR}");
         let remediation = secret_remediation(Some("cody"), "~/.sourcegraph/cody_settings.json");
         assert!(remediation.contains("${VAR}"), "{remediation}");
+    }
+
+    #[test]
+    fn t3code_advice_uses_an_environment_reference() {
+        let advice = secret_advice("t3code").expect("t3code advice");
+        assert!(matches!(advice.confidence, Confidence::High));
+        assert_eq!(advice.reference, "${NAME}");
+        let remediation = secret_remediation(Some("t3code"), "~/.t3/userdata/settings.json");
+        assert!(remediation.contains("${NAME}"), "{remediation}");
     }
 
     #[test]

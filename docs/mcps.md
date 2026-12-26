@@ -87,6 +87,7 @@ syntax only for a HIGH row.
 | Claude Code | `~/.claude.json` user/local server `env`/`headers` | `${VAR}` / `${VAR:-default}` in command, args, env, url, headers; OAuth for remote; OS keychain for OAuth | HIGH |
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
 | Sourcegraph Cody | `~/.sourcegraph/cody_settings.json` (HOCON) and VS Code `settings.json` `cody.mcpServers` | `${VAR}` / `${?VAR}` in HOCON env/headers | HIGH |
+| T3 Code | `~/.t3/userdata/settings.json` `mcpServers` env/headers | `${NAME}`, `${NAME:-default}` or `${env:NAME}`; a value marked Secret moves to T3 Code's secret store | HIGH |
 | Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
 | GitHub Copilot (CLI and app) | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
 | VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads from the deprecated Local harness (profile `mcp.json` files are not read); the Copilot harness uses `~/.copilot/mcp-config.json`, read under the `copilot` row | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
@@ -190,6 +191,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | roocode | VS Code `…/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | same | match; project `.roo/mcp.json` is out of scope | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/mcp.json` → `mcpServers` | same | match | [docs](https://support.atlassian.com/rovo/docs/connect-to-an-mcp-server-in-rovo-dev-cli/) |
 | smallcode | `~/.config/smallcode/mcp.json` | same | match | [repo](https://github.com/Doorman11991/smallcode) |
+| t3code | `~/.t3/userdata/settings.json` → `mcpServers` (saved transport shape or flat docs shape) | same; `projectSettingsOverrides` is project-scoped and not read | match | [docs](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md) |
 | tabnine | `~/.tabnine/agent/settings.json` → `mcpServers` | same | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-agent/mcp-intro-and-setup/mcp-server-config) |
 | trae | `~/.trae/mcp.json` → `mcpServers` | same | match | [docs](https://docs.trae.ai/ide/mcp-server-install-links) |
 | unsloth | `studio.db` MCP server table | none | missing | [PR](https://github.com/unslothai/unsloth/pull/5750) |
@@ -263,6 +265,8 @@ agent. The IDE's legacy `~/.gemini/antigravity/mcp_config.json` and
 
 **Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
 
+**T3 Code's saved transport shape.** T3 Code's saved `mcpServers` entries use a `{enabled, transport}` shape (env/headers are arrays of `{name, value, sensitive, valueRedacted}` and secrets are replaced by empty redacted values), while the docs' flat `{command, args, env}` / `{url, headers}` shape is also accepted on read; `read_t3_json` handles both. Per-project `projectSettingsOverrides.<projectId>.mcpServers` is out of scope, and T3's credential store `~/.t3/userdata/secrets/` is never read.
+
 **Remaining vendor files with no source.** Unsloth keeps servers in
 `studio.db`, and its table was not present in the audit machine's database, so
 nothing is declared. Command Code's inline `mcp.servers` is an array, which the
@@ -331,6 +335,7 @@ Raycast's custom model providers and skills live in plain files and are read
 | PostgreSQL table | Nod | `read_nod`, loopback query while running |
 | Managed bundles | Freebuff Desktop | `read_bundles` |
 | HOCON server map | Sourcegraph Cody | `read_hocon` |
+| T3 transport or flat JSON | T3 Code | `read_t3_json` |
 
 Still absent:
 

@@ -560,6 +560,127 @@ pub(super) fn read_hocon(raw: &str, key: &str) -> Result<Read, String> {
     read_json_value(&value, key)
 }
 
+/// T3 Code's `settings.json` `mcpServers` map. Entries are saved as
+/// `{enabled, transport: {type: "stdio" | "http", ...}}`; the docs' flat
+/// `{command, args, env}` / `{url, headers}` shape is also accepted on read.
+pub(super) fn read_t3_json(raw: &str, key: &str) -> Result<Read, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    read_t3_value(&value, key)
+}
+
+fn read_t3_value(value: &serde_json::Value, key: &str) -> Result<Read, String> {
+    let Some(found) = json_key(value, key) else {
+        return Ok(Read::absent());
+    };
+    let Some(map) = found.as_object() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a mapping of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (name, entry) in map {
+        if !entry.is_object() {
+            read.unrecognised
+                .push(format!("`{name}` is not a mapping of server settings"));
+            continue;
+        }
+        if let Some(transport) = entry.get("transport") {
+            let Some(transport) = transport.as_object() else {
+                read.unrecognised.push(format!(
+                    "`{name}`: `transport` is present but not a mapping"
+                ));
+                continue;
+            };
+            match entry_from_t3_transport(entry, transport) {
+                Some(parsed) => read.rows.push((name.clone(), parsed)),
+                None => read
+                    .unrecognised
+                    .push(format!("`{name}`: transport type is not stdio or http")),
+            }
+            continue;
+        }
+        read.rows.push((name.clone(), entry_from_json(entry)));
+        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
+    }
+    Ok(read)
+}
+
+fn t3_variables(value: &serde_json::Value, target: &mut BTreeMap<String, String>) {
+    if let Some(map) = value.as_object() {
+        for (name, value) in map {
+            target.insert(name.clone(), json_scalar(value));
+        }
+        return;
+    }
+    if let Some(items) = value.as_array() {
+        for item in items {
+            let Some(obj) = item.as_object() else {
+                continue;
+            };
+            let Some(name) = obj.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            // A redacted secret is an empty value with `valueRedacted: true`;
+            // the secret itself is not on disk, so the row keeps the empty
+            // string and never invents a value.
+            let value = obj.get("value").map(json_scalar).unwrap_or_default();
+            target.insert(name.to_string(), value);
+        }
+    }
+}
+
+fn entry_from_t3_transport(
+    entry: &serde_json::Value,
+    transport: &Map<String, serde_json::Value>,
+) -> Option<Entry> {
+    let kind = transport.get("type").and_then(Value::as_str)?;
+    let mut e = Entry::new();
+    e.enabled = match entry.get("enabled").and_then(Value::as_bool) {
+        Some(enabled) => enabled,
+        None => !entry
+            .get("disabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    match kind {
+        "stdio" => {
+            e.command = match transport.get("command") {
+                Some(Value::String(command)) => Some(command.clone()),
+                Some(Value::Array(items)) => {
+                    let mut it = items.iter();
+                    let command = it.next().and_then(Value::as_str).map(str::to_string);
+                    e.args = it.filter_map(|v| v.as_str().map(str::to_string)).collect();
+                    command
+                }
+                _ => None,
+            };
+            if let Some(args) = transport.get("args").and_then(Value::as_array) {
+                e.args
+                    .extend(args.iter().filter_map(|v| v.as_str().map(str::to_string)));
+            }
+            if let Some(env) = transport.get("env") {
+                t3_variables(env, &mut e.env);
+            }
+            e.transport = Some(Transport::Stdio);
+        }
+        "http" => {
+            e.url = transport
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(headers) = transport.get("headers") {
+                t3_variables(headers, &mut e.headers);
+            }
+            e.transport = Some(Transport::Http);
+        }
+        _ => return None,
+    }
+    Some(e)
+}
+
 fn read_json_value(value: &serde_json::Value, key: &str) -> Result<Read, String> {
     // An empty key means the file is the server map itself (AiderDesk), so the
     // root object is read instead of a member of it.
@@ -1458,6 +1579,84 @@ mod tests {
         assert!(read.unrecognised.is_empty());
 
         assert!(read_hocon("{ cody.mcpServers = { broken = ", "cody.mcpServers").is_err());
+    }
+
+    #[test]
+    fn read_t3_json_reads_saved_transport_and_flat_shapes() {
+        let raw = r#"{
+            "mcpServers": {
+                "supabase": {
+                    "enabled": true,
+                    "transport": {
+                        "type": "stdio",
+                        "command": "npx",
+                        "args": ["-y", "supabase-mcp"],
+                        "env": [
+                            { "name": "SUPABASE_TOKEN", "value": "", "sensitive": true, "valueRedacted": true }
+                        ]
+                    }
+                },
+                "linear": {
+                    "enabled": false,
+                    "transport": {
+                        "type": "http",
+                        "url": "https://mcp.linear.app/mcp",
+                        "headers": [{ "name": "Authorization", "value": "Bearer ${LINEAR_TOKEN}", "sensitive": true }],
+                        "oauth": { "callbackPort": 47653 }
+                    }
+                },
+                "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] }
+            },
+            "projectSettingsOverrides": {
+                "project-1": { "mcpServers": { "ignored": { "command": "nope" } } }
+            }
+        }"#;
+        let read = read_t3_json(raw, "mcpServers").expect("valid T3 settings");
+        let by_name = |name: &str| {
+            read.rows
+                .iter()
+                .find(|(row, _)| row == name)
+                .map(|(_, entry)| entry)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        assert_eq!(read.rows.len(), 3);
+        assert!(read.rows.iter().all(|(name, _)| name != "ignored"));
+        let supabase = by_name("supabase");
+        assert!(supabase.enabled);
+        assert_eq!(supabase.command.as_deref(), Some("npx"));
+        assert_eq!(supabase.args, ["-y", "supabase-mcp"]);
+        assert_eq!(
+            supabase.env.get("SUPABASE_TOKEN").map(String::as_str),
+            Some("")
+        );
+        assert_eq!(supabase.transport, Some(Transport::Stdio));
+        let linear = by_name("linear");
+        assert!(!linear.enabled);
+        assert_eq!(linear.url.as_deref(), Some("https://mcp.linear.app/mcp"));
+        assert_eq!(
+            linear.headers.get("Authorization").map(String::as_str),
+            Some("Bearer ${LINEAR_TOKEN}")
+        );
+        assert_eq!(linear.transport, Some(Transport::Http));
+        let playwright = by_name("playwright");
+        assert_eq!(playwright.command.as_deref(), Some("npx"));
+        assert_eq!(playwright.args, ["@playwright/mcp@latest"]);
+        assert!(read.unrecognised.is_empty());
+
+        assert!(
+            read_t3_json(r#"{ "mcpServers": [] }"#, "mcpServers")
+                .expect("empty shape")
+                .rows
+                .is_empty()
+        );
+        assert!(
+            read_t3_json(r#"{ "mcpServers": 3 }"#, "mcpServers")
+                .expect("wrong shape")
+                .unrecognised
+                .iter()
+                .any(|message| message.contains("not a mapping"))
+        );
+        assert!(read_t3_json("{ \"mcpServers\": ", "mcpServers").is_err());
     }
 
     /// The raw value is in hand when the label is made, and only the label

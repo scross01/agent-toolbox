@@ -227,6 +227,7 @@ vendor only documents project-level skills.
 | roocode | `~/.roo/skills/`, `~/.agents/skills/` | both | match | [docs](https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo) |
 | rovodev | `~/.rovodev/skills/`, `~/.agents/skills/` | both | match | [docs](https://support.atlassian.com/rovo/docs/extend-rovo-dev-cli-with-agent-skills/) |
 | smallcode | `~/.smallcode/skills/`, `~/.config/smallcode/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all four | match | [repo](https://github.com/Doorman11991/smallcode) |
+| t3code | none of its own; hosted provider CLIs (Claude, Codex, OpenCode, …) load their own skills | — | none documented; `settings.json` `disabledSkills` hides named skills from provider sessions and is not read | [docs](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md) |
 | tabnine | `~/.tabnine/agent/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/agent-skills) |
 | trae | `~/.trae/skills/`; `~/.trae-cn/skills/` (China build); `~/.agents/skills` when enabled | all three | match | [docs](https://docs.trae.cn/ide_skills) |
 | unsloth | skills stored in `studio.db` | none | unknown: a database surface, not a directory | [docs](https://unsloth.ai/docs/basics/mcp) |
