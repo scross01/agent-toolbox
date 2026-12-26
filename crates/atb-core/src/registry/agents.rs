@@ -4260,8 +4260,9 @@ pub const HARNESSES: &[Harness] = &[
     // the Paseo app bundle / Linux `Name=Paseo` entry. Paseo hosts other agents
     // whose own files keep their owners. Its own surfaces:
     // - plugins: ~/.paseo/config.json `plugins` map, gated by `pluginsEnabled`
-    // - skills: shared hubs ~/.agents/skills, ~/.claude/skills and
-    //   ~/.gemini/config/skills (see SHARED_READERS)
+    // - skills: no user skill source; Paseo installs its bundled orchestration
+    //   skills into hosted agents' hubs (~/.agents/skills, ~/.claude/skills,
+    //   ~/.gemini/config/skills) and does not read user skills there
     // - no user-level MCP server list, hooks (plugin code only), or provider
     //   source (hosted agents keep their credentials).
     Harness {

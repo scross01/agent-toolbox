@@ -91,7 +91,7 @@ Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or
 | gptme | macOS, Linux | supported | supported | supported | experimental | unknown | read-only | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | openclaw | macOS, Linux, Windows | supported | supported | supported | unknown | unknown | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | raycast | macOS, Linux, Windows | opaque | supported | supported | unknown | unsupported | read-only | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
-| paseo | macOS, Linux, Windows | unsupported | experimental | unknown | supported | unsupported | none | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
+| paseo | macOS, Linux, Windows | unsupported | unsupported | unknown | supported | unsupported | none | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 <!-- agents:end -->
 
 ## Platform exceptions
@@ -109,7 +109,7 @@ Platforms list where the registry row declares roots or install signals; source-
 - The GitHub Copilot app is the desktop surface of the single `copilot` row; its bundled `app-skills/` path is unverified on macOS, and its app-only BYOK providers and WebView settings are opaque and not read.
 - VS Code shares the Copilot harness files under `~/.copilot`, which stay owned by `copilot`; the `vscode` row owns only its own MCP and provider files and `~/.vscode/agent-plugins/installed.json`. Its Local harness is deprecated and not read.
 - Sourcegraph Cody reaches EOL on 31 January 2027; its row is active today, and on 1 February 2027 `discontinued: true` will make a scan report it only while `~/.sourcegraph` exists. Its MCP stores are `~/.sourcegraph/cody_settings.json` (HOCON, read-only) and VS Code user `settings.json` `cody.mcpServers` (JSONC); it has no documented user skills, plugins or hooks, and its Sourcegraph auth lives in OS secure storage or env vars, so providers are unknown. Cody is distinct from Amp.
-- Paseo's desktop app, CLI/daemon and mobile client share `~/.paseo`, so there is one `paseo` row (`Paseo.app` on macOS, `Name=Paseo` on Linux). Its `~/.paseo/config.json` `plugins` map is read with its `pluginsEnabled` master switch; the shared skill hubs are recorded as readers, while `agents.skills.selection` is not read; it documents no user-level MCP client list or hook file; provider credentials stay with the hosted agents, so providers are unknown.
+- Paseo's desktop app, CLI/daemon and mobile client share `~/.paseo`, so there is one `paseo` row (`Paseo.app` on macOS, `Name=Paseo` on Linux). Its `~/.paseo/config.json` `plugins` map is read with its `pluginsEnabled` master switch; it does not read user skills (it installs its bundled orchestration skills into hosted agents' hubs), documents no user-level MCP client list or hook file, and keeps provider credentials with the hosted agents, so providers are unknown.
 
 ## Overlays and community provenance
 

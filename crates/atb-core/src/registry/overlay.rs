@@ -42,7 +42,8 @@
 //! path = "~/.my-agent/plugins.json"
 //! format = "json_array"  # json_array | json_map | toml_table | toml_array |
 //!                        # yaml_map | yaml_allow_list | toml_allow_list |
-//!                        # directory | nested_directory | vscode_installed
+//!                        # directory | nested_directory | vscode_installed |
+//!                        # paseo_json
 //! keys = ["plugins"]      # or one `key`
 //! disabled_keys = []      # allow-list formats only
 //! ignore = []             # directory children that are not plugins

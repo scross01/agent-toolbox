@@ -373,8 +373,6 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents the hub as one of its default skill folders.
             "raycast",
-            // Paseo derives installed skill state from the shared hubs.
-            "paseo",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -403,8 +401,6 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents this as a default skill folder.
             "raycast",
-            // Paseo derives installed skill state from the shared hubs.
-            "paseo",
         ],
     ),
     (
@@ -421,7 +417,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
     ),
     // The Antigravity App, IDE and CLI share this personal customization
     // folder; the CLI owns the sources, the IDE reads them too.
-    ("~/.gemini/config/skills", &["antigravity", "paseo"]),
+    ("~/.gemini/config/skills", &["antigravity"]),
     ("~/.gemini/config/mcp_config.json", &["antigravity"]),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
@@ -1337,7 +1333,7 @@ mod tests {
     }
 
     #[test]
-    fn paseo_row_declares_config_plugins_and_shared_skill_readers() {
+    fn paseo_row_declares_config_plugins_and_no_shared_skill_readers() {
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "paseo").collect();
         assert_eq!(rows.len(), 1, "exactly one paseo row");
         let def = rows[0];
@@ -1372,14 +1368,17 @@ mod tests {
         assert!(plugin.path.applies_to(Os::Linux));
         assert!(plugin.path.applies_to(Os::Windows));
 
+        // Paseo installs its bundled orchestration skills into hosted agents'
+        // hubs; it does not read user skills there.
         for hub in [
             "~/.agents/skills",
             "~/.claude/skills",
             "~/.gemini/config/skills",
+            "~/.codex/skills",
         ] {
             assert!(
-                super::shared_readers(hub).contains(&"paseo"),
-                "paseo reads {hub}"
+                !super::shared_readers(hub).contains(&"paseo"),
+                "paseo is not a reader of {hub}"
             );
         }
     }

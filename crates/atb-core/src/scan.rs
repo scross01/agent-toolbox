@@ -797,7 +797,7 @@ cody.mcpServers {
     }
 
     #[test]
-    fn a_whole_scan_reads_paseo_config_and_shared_skills_without_leaking_a_secret() {
+    fn a_whole_scan_reads_paseo_config_without_shared_skill_attribution_or_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
             "atb-scan-paseo-{}-{}",
             std::process::id(),
@@ -845,14 +845,16 @@ cody.mcpServers {
             .find(|plugin| plugin.agent == "paseo")
             .expect("the Paseo plugin row");
         assert_eq!(plugin.source.file, "~/.paseo/config.json");
+        // Paseo installs bundled skills into this hub for hosted agents; it does
+        // not read user skills there, so it must not be attributed to the row.
         let skill = snap
             .skills
             .iter()
             .find(|skill| skill.name == "fixture-skill")
             .expect("the shared skill");
         assert!(
-            skill.agents.contains(&"paseo".to_string()),
-            "paseo is a shared reader of the skill: {:?}",
+            !skill.agents.contains(&"paseo".to_string()),
+            "paseo is not a reader of the skill: {:?}",
             skill.agents
         );
         let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
