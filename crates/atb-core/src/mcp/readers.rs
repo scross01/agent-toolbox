@@ -594,7 +594,7 @@ fn read_t3_value(value: &serde_json::Value, key: &str) -> Result<Read, String> {
                 ));
                 continue;
             };
-            match entry_from_t3_transport(entry, transport) {
+            match entry_from_t3_transport(name, entry, transport, &mut read.unrecognised) {
                 Some(parsed) => read.rows.push((name.clone(), parsed)),
                 None => read
                     .unrecognised
@@ -608,33 +608,64 @@ fn read_t3_value(value: &serde_json::Value, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
-fn t3_variables(value: &serde_json::Value, target: &mut BTreeMap<String, String>) {
+fn t3_variables(
+    server: &str,
+    field: &str,
+    value: &serde_json::Value,
+    target: &mut BTreeMap<String, String>,
+    marks: &mut BTreeMap<String, Mark>,
+    unrecognised: &mut Vec<String>,
+) {
     if let Some(map) = value.as_object() {
         for (name, value) in map {
             target.insert(name.clone(), json_scalar(value));
         }
         return;
     }
-    if let Some(items) = value.as_array() {
-        for item in items {
-            let Some(obj) = item.as_object() else {
-                continue;
-            };
-            let Some(name) = obj.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            // A redacted secret is an empty value with `valueRedacted: true`;
-            // the secret itself is not on disk, so the row keeps the empty
-            // string and never invents a value.
-            let value = obj.get("value").map(json_scalar).unwrap_or_default();
-            target.insert(name.to_string(), value);
+    let Some(items) = value.as_array() else {
+        unrecognised.push(format!(
+            "`{server}`: `{field}` is present but not a mapping or a list of named values"
+        ));
+        return;
+    };
+    for (index, item) in items.iter().enumerate() {
+        let Some(obj) = item.as_object() else {
+            unrecognised.push(format!(
+                "`{server}`: `{field}[{index}]` is not a mapping of name and value"
+            ));
+            continue;
+        };
+        let Some(name) = obj.get("name").and_then(Value::as_str) else {
+            unrecognised.push(format!("`{server}`: `{field}[{index}]` names no variable"));
+            continue;
+        };
+        // A redacted secret is an empty value with `valueRedacted: true`;
+        // the secret itself is not on disk, so the row keeps the empty
+        // string and never invents a value. A plaintext value marked
+        // `sensitive` (or left beside `valueRedacted`) is a credential.
+        let value = obj.get("value").map(json_scalar).unwrap_or_default();
+        let redacted = obj
+            .get("valueRedacted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let sensitive = obj
+            .get("sensitive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if value.is_empty() && (redacted || sensitive) {
+            marks.insert(name.to_string(), Mark::Stored);
+        } else if sensitive || redacted {
+            marks.insert(name.to_string(), Mark::Sensitive);
         }
+        target.insert(name.to_string(), value);
     }
 }
 
 fn entry_from_t3_transport(
+    name: &str,
     entry: &serde_json::Value,
     transport: &Map<String, serde_json::Value>,
+    unrecognised: &mut Vec<String>,
 ) -> Option<Entry> {
     let kind = transport.get("type").and_then(Value::as_str)?;
     let mut e = Entry::new();
@@ -662,7 +693,7 @@ fn entry_from_t3_transport(
                     .extend(args.iter().filter_map(|v| v.as_str().map(str::to_string)));
             }
             if let Some(env) = transport.get("env") {
-                t3_variables(env, &mut e.env);
+                t3_variables(name, "env", env, &mut e.env, &mut e.env_marks, unrecognised);
             }
             e.transport = Some(Transport::Stdio);
         }
@@ -672,7 +703,14 @@ fn entry_from_t3_transport(
                 .and_then(Value::as_str)
                 .map(str::to_string);
             if let Some(headers) = transport.get("headers") {
-                t3_variables(headers, &mut e.headers);
+                t3_variables(
+                    name,
+                    "headers",
+                    headers,
+                    &mut e.headers,
+                    &mut e.header_marks,
+                    unrecognised,
+                );
             }
             e.transport = Some(Transport::Http);
         }
@@ -1114,11 +1152,29 @@ pub(crate) struct Entry {
     pub(super) headers: BTreeMap<String, String>,
     pub(super) enabled: bool,
     pub(super) transport: Option<Transport>,
+    /// What the vendor's saved entry marks its env and header values as;
+    /// see [`Mark`].
+    pub(super) env_marks: BTreeMap<String, Mark>,
+    pub(super) header_marks: BTreeMap<String, Mark>,
     /// The entry's own extent in the source text, when the format reports a
     /// position: from its first character to just past its last. JSON carries
     /// no positions, so its readers leave this empty and `normalise` finds the
     /// value from its key; a database row has no text at all.
     pub(super) span: Option<Range<usize>>,
+}
+
+/// A vendor's own statement about an env or header value, beyond what its
+/// name or shape says. T3 Code saves a secret as an empty placeholder with
+/// `valueRedacted: true`, or marks a value `sensitive: true`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mark {
+    /// A plaintext value the vendor marked sensitive: a credential even
+    /// under a name that does not read as one.
+    Sensitive,
+    /// No plaintext is on disk: the value lives in the vendor's secret store
+    /// (`valueRedacted: true`) or the marked value is empty. The empty string
+    /// is a placeholder, not a plaintext credential.
+    Stored,
 }
 
 impl Entry {
@@ -1279,9 +1335,17 @@ pub(super) fn normalise(
     raw: &str,
 ) -> McpServer {
     let mut redacted = Vec::new();
+    let mut secret_values: Vec<String> = Vec::new();
+    let env_marks = entry.env_marks;
     let mut env = BTreeMap::new();
     for (k, v) in entry.env {
-        if secrets::is_secret(&k, &v) {
+        if env_marks.get(&k) == Some(&Mark::Stored) && v.is_empty() {
+            // The value lives in the vendor's secret store; the empty string is
+            // a placeholder, not a plaintext credential.
+            env.insert(k, v);
+            continue;
+        }
+        if env_marks.get(&k) == Some(&Mark::Sensitive) || secrets::is_secret(&k, &v) {
             // The raw value is in hand here and only here: name its family in
             // the label, then drop it. A reference gets no type, since there is
             // no credential to classify.
@@ -1291,21 +1355,32 @@ pub(super) fn normalise(
                 format!("env.{k} ({})", secrets::classify(&v))
             };
             redacted.push(label);
+            if !secrets::is_reference(&v) && !v.is_empty() {
+                secret_values.push(v.clone());
+            }
             env.insert(k, secrets::redact());
         } else {
             let (k, v) = redact_map_value("env", k, v, &mut redacted);
             env.insert(k, v);
         }
     }
+    let header_marks = entry.header_marks;
     let mut headers = BTreeMap::new();
     for (k, v) in entry.headers {
-        if secrets::is_secret(&k, &v) {
+        if header_marks.get(&k) == Some(&Mark::Stored) && v.is_empty() {
+            headers.insert(k, v);
+            continue;
+        }
+        if header_marks.get(&k) == Some(&Mark::Sensitive) || secrets::is_secret(&k, &v) {
             let label = if secrets::is_reference(&v) {
                 format!("headers.{k}")
             } else {
                 format!("headers.{k} ({})", secrets::classify(&v))
             };
             redacted.push(label);
+            if !secrets::is_reference(&v) && !v.is_empty() {
+                secret_values.push(v.clone());
+            }
             headers.insert(k, secrets::redact());
         } else {
             let (k, v) = redact_map_value("headers", k, v, &mut redacted);
@@ -1366,7 +1441,28 @@ pub(super) fn normalise(
     );
     let native = span.and_then(|span| snippet_of(raw, span));
     let forms = normalised_forms(&understood);
-    let snippet = native.clone().unwrap_or_else(|| forms.json.clone());
+    let mut snippet = native.clone().unwrap_or_else(|| forms.json.clone());
+    // The native snippet is raw file text, and a reader's saved shape can put
+    // a credential under a field name the text redactor does not know (T3
+    // Code's `{"name": "API_KEY", "value": "…"}`). The value was in hand above;
+    // replace it here so it cannot reach the row, an export or the app state.
+    for secret in &secret_values {
+        if snippet.contains(secret.as_str()) {
+            snippet = snippet.replace(secret.as_str(), secrets::REDACTED);
+            continue;
+        }
+        // A quote, backslash or newline in the value is escaped in the raw
+        // JSON snippet; try the JSON-escaped spelling too.
+        let quoted = serde_json::to_string(secret).unwrap_or_default();
+        if let Some(escaped) = quoted
+            .strip_prefix('"')
+            .and_then(|text| text.strip_suffix('"'))
+            && escaped != secret
+            && snippet.contains(escaped)
+        {
+            snippet = snippet.replace(escaped, secrets::REDACTED);
+        }
+    }
     let normalised = native.map(|_| forms);
 
     McpServer {
@@ -1629,6 +1725,10 @@ mod tests {
             supabase.env.get("SUPABASE_TOKEN").map(String::as_str),
             Some("")
         );
+        assert_eq!(
+            supabase.env_marks.get("SUPABASE_TOKEN"),
+            Some(&Mark::Stored)
+        );
         assert_eq!(supabase.transport, Some(Transport::Stdio));
         let linear = by_name("linear");
         assert!(!linear.enabled);
@@ -1636,6 +1736,10 @@ mod tests {
         assert_eq!(
             linear.headers.get("Authorization").map(String::as_str),
             Some("Bearer ${LINEAR_TOKEN}")
+        );
+        assert_eq!(
+            linear.header_marks.get("Authorization"),
+            Some(&Mark::Sensitive)
         );
         assert_eq!(linear.transport, Some(Transport::Http));
         let playwright = by_name("playwright");
@@ -1657,6 +1761,53 @@ mod tests {
                 .any(|message| message.contains("not a mapping"))
         );
         assert!(read_t3_json("{ \"mcpServers\": ", "mcpServers").is_err());
+    }
+
+    #[test]
+    fn read_t3_json_reports_wrong_env_and_header_list_shapes() {
+        let raw = r#"{
+            "mcpServers": {
+                "scalar-env": {
+                    "transport": { "type": "stdio", "command": "run", "env": "API_KEY=x" }
+                },
+                "unnamed-env": {
+                    "transport": { "type": "stdio", "command": "run", "env": [{ "value": "x" }] }
+                },
+                "scalar-header": {
+                    "transport": { "type": "http", "url": "https://example.com", "headers": "Authorization: x" }
+                }
+            }
+        }"#;
+        let read = read_t3_json(raw, "mcpServers").expect("valid JSON");
+        assert_eq!(read.rows.len(), 3);
+        assert_eq!(read.unrecognised.len(), 3, "{:?}", read.unrecognised);
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("scalar-env")
+                    && message.contains("`env`")
+                    && message.contains("not a mapping or a list")),
+            "{:?}",
+            read.unrecognised
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("unnamed-env")
+                    && message.contains("`env[0]`")
+                    && message.contains("names no variable")),
+            "{:?}",
+            read.unrecognised
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("scalar-header")
+                    && message.contains("`headers`")
+                    && message.contains("not a mapping or a list")),
+            "{:?}",
+            read.unrecognised
+        );
     }
 
     /// The raw value is in hand when the label is made, and only the label
