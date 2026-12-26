@@ -143,6 +143,10 @@ pub enum PluginFormat {
     /// VS Code `agent-plugins/installed.json`: an object whose `installed`
     /// array lists installed plugins. Enablement is not in this file.
     VsCodeInstalled,
+    /// Paseo `config.json`: a `plugins` map whose entries are enabled only
+    /// while the root `pluginsEnabled` switch is true and the entry's own
+    /// `enabled` is not `false`.
+    PaseoJson,
 }
 
 #[derive(Clone)]
@@ -369,6 +373,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents the hub as one of its default skill folders.
             "raycast",
+            // Paseo derives installed skill state from the shared hubs.
+            "paseo",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -397,6 +403,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
             // Raycast documents this as a default skill folder.
             "raycast",
+            // Paseo derives installed skill state from the shared hubs.
+            "paseo",
         ],
     ),
     (
@@ -413,7 +421,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
     ),
     // The Antigravity App, IDE and CLI share this personal customization
     // folder; the CLI owns the sources, the IDE reads them too.
-    ("~/.gemini/config/skills", &["antigravity"]),
+    ("~/.gemini/config/skills", &["antigravity", "paseo"]),
     ("~/.gemini/config/mcp_config.json", &["antigravity"]),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
@@ -1325,6 +1333,54 @@ mod tests {
                 .unwrap_or_else(|| panic!("cody declares {raw}"));
             assert!(matches!(source.format, super::McpFormat::Jsonc));
             assert_eq!(source.path.os, &[os]);
+        }
+    }
+
+    #[test]
+    fn paseo_row_declares_config_plugins_and_shared_skill_readers() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "paseo").collect();
+        assert_eq!(rows.len(), 1, "exactly one paseo row");
+        let def = rows[0];
+        assert_eq!(def.name, "Paseo");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert!(def.bins.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".paseo");
+        assert!(def.roots[0].applies_to(Os::Macos));
+        assert!(def.roots[0].applies_to(Os::Linux));
+        assert!(def.roots[0].applies_to(Os::Windows));
+        assert_eq!(def.app, "Paseo");
+        assert_eq!(def.linux_app, "Paseo");
+        assert!(!def.discontinued);
+        assert!(def.desktop_roots.is_empty());
+        assert!(def.vendor_mcp_cli.is_none());
+        assert!(def.usage_aliases.is_empty());
+        assert!(def.mcp_owned.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        assert!(!super::discontinued("paseo"));
+        assert!(!super::queryable("paseo"));
+
+        assert_eq!(def.plugin_owned.len(), 1);
+        let plugin = &def.plugin_owned[0];
+        assert_eq!(plugin.path.raw, "~/.paseo/config.json");
+        assert_eq!(plugin.format, super::PluginFormat::PaseoJson);
+        assert_eq!(plugin.keys, ["plugins"]);
+        assert_eq!(plugin.owners, ["paseo"]);
+        assert!(plugin.path.applies_to(Os::Macos));
+        assert!(plugin.path.applies_to(Os::Linux));
+        assert!(plugin.path.applies_to(Os::Windows));
+
+        for hub in [
+            "~/.agents/skills",
+            "~/.claude/skills",
+            "~/.gemini/config/skills",
+        ] {
+            assert!(
+                super::shared_readers(hub).contains(&"paseo"),
+                "paseo reads {hub}"
+            );
         }
     }
 

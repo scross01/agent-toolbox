@@ -174,6 +174,47 @@ fn push_plugin_maps(
     }
 }
 
+/// Paseo's `config.json`: a `plugins` map whose entries are enabled only while
+/// the root `pluginsEnabled` master switch is true and the entry's own
+/// `enabled` flag is not `false`. The switch defaults to `false`, so every
+/// configured plugin reads disabled until it is turned on.
+fn push_paseo_plugins(
+    document: &Value,
+    keys: &[&str],
+    provenance: &Provenance,
+    specs: &mut Vec<PluginSpec>,
+    bad_keys: &mut Vec<String>,
+) {
+    let Some(key) = keys.first().copied() else {
+        return;
+    };
+    let value = match plugin_value(document, key) {
+        Ok(value) => value,
+        Err(()) => {
+            bad_keys.push(key.to_string());
+            return;
+        }
+    };
+    let Some(value) = value else { return };
+    let Some(entries) = value.as_object() else {
+        bad_keys.push(key.to_string());
+        return;
+    };
+    let master = document
+        .get("pluginsEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    for (name, entry) in entries {
+        let explicit = match entry {
+            Value::Bool(enabled) => Some(*enabled),
+            Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
+            _ => None,
+        };
+        let enabled = Some(master && explicit != Some(false));
+        specs.push(plugin_spec(name, enabled, provenance.clone()));
+    }
+}
+
 pub fn read_plugins(tables: &registry::Merged) -> PluginReadout {
     read_plugins_with(tables, &crate::cache::FileCache::default())
 }
@@ -229,9 +270,10 @@ pub fn read_plugins_with(
         };
 
         let syntax = match source.format {
-            PluginFormat::JsonArray | PluginFormat::JsonMap | PluginFormat::VsCodeInstalled => {
-                Syntax::Json
-            }
+            PluginFormat::JsonArray
+            | PluginFormat::JsonMap
+            | PluginFormat::VsCodeInstalled
+            | PluginFormat::PaseoJson => Syntax::Json,
             PluginFormat::TomlTable | PluginFormat::TomlArray | PluginFormat::TomlAllowList => {
                 Syntax::Toml
             }
@@ -312,6 +354,13 @@ pub fn read_plugins_with(
                     &mut bad_keys,
                 );
             }
+            PluginFormat::PaseoJson => push_paseo_plugins(
+                &document,
+                source.keys,
+                &provenance,
+                &mut specs,
+                &mut bad_keys,
+            ),
             PluginFormat::JsonMap | PluginFormat::TomlTable | PluginFormat::YamlMap => {
                 push_plugin_maps(
                     &document,

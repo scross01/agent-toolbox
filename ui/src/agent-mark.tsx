@@ -80,6 +80,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   openinterpreter: "openinterpreter",
   raycast: "raycast",
   cody: "sourcegraph",
+  paseo: "paseo",
 };
 
 function hash(text: string): number {

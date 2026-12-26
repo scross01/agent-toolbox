@@ -154,11 +154,12 @@ never *owned*.
 
 | Hub | Recorded readers |
 |---|---|
-| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast |
-| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast |
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, paseo |
+| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast, paseo |
 | `~/.codex/skills` | cursor, kimi, minimax |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
 | `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast |
+| `~/.gemini/config/skills` | antigravity, paseo |
 
 ## Skills, agent by agent
 
@@ -219,6 +220,7 @@ vendor only documents project-level skills.
 | openhands | `~/.agents/skills/`, legacy `~/.openhands/skills/` | both | match | [docs](https://docs.openhands.dev/overview/skills) |
 | openinterpreter | `~/.agents/skills/`, legacy `~/.openinterpreter/skills/`, bundled `.system` | own legacy and hub | partial: bundled skills under `.system` are not declared as built-in | [docs](https://www.openinterpreter.com/docs/terminal/skills) |
 | openworker | `~/.config/coworker/skills/` | same | match | [docs](https://openworker.com) |
+| paseo | `~/.agents/skills/`, `~/.claude/skills/`, `~/.gemini/config/skills/`; managed copies in `~/.codex/skills/` | the three hubs, as shared readers | partial: `agents.skills.selection` is not read, and the Codex copies belong to Codex | [docs](https://paseo.sh/docs/skills) |
 | pi | `~/.pi/agent/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.pi.dev/latest/skills) |
 | poolside | `~/.config/poolside/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.poolside.ai/skills) |
 | qoder | `~/.qoder/skills/`, `~/.agents/skills/` (on by default since 1.1.11) | both | match | [docs](https://docs.qoder.com/cli/Skills.md) |

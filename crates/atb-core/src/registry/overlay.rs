@@ -1001,6 +1001,7 @@ fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
         "directory" => Some(PluginFormat::Directory),
         "nested_directory" => Some(PluginFormat::NestedDirectory),
         "vscode_installed" => Some(PluginFormat::VsCodeInstalled),
+        "paseo_json" => Some(PluginFormat::PaseoJson),
         _ => None,
     }
 }
@@ -1198,7 +1199,7 @@ mod tests {
                 .chain(SHARED_PLUGINS.iter().map(plugin_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(plugins.len(), 41);
+        assert_eq!(plugins.len(), 42);
 
         let hooks = assemble_hooks();
         assert_eq!(
@@ -1452,6 +1453,10 @@ owners = ["nobody"]
         assert_eq!(
             plugin_format_of("vscode_installed"),
             Some(PluginFormat::VsCodeInstalled)
+        );
+        assert_eq!(
+            plugin_format_of("paseo_json"),
+            Some(PluginFormat::PaseoJson)
         );
     }
 

@@ -4254,4 +4254,42 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Paseo's desktop app, CLI/daemon and mobile client share one daemon home,
+    // `$PASEO_HOME` (default ~/.paseo), so this is one row rather than an app
+    // and CLI pair. `bins` stays empty per issue #14; detection is the root and
+    // the Paseo app bundle / Linux `Name=Paseo` entry. Paseo hosts other agents
+    // whose own files keep their owners. Its own surfaces:
+    // - plugins: ~/.paseo/config.json `plugins` map, gated by `pluginsEnabled`
+    // - skills: shared hubs ~/.agents/skills, ~/.claude/skills and
+    //   ~/.gemini/config/skills (see SHARED_READERS)
+    // - no user-level MCP server list, hooks (plugin code only), or provider
+    //   source (hosted agents keep their credentials).
+    Harness {
+        id: "paseo",
+        name: "Paseo",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".paseo")],
+        app: "Paseo",
+        linux_app: "Paseo",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[],
+        skill_owned: &[],
+        provider_owned: &[],
+        plugin_owned: &[PluginSource {
+            path: common("~/.paseo/config.json"),
+            format: PluginFormat::PaseoJson,
+            keys: &["plugins"],
+            disabled_keys: &[],
+            ignore: &[],
+            manifest: None,
+            default_enabled: None,
+            owners: &["paseo"],
+            label: "Paseo",
+        }],
+        hook_owned: &[],
+    },
 ];
