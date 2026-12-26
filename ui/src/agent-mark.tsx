@@ -80,6 +80,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   openinterpreter: "openinterpreter",
   raycast: "raycast",
   cody: "sourcegraph",
+  t3code: "t3code",
   paseo: "paseo",
 };
 

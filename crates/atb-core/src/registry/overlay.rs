@@ -29,7 +29,7 @@
 //!
 //! [[mcp]]
 //! path = "~/.my-agent/mcp.json"
-//! format = "json"         # json | jsonc | toml | yaml | yaml_list
+//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json
 //! key = "mcpServers"      # empty for a bare server map
 //! owners = ["my-agent"]   # every id must name a registry row
 //! label = "My Agent"      # optional; the first owner's name by default
@@ -986,6 +986,7 @@ fn format_of(raw: &str) -> Option<McpFormat> {
         "yaml" => Some(McpFormat::Yaml),
         "yaml_list" => Some(McpFormat::YamlList),
         "hocon" => Some(McpFormat::Hocon),
+        "t3_json" => Some(McpFormat::T3Json),
         _ => None,
     }
 }
@@ -1168,7 +1169,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 95);
+        assert_eq!(mcp.len(), 96);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1563,6 +1564,22 @@ name = "Demo Again"
             .expect("the overlay hocon source");
         assert_eq!(source.format, McpFormat::Hocon);
         assert!(!source.format.writable_under(source.key));
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_t3_json_source() {
+        let merged = with_overlay(
+            "t3json",
+            "[[mcp]]\npath = \"~/.demo/t3.json\"\nformat = \"t3_json\"\nkey = \"mcpServers\"\nowners = [\"t3code\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/t3.json")
+            .expect("the overlay t3_json source");
+        assert_eq!(source.format, McpFormat::T3Json);
+        assert!(source.format.writable_under(source.key));
     }
 
     #[test]

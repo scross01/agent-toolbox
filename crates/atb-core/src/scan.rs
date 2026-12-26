@@ -797,6 +797,78 @@ cody.mcpServers {
     }
 
     #[test]
+    fn a_whole_scan_attributes_t3_userdata_to_t3code_without_leaking_a_secret() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-t3code-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".t3/userdata/secrets")).expect("the T3 directory");
+        std::fs::write(root.join(".t3/userdata/secrets/synthetic"), "opaque")
+            .expect("the opaque secret fixture");
+        std::fs::write(
+            root.join(".t3/userdata/settings.json"),
+            r#"{
+  "mcpServers": {
+    "supabase": {
+      "enabled": true,
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "supabase-mcp"],
+        "env": [{ "name": "SUPABASE_TOKEN", "value": "sk-fixture-token-99887766", "sensitive": true }]
+      }
+    },
+    "linear": {
+      "enabled": false,
+      "url": "https://mcp.linear.app/mcp",
+      "headers": { "X-Workspace": "${LINEAR_WORKSPACE}" }
+    }
+  }
+}"#,
+        )
+        .expect("the T3 settings file");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let t3 = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "t3code")
+            .expect("the t3code agent row");
+        assert_eq!(t3.name, "T3 Code");
+        assert_eq!(t3.mcp_servers, Some(2));
+        let rows: Vec<_> = snap
+            .mcp
+            .iter()
+            .filter(|row| row.agent == "t3code")
+            .collect();
+        assert_eq!(rows.len(), 2, "{:?}", snap.mcp);
+        assert!(
+            rows.iter()
+                .all(|row| row.source.file == "~/.t3/userdata/settings.json")
+        );
+        assert!(!rows.iter().any(|row| row.name == "synthetic"));
+        assert!(
+            snap.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::SecretInPlaintext),
+            "{:?}",
+            snap.findings
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-fixture-token-99887766"),
+            "the fixture token reached the snapshot"
+        );
+    }
+
+    #[test]
     fn a_whole_scan_reads_paseo_config_without_shared_skill_attribution_or_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
             "atb-scan-paseo-{}-{}",

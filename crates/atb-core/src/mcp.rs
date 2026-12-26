@@ -12,8 +12,8 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    Entry, normalise, read_bundles, read_db, read_hocon, read_json, read_nod, read_toml, read_yaml,
-    read_yaml_list, toml_bool,
+    Entry, normalise, read_bundles, read_db, read_hocon, read_json, read_nod, read_t3_json,
+    read_toml, read_yaml, read_yaml_list, toml_bool,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
@@ -127,6 +127,7 @@ fn read_with(
             McpFormat::Yaml => read_yaml(&raw, source.key),
             McpFormat::YamlList => read_yaml_list(&raw, source.key),
             McpFormat::Hocon => read_hocon(&raw, source.key),
+            McpFormat::T3Json => read_t3_json(&raw, source.key),
         };
 
         match parsed {
@@ -747,6 +748,324 @@ cody.mcpServers {
             assert!(out.unknown.iter().any(|id| id == "cody"));
             assert_eq!(out.own_count("cody"), None);
         });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn t3_settings_reads_transport_and_flat_servers_and_redacts_a_secret() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-t3-stdio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        std::fs::write(
+            home.join(".t3/userdata/settings.json"),
+            r#"{
+  "mcpServers": {
+    "supabase": {
+      "enabled": true,
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "supabase-mcp"],
+        "env": [{ "name": "SUPABASE_TOKEN", "value": "sk-fixture-token-99887766", "sensitive": true }]
+      }
+    },
+    "linear": {
+      "enabled": false,
+      "url": "https://mcp.linear.app/mcp",
+      "headers": { "X-Workspace": "${LINEAR_WORKSPACE}" }
+    }
+  },
+  "projectSettingsOverrides": {
+    "project-1": { "mcpServers": { "ignored": { "command": "nope" } } }
+  }
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("t3code"), Some(2));
+            let rows: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.agent == "t3code")
+                .collect();
+            assert_eq!(rows.len(), 2, "{:?}", out.servers);
+            assert!(
+                rows.iter()
+                    .all(|row| row.source.file == "~/.t3/userdata/settings.json")
+            );
+            let supabase = rows
+                .iter()
+                .find(|row| row.name == "supabase")
+                .expect("the supabase row");
+            assert_eq!(supabase.command.as_deref(), Some("npx"));
+            assert_eq!(supabase.args, ["-y", "supabase-mcp"]);
+            let linear = rows
+                .iter()
+                .find(|row| row.name == "linear")
+                .expect("the linear row");
+            assert!(!linear.enabled);
+            assert_eq!(
+                linear.headers.get("X-Workspace").map(String::as_str),
+                Some("${LINEAR_WORKSPACE}")
+            );
+            assert!(out.servers.iter().all(|server| server.name != "ignored"));
+            let secrets: Vec<&Finding> = out
+                .findings
+                .iter()
+                .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+                .collect();
+            assert_eq!(secrets.len(), 1, "{:?}", out.findings);
+            assert_eq!(secrets[0].severity, crate::model::Severity::Blocker);
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("sk-fixture-token-99887766"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn malformed_t3_settings_is_a_blocker_and_unknown_count() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-t3-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        std::fs::write(
+            home.join(".t3/userdata/settings.json"),
+            "{ \"mcpServers\": ",
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let finding = out
+                .findings
+                .iter()
+                .find(|finding| finding.kind == FindingKind::ConfigUnparseable)
+                .unwrap_or_else(|| panic!("a parse finding: {:?}", out.findings));
+            assert_eq!(finding.severity, crate::model::Severity::Blocker);
+            assert_eq!(finding.evidence.file, "~/.t3/userdata/settings.json");
+            assert!(
+                finding.detail.contains("unknown, not zero"),
+                "{}",
+                finding.detail
+            );
+            assert!(out.unknown.iter().any(|id| id == "t3code"));
+            assert_eq!(out.own_count("t3code"), None);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn t3_saved_redacted_values_are_not_plaintext_credentials() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-t3-stored-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        std::fs::write(
+            home.join(".t3/userdata/settings.json"),
+            r#"{
+  "mcpServers": {
+    "local": {
+      "enabled": true,
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "local-mcp"],
+        "env": [{ "name": "SUPABASE_TOKEN", "value": "", "sensitive": true, "valueRedacted": true }]
+      }
+    },
+    "remote": {
+      "enabled": true,
+      "transport": {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": [{ "name": "Authorization", "value": "", "sensitive": true, "valueRedacted": true }]
+      }
+    }
+  }
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("t3code"), Some(2));
+            assert!(
+                out.findings
+                    .iter()
+                    .all(|finding| finding.kind != FindingKind::SecretInPlaintext),
+                "{:?}",
+                out.findings
+            );
+            let local = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "t3code" && server.name == "local")
+                .expect("the local row");
+            assert_eq!(
+                local.env.get("SUPABASE_TOKEN").map(String::as_str),
+                Some("")
+            );
+            assert!(local.redacted.is_empty(), "{:?}", local.redacted);
+            let remote = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "t3code" && server.name == "remote")
+                .expect("the remote row");
+            assert_eq!(
+                remote.headers.get("Authorization").map(String::as_str),
+                Some("")
+            );
+            assert!(remote.redacted.is_empty(), "{:?}", remote.redacted);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn t3_saved_sensitive_values_are_redacted_without_a_known_prefix() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-t3-plain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        std::fs::write(
+            home.join(".t3/userdata/settings.json"),
+            r#"{
+  "mcpServers": {
+    "local": {
+      "transport": {
+        "type": "stdio",
+        "command": "npx",
+        "env": [{ "name": "DEMO_SETTING", "value": "plain-password-hunter2", "sensitive": true }]
+      }
+    },
+    "remote": {
+      "transport": {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": [{ "name": "X-Custom", "value": "plain-header-hunter3", "sensitive": true }]
+      }
+    }
+  }
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(
+                out.findings
+                    .iter()
+                    .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+                    .count(),
+                2,
+                "{:?}",
+                out.findings
+            );
+            let local = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "t3code" && server.name == "local")
+                .expect("the local row");
+            assert_eq!(
+                local.env.get("DEMO_SETTING").map(String::as_str),
+                Some(secrets::REDACTED)
+            );
+            assert!(
+                !local.snippet.contains("plain-password-hunter2"),
+                "{}",
+                local.snippet
+            );
+            let remote = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "t3code" && server.name == "remote")
+                .expect("the remote row");
+            assert_eq!(
+                remote.headers.get("X-Custom").map(String::as_str),
+                Some(secrets::REDACTED)
+            );
+            assert!(
+                !remote.snippet.contains("plain-header-hunter3"),
+                "{}",
+                remote.snippet
+            );
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("plain-password-hunter2"));
+            assert!(!serialized.contains("plain-header-hunter3"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn t3_saved_wrong_env_and_header_shapes_are_unrecognised_and_unknown() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-t3-shape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        std::fs::write(
+            home.join(".t3/userdata/settings.json"),
+            r#"{
+  "mcpServers": {
+    "local": {
+      "transport": { "type": "stdio", "command": "npx", "env": "API_KEY=x" }
+    },
+    "remote": {
+      "transport": {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": [{ "value": "Bearer ${TOKEN}" }]
+      }
+    }
+  }
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let finding = out
+                .findings
+                .iter()
+                .find(|finding| finding.kind == FindingKind::ConfigUnrecognised)
+                .unwrap_or_else(|| panic!("an unrecognised-shape finding: {:?}", out.findings));
+            assert!(finding.detail.contains("`env`"), "{}", finding.detail);
+            assert!(
+                finding.detail.contains("`headers[0]`"),
+                "{}",
+                finding.detail
+            );
+            assert!(out.unknown.iter().any(|id| id == "t3code"));
+            assert_eq!(out.own_count("t3code"), None);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn t3_settings_unreadable_is_a_finding_and_unknown_count() {
+        use std::os::unix::fs::PermissionsExt;
+        let home =
+            std::env::temp_dir().join(format!("atb-mcp-t3-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".t3/userdata")).unwrap();
+        let path = home.join(".t3/userdata/settings.json");
+        std::fs::write(&path, r#"{"mcpServers":{}}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_to_string(&path).is_ok() {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
+            let _ = std::fs::remove_dir_all(&home);
+            return;
+        }
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("t3code"), None);
+            assert!(
+                out.findings
+                    .iter()
+                    .any(|finding| finding.kind == FindingKind::ConfigUnreadable)
+            );
+        });
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
         let _ = std::fs::remove_dir_all(&home);
     }
 

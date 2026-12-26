@@ -4254,6 +4254,52 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // T3 Code's desktop app, `t3` CLI/server and web UI share one `<t3-home>`
+    // (default ~/.t3, state in ~/.t3/userdata), so this is one row rather than
+    // an app/CLI pair. `bins` stays empty per issue #15; detection is the root
+    // and the app bundle / Linux desktop entry. The product is beta today, and
+    // its current official bundle and Linux entry are literally named
+    // "T3 Code (Beta)" (apps/desktop/package.json, DesktopEnvironment.ts); the
+    // date-checked AUR stable package writes "T3 Code". Revisit both signals at
+    // 1.0. Its own surfaces:
+    // - MCP: ~/.t3/userdata/settings.json `mcpServers` (saved transport shape
+    //   or flat docs shape; see McpFormat::T3Json)
+    // - skills: hosted provider CLIs load their own; `disabledSkills` is a
+    //   hide-list, not an owned skill directory (not read)
+    // - providers: hosted agents keep their sign-ins; T3's secret store
+    //   ~/.t3/userdata/secrets/ is opaque and never read
+    // - no user-level plugin or hook file
+    Harness {
+        id: "t3code",
+        name: "T3 Code",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".t3")],
+        app: "T3 Code (Beta)",
+        linux_app: "T3 Code (Beta)",
+        discontinued: false,
+        // Packaged Electron writes userData to Application Support/t3code-v2
+        // (DesktopUserData.ts); issue #15 observed the product-named beta
+        // folder on macOS. Both are app-owned macOS state roots; Windows app
+        // data (%APPDATA%\\t3code-v2) is not declared separately from ~/.t3.
+        desktop_roots: &[
+            macos("Library/Application Support/t3code-v2"),
+            macos("Library/Application Support/T3 Code (Beta)"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[McpSource {
+            path: common("~/.t3/userdata/settings.json"),
+            format: McpFormat::T3Json,
+            key: "mcpServers",
+            owners: &["t3code"],
+            label: "T3 Code",
+        }],
+        skill_owned: &[],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
     // Paseo's desktop app, CLI/daemon and mobile client share one daemon home,
     // `$PASEO_HOME` (default ~/.paseo), so this is one row rather than an app
     // and CLI pair. `bins` stays empty per issue #14; detection is the root and
