@@ -42,7 +42,8 @@
 //! path = "~/.my-agent/plugins.json"
 //! format = "json_array"  # json_array | json_map | toml_table | toml_array |
 //!                        # yaml_map | yaml_allow_list | toml_allow_list |
-//!                        # directory | nested_directory | vscode_installed
+//!                        # directory | nested_directory | vscode_installed |
+//!                        # paseo_json
 //! keys = ["plugins"]      # or one `key`
 //! disabled_keys = []      # allow-list formats only
 //! ignore = []             # directory children that are not plugins
@@ -1001,6 +1002,7 @@ fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
         "directory" => Some(PluginFormat::Directory),
         "nested_directory" => Some(PluginFormat::NestedDirectory),
         "vscode_installed" => Some(PluginFormat::VsCodeInstalled),
+        "paseo_json" => Some(PluginFormat::PaseoJson),
         _ => None,
     }
 }
@@ -1198,7 +1200,7 @@ mod tests {
                 .chain(SHARED_PLUGINS.iter().map(plugin_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(plugins.len(), 41);
+        assert_eq!(plugins.len(), 42);
 
         let hooks = assemble_hooks();
         assert_eq!(
@@ -1452,6 +1454,10 @@ owners = ["nobody"]
         assert_eq!(
             plugin_format_of("vscode_installed"),
             Some(PluginFormat::VsCodeInstalled)
+        );
+        assert_eq!(
+            plugin_format_of("paseo_json"),
+            Some(PluginFormat::PaseoJson)
         );
     }
 

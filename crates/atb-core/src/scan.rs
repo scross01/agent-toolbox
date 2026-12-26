@@ -796,6 +796,109 @@ cody.mcpServers {
         );
     }
 
+    #[test]
+    fn a_whole_scan_reads_paseo_config_without_shared_skill_attribution_or_leaking_a_secret() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-paseo-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".paseo")).expect("the Paseo directory");
+        std::fs::write(
+            root.join(".paseo/config.json"),
+            r#"{
+  "pluginsEnabled": true,
+  "pluginRegistries": {
+    "https://plugins.example": { "authorization": "sk-fixture-token-99887766" }
+  },
+  "plugins": {
+    "fixture-plugin": { "source": "directory", "path": "/tmp/fixture-plugin" }
+  }
+}"#,
+        )
+        .expect("the Paseo config");
+        let skill_dir = root.join(".agents/skills/fixture-skill");
+        std::fs::create_dir_all(&skill_dir).expect("the shared skill directory");
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: fixture-skill\ndescription: The scan test reads this one.\n---\n\n# Fixture\n",
+        )
+        .expect("the shared skill");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let paseo = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "paseo")
+            .expect("the paseo agent row");
+        assert_eq!(paseo.plugins, Some(1));
+        assert_eq!(paseo.model_providers, None);
+        let plugin = snap
+            .plugins
+            .iter()
+            .find(|plugin| plugin.agent == "paseo")
+            .expect("the Paseo plugin row");
+        assert_eq!(plugin.source.file, "~/.paseo/config.json");
+        // Paseo installs bundled skills into this hub for hosted agents; it does
+        // not read user skills there, so it must not be attributed to the row.
+        let skill = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "fixture-skill")
+            .expect("the shared skill");
+        assert!(
+            !skill.agents.contains(&"paseo".to_string()),
+            "paseo is not a reader of the skill: {:?}",
+            skill.agents
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-fixture-token-99887766"),
+            "the fixture token reached the snapshot"
+        );
+    }
+
+    #[test]
+    fn malformed_paseo_config_is_a_finding_and_unknown_plugins() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-paseo-bad-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".paseo")).expect("the Paseo directory");
+        std::fs::write(root.join(".paseo/config.json"), r#"{ "plugins": "#)
+            .expect("the malformed Paseo config");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let paseo = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "paseo")
+            .expect("the paseo agent row");
+        assert_eq!(paseo.plugins, None);
+        assert!(
+            snap.findings.iter().any(|finding| {
+                finding.kind == FindingKind::ConfigUnparseable
+                    && finding.severity == Severity::Blocker
+                    && finding.evidence.file == "~/.paseo/config.json"
+            }),
+            "{:?}",
+            snap.findings
+        );
+    }
+
     /// A scoped scan reads exactly the surface it names: the full scan's rows
     /// where scoped, nothing elsewhere, and detection in every case.
     #[test]

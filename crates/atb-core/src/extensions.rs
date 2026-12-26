@@ -390,6 +390,106 @@ mod tests {
         std::fs::remove_dir_all(&home).ok();
     }
 
+    #[test]
+    fn paseo_plugins_honour_the_master_switch_and_entry_flags() {
+        let home = scratch("paseo-master-on");
+        write(
+            &home,
+            ".paseo/config.json",
+            r#"{"pluginsEnabled":true,"plugins":{"review":{"source":"directory","path":"/tmp/review"},"quiet":{"source":"directory","path":"/tmp/quiet","enabled":false}}}"#,
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 2, "{:?}", read.plugins);
+        let by = |name: &str| {
+            read.plugins
+                .iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("{name} is a row"))
+        };
+        assert!(read.plugins.iter().all(|row| row.agent == "paseo"));
+        assert_eq!(by("review").enabled, Some(true));
+        assert_eq!(by("quiet").enabled, Some(false));
+        assert_eq!(by("review").source.file, "~/.paseo/config.json");
+        assert_eq!(read.own_count("paseo"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+
+        // The master switch defaults to false: an entry with enabled: true is
+        // still disabled until pluginsEnabled is on.
+        let home = scratch("paseo-master-off");
+        write(
+            &home,
+            ".paseo/config.json",
+            r#"{"plugins":{"review":{"source":"directory","path":"/tmp/review","enabled":true}}}"#,
+        );
+        let read = plugins_in(&home);
+        assert_eq!(read.plugins.len(), 1, "{:?}", read.plugins);
+        assert_eq!(read.plugins[0].enabled, Some(false));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn paseo_config_malformed_is_unknown_and_a_finding() {
+        let home = scratch("paseo-malformed");
+        write(&home, ".paseo/config.json", r#"{ "plugins": "#);
+        let read = plugins_in(&home);
+        assert_eq!(read.own_count("paseo"), None);
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnparseable
+                    && finding.evidence.file == "~/.paseo/config.json"),
+            "{:?}",
+            read.findings
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn paseo_config_unreadable_is_unknown_and_a_finding() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = scratch("paseo-unreadable");
+        let path = home.join(".paseo/config.json");
+        write(&home, ".paseo/config.json", r#"{"plugins":{}}"#);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000))
+            .expect("remove read permission");
+        // Root can read the file anyway; the environment, not the reader, is
+        // the reason, so do not fail on it.
+        if std::fs::read_to_string(&path).is_ok() {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
+            std::fs::remove_dir_all(&home).ok();
+            return;
+        }
+        let read = plugins_in(&home);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
+        assert_eq!(read.own_count("paseo"), None);
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnreadable)
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn paseo_plugin_registry_tokens_never_reach_the_readout() {
+        let home = scratch("paseo-token");
+        write(
+            &home,
+            ".paseo/config.json",
+            r#"{"pluginsEnabled":true,"pluginRegistries":{"https://plugins.example":{"authorization":"sk-fixture-token-99887766"}},"plugins":{"review":{"source":"directory","path":"/tmp/review"}}}"#,
+        );
+        let read = plugins_in(&home);
+        let serialized = serde_json::to_string(&(&read.plugins, &read.findings, &read.probes))
+            .expect("the readout serialises");
+        assert!(
+            !serialized.contains("sk-fixture-token-99887766"),
+            "a registry token reached the readout: {serialized}"
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
     /// Two marketplaces of one plugin are two installs, and a version suffix is
     /// neither a marketplace nor identity.
     #[test]
