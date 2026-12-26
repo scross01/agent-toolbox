@@ -61,12 +61,23 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
     SkillSource {
         path: common("~/.gemini/antigravity-cli/builtin/skills"),
         owners: &["antigravity-cli"],
-        label: "Antigravity CLI",
+        label: "Antigravity",
     },
     SkillSource {
         path: common("~/.gemini/antigravity-cli/builtin/contrib/skills"),
         owners: &["antigravity-cli"],
-        label: "Antigravity CLI",
+        label: "Antigravity",
+    },
+    // The Antigravity App ships its own built-in skill sets under the shared profile.
+    SkillSource {
+        path: common("~/.gemini/antigravity/builtin/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity",
+    },
+    SkillSource {
+        path: common("~/.gemini/antigravity/builtin/contrib/skills"),
+        owners: &["antigravity-cli"],
+        label: "Antigravity",
     },
     // Open Interpreter refreshes its embedded bundle here; it is a vendor
     // cache, not a user install.
@@ -123,11 +134,11 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
     },
     SkillToggleSource {
         path: common("~/.gemini/settings.json"),
-        agent: "antigravity-cli",
+        agent: "gemini",
         key: "skills.disabled",
         format: SkillToggleFormat::JsonNames,
         ignore_case: false,
-        label: "Antigravity CLI",
+        label: "Gemini CLI",
     },
     SkillToggleSource {
         path: common("~/.qwen/settings.json"),

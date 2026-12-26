@@ -138,8 +138,9 @@ configuration; `out of scope` means the vendor only documents a project file.
 | aider | none | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
 | aider-desk | `~/.aider-desk/mcp-servers.json` → `mcpServers` (a bare map is also accepted) | same file; a wrapped map is unwrapped, a bare map is read at the root | match | [docs](https://aiderdesk.dev/docs/agent-mode/mcp-servers) |
 | amp | `~/.config/amp/settings.json` → `amp.mcpServers` | same | match | [docs](https://ampcode.com/docs/customize/mcp) |
-| antigravity | `~/.gemini/config/mcp_config.json` (shared by App, IDE and CLI) | same, as a shared reader | match | [docs](https://antigravity.google/docs/settings/) |
-| antigravity-cli | `~/.gemini/config/mcp_config.json` → `mcpServers` | same | match; `~/.gemini/settings.json` is no longer attributed to it | [docs](https://antigravity.google/docs/cli/gcli-migration/) |
+| antigravity | `~/.gemini/antigravity-ide/mcp_config.json`; IDE and VS Code extension also read the shared `~/.gemini/config/mcp_config.json` | the IDE file as owner and the shared profile as reader | match; the IDE file is empty on the audit host, so it reads as a parse finding with an unknown count | [docs](https://antigravity.google/docs/settings/) |
+| antigravity-cli | `~/.gemini/config/mcp_config.json` → `mcpServers`; App `~/.gemini/antigravity/mcp_config.json` | both (a symlink to the shared profile is read once) | match; `~/.gemini/settings.json` belongs to `gemini` | [docs](https://antigravity.google/docs/cli/gcli-migration/) |
+| gemini | `~/.gemini/settings.json` → `mcpServers` | same | match; legacy Gemini CLI row sharing `~/.gemini` with `antigravity-cli` | [docs](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/settings.md) |
 | augure-cli | `~/.augure/config.toml` → `[mcp_servers]` (Codex fork) | same | match | [docs](https://augureai.ca/docs/cli) |
 | augure-desktop | `~/.augure-desktop/config.yaml` → `mcp_servers` (Hermes engine) | same | match on macOS; the engine shape is documented, the file is not on the audit machine | [docs](https://augureai.ca/docs) |
 | augment | `~/.augment/settings.json` → `mcpServers` | same | match | [docs](https://docs.augmentcode.com/cli/integrations) |
@@ -256,13 +257,19 @@ only, so attributing every Codex server to Hanzo would be worse than omitting it
 
 ## Where discovery diverges
 
-**A file that belongs to another product.** `~/.gemini` is one directory with
-three products in it. Antigravity CLI now owns `config/mcp_config.json`, which
-the App, IDE and CLI share; the IDE is a shared reader. The legacy
-`~/.gemini/settings.json` `mcpServers` map is no longer attributed to the CLI:
-Gemini CLI is the product that documented that file, and it is not a registry
-agent. The IDE's legacy `~/.gemini/antigravity/mcp_config.json` and
-`mcp-server-enablement.json` are likewise unread.
+**A file that belongs to another product.** `~/.gemini` is one directory
+shared by four Antigravity surfaces and the legacy Gemini CLI. The
+`antigravity-cli` row (named Antigravity) owns `config/mcp_config.json` and the
+App's per-surface `~/.gemini/antigravity/mcp_config.json`; on the audit host
+the latter is a symlink to the shared profile, and the MCP reader reads the
+same real file once so one server is not listed twice. The `antigravity` row
+(named Antigravity IDE) owns `~/.gemini/antigravity-ide/mcp_config.json` and
+reads the shared profile as a shared reader; the VS Code extension shares the
+same profile. The empty IDE file is a parse finding with an unknown count,
+never zero. The legacy `~/.gemini/settings.json` `mcpServers` map belongs to
+the new binary-only `gemini` row (Gemini CLI), which shares `~/.gemini` without
+declaring a root of its own. `~/.gemini/mcp-server-enablement.json` remains
+unread.
 
 **Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
 
@@ -368,12 +375,15 @@ copied out:
   `mcp_settings.json` (Roo Code has two servers).
 - `~/.copilot/mcp-config.json` was modified when the installed GitHub Copilot
   app started; no value was copied.
-- Present but not declared: `~/.gemini/settings.json` (`mcpServers`: context7,
-  solidcraft), `~/.gemini/mcp-server-enablement.json`, `~/.hanzo/mcp/*.json`,
-  a VS Code profile `mcp.json`.
-- `~/.gemini/settings.json` is Gemini CLI's legacy shape; it is no longer
-  attributed to Antigravity CLI, whose current file is
-  `~/.gemini/config/mcp_config.json` (`mcpServers`: context7).
+- Declared and present under `gemini`: `~/.gemini/settings.json`
+  (`mcpServers`: context7, solidcraft; Gemini CLI's legacy file).
+- Declared and present under `antigravity-cli`: `~/.gemini/config/mcp_config.json`
+  (`mcpServers`: context7), and `~/.gemini/antigravity/mcp_config.json` (a
+  symlink to the same shared profile).
+- Declared and present under `antigravity`: `~/.gemini/antigravity-ide/mcp_config.json`
+  (0 bytes: a parse finding, unknown count).
+- Present but not declared: `~/.gemini/mcp-server-enablement.json`,
+  `~/.hanzo/mcp/*.json`, a VS Code profile `mcp.json`.
 
 No MCP configuration was modified to produce this audit.
 

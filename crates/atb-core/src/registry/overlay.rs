@@ -1169,7 +1169,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 96);
+        assert_eq!(mcp.len(), 99);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1180,7 +1180,7 @@ mod tests {
                 .chain(SHARED_SKILLS.iter().map(skill_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(skills.len(), 82);
+        assert_eq!(skills.len(), 83);
 
         let providers = assemble_providers();
         assert_eq!(
@@ -1201,7 +1201,7 @@ mod tests {
                 .chain(SHARED_PLUGINS.iter().map(plugin_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(plugins.len(), 42);
+        assert_eq!(plugins.len(), 44);
 
         let hooks = assemble_hooks();
         assert_eq!(
@@ -1212,7 +1212,7 @@ mod tests {
                 .chain(SHARED_HOOKS.iter().map(hook_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(hooks.len(), 28);
+        assert_eq!(hooks.len(), 29);
     }
 
     /// Every reader takes the scan's table: the provider table mirrors the

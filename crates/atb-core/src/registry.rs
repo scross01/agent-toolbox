@@ -218,6 +218,7 @@ pub struct HookSource {
 
 mod agents;
 mod hook_sources;
+mod ide_extensions;
 mod mcp_sources;
 mod overlay;
 mod plugin_sources;
@@ -230,6 +231,7 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // The vendor tables, grouped by what they describe. Callers use these names, so
 // the modules behind them stay private to this one.
 pub use agents::{HARNESSES, Harness};
+pub use ide_extensions::{IDE_EXTENSIONS, IdeExtension, matched as ide_extension_matches};
 pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, McpGate, OPAQUE_MCP_SOURCES};
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use provider_sources::{ProviderFormat, ProviderSource, queryable};
@@ -421,8 +423,10 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
         &["amp", "crush", "kimi", "goose", "cherry", "raycast"],
     ),
     // The Antigravity App, IDE and CLI share this personal customization
-    // folder; the CLI owns the sources, the IDE reads them too.
-    ("~/.gemini/config/skills", &["antigravity"]),
+    // folder; the CLI owns the sources, the IDE and legacy Gemini CLI read
+    // them too. Gemini CLI also reads `~/.gemini/skills`.
+    ("~/.gemini/config/skills", &["antigravity", "gemini"]),
+    ("~/.gemini/skills", &["gemini"]),
     ("~/.gemini/config/mcp_config.json", &["antigravity"]),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
@@ -683,6 +687,21 @@ mod tests {
                             .map(paths::root)
                             .collect();
                     if !roots.iter().any(|root| path.starts_with(root)) {
+                        // A binary-only legacy row (`gemini`) declares no root
+                        // of its own and shares a home owned by another row
+                        // (`antigravity-cli`'s `~/.gemini`); its settings file
+                        // and extensions directory may sit under that root.
+                        let under_shared_home = roots.is_empty()
+                            && super::tables().agents().iter().any(|other| {
+                                other.id != *owner
+                                    && declared_roots_of(&super::tables(), other.id, *os)
+                                        .into_iter()
+                                        .map(paths::root)
+                                        .any(|root| path.starts_with(root))
+                            });
+                        if under_shared_home {
+                            continue;
+                        }
                         outside.push(format!(
                             "`{owner}` on {} scans {}, which is outside {:?}",
                             os.label(),
@@ -1067,8 +1086,19 @@ mod tests {
             .map(|source| source.path.raw)
             .collect();
         assert!(mcp.contains(&"~/.gemini/config/mcp_config.json"), "{mcp:?}");
+        assert!(
+            mcp.contains(&"~/.gemini/antigravity/mcp_config.json"),
+            "{mcp:?}"
+        );
         assert!(!mcp.contains(&"~/.gemini/settings.json"), "{mcp:?}");
         assert!(super::shared_readers("~/.gemini/config/mcp_config.json").contains(&"antigravity"));
+        let gemini_mcp: Vec<&str> = builtin_tables()
+            .mcp()
+            .iter()
+            .filter(|source| source.owners == ["gemini"])
+            .map(|source| source.path.raw)
+            .collect();
+        assert_eq!(gemini_mcp, ["~/.gemini/settings.json"]);
 
         let jan: Vec<&str> = builtin_tables()
             .skills()
@@ -1246,9 +1276,24 @@ mod tests {
             "tabnine",
             "rovodev",
             "muse",
+            "gemini",
         ] {
             assert!(super::queryable(id), "{id} is queryable for providers");
         }
+        let settings = builtin_tables()
+            .providers()
+            .iter()
+            .find(|source| source.path.raw == "~/.gemini/settings.json")
+            .expect("Gemini CLI's settings file is a provider source");
+        assert_eq!(settings.agent, "gemini");
+        assert!(
+            builtin_tables()
+                .providers()
+                .iter()
+                .any(|source| source.agent == "antigravity-cli"
+                    && source.path.raw == "~/.gemini/antigravity-cli/settings.json"),
+            "Antigravity keeps its own settings provider source"
+        );
         assert!(!super::queryable("amp"), "amp connections are cloud-side");
         assert!(
             !super::queryable("windsurf"),
@@ -1447,10 +1492,16 @@ mod tests {
         }
     }
 
-    /// A toggle file is only useful for the agent that owns the skills it
-    /// switches off: a stray id would mark copies that app never reads.
+    /// A toggle file is only useful for the agent that owns or reads the skills
+    /// it switches off: a stray id would mark copies that app never reads.
     #[test]
     fn skill_toggle_sources_name_their_owning_agent() {
+        let reads_any_skill = |id: &str| {
+            builtin_tables()
+                .skills()
+                .iter()
+                .any(|s| s.owners.contains(&id) || super::shared_readers(s.path.raw).contains(&id))
+        };
         for source in super::SKILL_TOGGLE_SOURCES {
             assert!(
                 agent(source.agent).is_some(),
@@ -1459,14 +1510,136 @@ mod tests {
                 source.agent
             );
             assert!(
-                builtin_tables()
-                    .skills()
-                    .iter()
-                    .any(|s| s.owners.contains(&source.agent)),
-                "{} toggles skills it does not own",
+                reads_any_skill(source.agent),
+                "{} toggles skills it neither owns nor reads",
                 source.label
             );
         }
+    }
+
+    /// Antigravity's four surfaces are split across two rows: `antigravity-cli`
+    /// (named Antigravity) covers the `agy` CLI and the App bundle, while
+    /// `antigravity` (named Antigravity IDE) covers the IDE App bundle and the
+    /// VS Code extension. Legacy Gemini CLI shares `~/.gemini` without owning it.
+    #[test]
+    fn antigravity_rows_split_the_four_surfaces() {
+        let cli = agent("antigravity-cli").expect("the Antigravity row");
+        assert_eq!(cli.name, "Antigravity");
+        assert_eq!(cli.app, "Antigravity");
+        assert_eq!(cli.linux_app, "Antigravity");
+        assert_eq!(cli.kind, crate::model::AgentKind::Cli);
+        assert_eq!(cli.bins, ["agy", "~/.local/bin/agy"]);
+        assert_eq!(cli.roots.len(), 1);
+        assert_eq!(cli.roots[0].raw, ".gemini");
+        assert_eq!(cli.desktop_roots.len(), 1);
+        assert_eq!(cli.desktop_roots[0].raw, ".gemini/antigravity");
+        assert_eq!(cli.vendor_mcp_cli, Some("agy"));
+
+        let ide = agent("antigravity").expect("the Antigravity IDE row");
+        assert_eq!(ide.name, "Antigravity IDE");
+        assert_eq!(ide.app, "Antigravity IDE");
+        assert_eq!(ide.linux_app, "Antigravity IDE");
+        assert_eq!(ide.kind, crate::model::AgentKind::Desktop);
+        assert!(ide.bins.is_empty());
+        assert_eq!(ide.desktop_roots.len(), 1);
+        assert_eq!(ide.desktop_roots[0].raw, ".gemini/antigravity-ide");
+        assert!(ide.roots.iter().any(|root| root.raw == ".antigravity-ide"));
+        assert!(ide.roots.iter().any(|root| root.raw == ".agent"));
+
+        let gemini = agent("gemini").expect("the legacy Gemini CLI row");
+        assert_eq!(gemini.name, "Gemini CLI");
+        assert_eq!(gemini.kind, crate::model::AgentKind::Cli);
+        assert_eq!(gemini.bins, ["gemini"]);
+        assert!(
+            gemini.roots.is_empty(),
+            "gemini shares antigravity-cli's root"
+        );
+        assert!(!gemini.discontinued);
+        assert!(
+            !HARNESSES
+                .iter()
+                .any(|h| h.id == "antigravity-app" || h.id == "antigravity-vscode"),
+            "the App and the VS Code extension are surfaces, not rows"
+        );
+
+        let signal = super::IDE_EXTENSIONS
+            .iter()
+            .find(|signal| signal.agent == "antigravity")
+            .expect("the VS Code extension signal");
+        assert_eq!(signal.host.raw, ".vscode/extensions");
+        assert_eq!(signal.prefix, "google.google-antigravity-");
+
+        let owners = |path: &str| -> Vec<&'static str> {
+            let mut owners: Vec<&'static str> = builtin_tables()
+                .mcp()
+                .iter()
+                .filter(|source| source.path.raw == path)
+                .flat_map(|source| source.owners.iter().copied())
+                .collect();
+            owners.sort_unstable();
+            owners
+        };
+        assert_eq!(owners("~/.gemini/settings.json"), ["gemini"]);
+        assert_eq!(
+            owners("~/.gemini/config/mcp_config.json"),
+            ["antigravity-cli"]
+        );
+        assert_eq!(
+            owners("~/.gemini/antigravity/mcp_config.json"),
+            ["antigravity-cli"]
+        );
+        assert_eq!(
+            owners("~/.gemini/antigravity-ide/mcp_config.json"),
+            ["antigravity"]
+        );
+        assert!(
+            builtin_tables().skills().iter().any(|s| {
+                s.path.raw == "~/.gemini/antigravity/skills" && s.owners == ["antigravity-cli"]
+            }),
+            "the App's per-surface skill directory is read"
+        );
+        for path in [
+            "~/.gemini/antigravity/builtin/skills",
+            "~/.gemini/antigravity/builtin/contrib/skills",
+        ] {
+            assert!(
+                BUILTIN_SKILL_SOURCES
+                    .iter()
+                    .any(|s| s.path.raw == path && s.owners == ["antigravity-cli"]),
+                "the App built-in skills are read at {path}"
+            );
+        }
+        assert!(builtin_tables().plugins().iter().any(|p| {
+            p.path.raw == "~/.gemini/antigravity-ide/plugins" && p.owners == ["antigravity"]
+        }));
+        assert!(builtin_tables().plugins().iter().any(|p| {
+            p.path.raw == "~/.gemini/extensions"
+                && p.owners == ["gemini"]
+                && p.manifest == Some("gemini-extension.json")
+        }));
+        assert!(
+            builtin_tables()
+                .hooks()
+                .iter()
+                .any(|h| h.path.raw == "~/.gemini/settings.json" && h.owners == ["gemini"])
+        );
+        assert!(super::shared_readers("~/.gemini/config/skills").contains(&"antigravity"));
+        assert!(super::shared_readers("~/.gemini/config/skills").contains(&"gemini"));
+        assert!(super::shared_readers("~/.gemini/skills").contains(&"gemini"));
+        let toggle = super::SKILL_TOGGLE_SOURCES
+            .iter()
+            .find(|s| s.path.raw == "~/.gemini/settings.json")
+            .expect("Gemini CLI's skill toggle");
+        assert_eq!(toggle.agent, "gemini");
+        let provider = builtin_tables()
+            .providers()
+            .iter()
+            .find(|p| p.path.raw == "~/.gemini/settings.json")
+            .expect("Gemini CLI's settings provider source");
+        assert_eq!(provider.agent, "gemini");
+        assert!(builtin_tables().providers().iter().any(|p| {
+            p.path.raw == "~/.gemini/antigravity-cli/settings.json" && p.agent == "antigravity-cli"
+        }));
     }
 
     /// The capability the UI offers must come from the declared format and key:
@@ -1753,6 +1926,8 @@ mod tests {
         assert_eq!(
             with_desktop,
             [
+                "antigravity",
+                "antigravity-cli",
                 "cherry",
                 "claude",
                 "commandcode",

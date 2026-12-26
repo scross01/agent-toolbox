@@ -54,7 +54,7 @@ entry *type* is configuration and is kept; an inline key is classified,
 redacted in every snippet, and raised as a plaintext-secret finding.
 Auth stores are read for presence and type only.
 
-## Queryable agents (66)
+## Queryable agents (67)
 
 These declare providers in a global ($HOME) file this build reads. The
 reader for each lives in `crates/atb-core/src/providers/`; the file list
@@ -64,7 +64,8 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 |---|---|---|
 | aider | `~/.aider.conf.yml` | one `model` + `openai-api-base` + key |
 | aider-desk | `~/.aider-desk/settings.json` | `providers[]` profiles |
-| antigravity-cli | `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
+| antigravity-cli | `~/.gemini/antigravity-cli/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
+| gemini | `~/.gemini/settings.json` | Gemini-family settings: `security.auth.selectedType`, `model.name`, `modelProviders` |
 | augure-cli | `~/.augure/config.toml` | Codex `[model_providers.*]`, command auth |
 | cherry | `…/CherryStudio/Data/cherrystudio.sqlite` | `user_provider`/`user_model` tables (snake_case; legacy `providers` on old builds); a row counts when it holds a key or is enabled with a declared endpoint, and `is_enabled` with a key or auth method is the app's on/off mark (not a default) |
 | claude | `~/.claude.json`, `~/.claude/settings.json` | `oauthAccount` presence; `model` choice; `ANTHROPIC_BASE_URL`/credential env |
@@ -164,7 +165,7 @@ An agent here reports its provider count as unknown (`—`), never zero.
 | cody | Sourcegraph endpoint and access token live in OS secure storage or `SRC_ENDPOINT` / `SRC_ACCESS_TOKEN` env vars; no local plaintext provider list. |
 | t3code | Hosted agent CLIs keep their own model sign-ins (read under their rows); T3 Code's `providerInstances` in `~/.t3/userdata/settings.json` hold instance config and redacted env overrides, and its secret store `~/.t3/userdata/secrets/` is opaque. |
 | paseo | Paseo launches other agent CLIs and leaves their model credentials in those agents' own stores (read under those rows); its own `agents.providers` overrides in `~/.paseo/config.json` are not declared, and built-in provider auth is delegated. |
-| antigravity | IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
+| antigravity | Antigravity IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
 | windsurf | BYOK keys are entered only on the vendor's web account page; the selected-model choice persists in an unpublished protobuf (`user_settings.pb`), so there is no readable local provider record. |
 
 ## Databases

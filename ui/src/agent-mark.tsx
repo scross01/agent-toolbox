@@ -44,6 +44,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   unsloth: "unsloth",
   antigravity: "antigravity",
   "antigravity-cli": "antigravity",
+  gemini: "geminicli",
   pi: "pi",
   ollama: "ollama",
   qoder: "qoder",

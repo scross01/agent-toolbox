@@ -110,13 +110,13 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | continue | `~/.continue/skills` | flat directory |
 | skills | ollama | `~/.ollama/skills` | flat directory |
 | skills | muse | `~/.config/muse/skills` | flat directory |
-| skills | antigravity-cli | `~/.gemini/antigravity-cli/skills` | flat directory |
+| skills | antigravity-cli | `~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity/skills` (App surface) | flat directories |
 | skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork; Linux Flatpak under `~/.var/app/ai.jan.Jan/data/Jan/data`) | flat directories |
 | built-in | minimax | `~/.minimax/.builtin-skills` | flat directory |
 | built-in | augure-cli | `~/.augure/skills/.system` | inside its catalog |
 | built-in | augure-desktop | `~/.augure-desktop/skills/.system` | inside its catalog |
 | built-in | codex | `~/.codex/skills/.system` | flat directory |
-| built-in | antigravity-cli | `~/.gemini/antigravity-cli/builtin/skills`, `…/builtin/contrib/skills` | flat directories |
+| built-in | antigravity-cli | `~/.gemini/antigravity-cli/builtin/skills`, `…/builtin/contrib/skills`, `~/.gemini/antigravity/builtin/skills`, `~/.gemini/antigravity/builtin/contrib/skills` | flat directories (CLI and App surfaces) |
 | built-in | openinterpreter | `~/.openinterpreter/skills/.system` | flat directory |
 | built-in | copilot | `~/Library/Application Support/com.github.githubapp/app-skills` (macOS), `~/.local/share/com.github.githubapp/app-skills` (Linux), `%APPDATA%\com.github.githubapp\app-skills` (Windows) | flat directory, shipped by the GitHub Copilot app |
 
@@ -127,7 +127,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | Augure Desktop | `~/.augure-desktop/config.yaml` | `skills.disabled` | exact |
 | Codex | `~/.codex/config.toml` | `skills.config` (`path`/`name`, `enabled`) | ordered rules, last wins |
 | Hermes | `~/.hermes/config.yaml` | `skills.disabled` | exact |
-| Antigravity CLI | `~/.gemini/settings.json` | `skills.disabled` | exact |
+| Gemini CLI | `~/.gemini/settings.json` | `skills.disabled` | exact |
 | Qwen Code | `~/.qwen/settings.json` | `skills.disabled` | case-insensitive |
 | GitHub Copilot | `~/.copilot/settings.json` | `disabledSkills` | case-insensitive |
 | Crush | `~/.config/crush/crush.json` | `options.disabled_skills` | exact |
@@ -140,10 +140,10 @@ not read.
 
 A missing toggle file is not a source with unknown contents: it means nothing
 is switched off. A file that cannot be read is a finding; a file in an
-unrecognised shape makes that agent's disabled set unknown, not empty. The
-Antigravity CLI row is the scan's declaration: the vendor currently documents
-its settings at `~/.gemini/antigravity-cli/settings.json` and its skills at
-`~/.gemini/config/skills/`.
+unrecognised shape makes that agent's disabled set unknown, not empty. `~/.gemini/settings.json` belongs to the legacy `gemini` (Gemini CLI) row,
+which shares `~/.gemini` with `antigravity-cli`. Antigravity's own settings file
+`~/.gemini/antigravity-cli/settings.json` is read for providers; its skills are
+read from `~/.gemini/config/skills/`, `~/.gemini/skills/` and its own surfaces.
 
 ## The shared hub and its readers
 
@@ -159,7 +159,8 @@ never *owned*.
 | `~/.codex/skills` | cursor, kimi, minimax |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
 | `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast |
-| `~/.gemini/config/skills` | antigravity |
+| `~/.gemini/config/skills` | antigravity, gemini |
+| `~/.gemini/skills` | gemini (the source itself is owned by antigravity-cli) |
 
 ## Skills, agent by agent
 
@@ -174,8 +175,9 @@ vendor only documents project-level skills.
 | aider | none | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
 | aider-desk | `~/.aider-desk/skills/` | same | match | [docs](https://aiderdesk.dev/docs/configuration/settings) |
 | amp | `~/.config/agents/skills/`, `~/.agents/skills/`, `~/.config/amp/skills/`, `~/.claude/skills/` | all four | match; `amp.skills.path` is user-chosen and not read | [docs](https://ampcode.com/docs/customize/skills) |
-| antigravity | `~/.gemini/config/skills/` (App, IDE and CLI) and legacy `~/.gemini/antigravity/skills/`; `.agent/skills` is a workspace compatibility dir | `~/.gemini/config/skills` as a shared reader, plus `~/.agent/skills` | partial: the legacy IDE path is not read, and `~/.agent` is documented as a workspace folder rather than a home-level one | [docs](https://antigravity.google/docs/ide/skills) |
-| antigravity-cli | `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.gemini/antigravity-cli/skills/` | all three | match | [docs](https://antigravity.google/docs/customization-discovery/) |
+| antigravity | `~/.gemini/config/skills/` (App, IDE and CLI) and legacy `~/.gemini/antigravity/skills/`; `.agent/skills` is a workspace compatibility dir | `~/.gemini/config/skills` as a shared reader, plus `~/.agent/skills` | partial: the legacy IDE path is read under `antigravity-cli` as the App surface, and `~/.agent` is documented as a workspace folder rather than a home-level one | [docs](https://antigravity.google/docs/ide/skills) |
+| antigravity-cli | `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.gemini/antigravity-cli/skills/`, App `~/.gemini/antigravity/skills/` and App built-ins | all of them | match | [docs](https://antigravity.google/docs/customization-discovery/) |
+| gemini | `~/.gemini/skills/`, `~/.gemini/config/skills/` | both as shared readers | match for the shared directories; no own skill directory is declared | [docs](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/cli/skills.md) |
 | augure-cli | `~/.augure/skills/` (category folders) | same, as a catalog, plus `.system` built-ins | match | [docs](https://augureai.ca/docs/cli) |
 | augure-desktop | `~/.augure-desktop/skills/` (category folders) | same, as a catalog, plus `.system` built-ins | match | [docs](https://augureai.ca/docs) |
 | augment | `~/.augment/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://docs.augmentcode.com/cli/skills) |
@@ -254,19 +256,22 @@ re-read on every scan.
 
 ## Where discovery diverges
 
-**Remaining vendor directories with no source.** `~/.gemini/antigravity/skills`
-(the IDE's legacy path) is not read; the current `~/.gemini/config/skills` is.
-Freebuff Desktop's global read is unconfirmed (its docs describe project
-`.agents/skills` and cloud sync), and Unsloth keeps skills in `studio.db`,
-which no filesystem reader covers. Forge is the inverse case: this build reads
-`~/.forge/skills`, while the vendor README names `~/forge/skills`.
+**Remaining vendor directories with no source.** Freebuff Desktop's global
+read is unconfirmed (its docs describe project `.agents/skills` and cloud
+sync), and Unsloth keeps skills in `studio.db`, which no filesystem reader
+covers. Forge is the inverse case: this build reads `~/.forge/skills`, while
+the vendor README names `~/forge/skills`.
 
-**Antigravity ownership of `~/.gemini`.** The CLI owns the directory in the
-registry; the App, IDE and CLI all read `~/.gemini/config`. The IDE is recorded
-as a shared reader of `config/skills`, and its legacy
-`~/.gemini/antigravity/skills` is left unread rather than attributed to the
-CLI. `~/.agent/skills` is documented as a workspace compatibility folder but is
-read at home level, which the vendor does not confirm.
+**Antigravity ownership of `~/.gemini`.** The `antigravity-cli` row (named
+Antigravity) owns `~/.gemini`; the App, IDE and VS Code extension share
+`~/.gemini/config`. `~/.gemini/antigravity/skills` is now read as the App's
+per-surface directory under that row, and the App built-ins under
+`~/.gemini/antigravity/builtin/` are declared too. The IDE row reads
+`config/skills` as a shared reader and owns `~/.agent/skills`; `~/.agent/skills`
+is documented as a workspace compatibility folder but read at home level, which
+the vendor does not confirm. The legacy `gemini` row reads `~/.gemini/skills`
+and `~/.gemini/config/skills` as shared readers without owning them; its
+`skills.disabled` toggle lives in `~/.gemini/settings.json`.
 
 **Bundled libraries.** Open Interpreter's `.system` is declared as built-in.
 The GitHub Copilot app's `app-skills/` directories for all three platforms are
@@ -302,8 +307,8 @@ flat reader takes immediate children only, which misses grouped skills.
 |---|---|---|
 | Flat directory | most rows above | immediate children of the source |
 | Catalog | Augure CLI, Augure Desktop, MiMoCode | descend to `SKILL.md`, stop at a skill |
-| Built-in | MiniMax, Augure, Codex, Antigravity CLI, GitHub Copilot app | separate table, never counted as a copy |
-| Toggle names | Augure Desktop, Hermes, Antigravity CLI, Qwen, GitHub Copilot, Crush | exact or case-insensitive name list |
+| Built-in | MiniMax, Augure, Codex, Antigravity, GitHub Copilot app | separate table, never counted as a copy |
+| Toggle names | Augure Desktop, Hermes, Gemini CLI, Qwen, GitHub Copilot, Crush | exact or case-insensitive name list |
 | Toggle rules | Codex | ordered `[[skills.config]]`, last match wins |
 | Toggle overrides | Claude Code | `skillOverrides` map, `"off"` only |
 | Toggle filters | Mistral Vibe | exact, glob and `re:` patterns, allow-list wins |
@@ -327,7 +332,8 @@ Observed on the audit machine, names only:
   `web-design-guidelines`; `~/.goose/skills` does not exist.
 - `~/.hanzo/dev/skills` holds `code-review`, `dev`, `hanzo-mcp`, `hanzo-oss`,
   `ui`.
-- `~/.jcode/skills` holds `find-skills`; `~/.gemini/antigravity/skills` is empty.
+- `~/.jcode/skills` holds `find-skills`; `~/.gemini/antigravity/skills` is empty,
+  and `~/.gemini/antigravity/builtin/skills` holds 21 bundled skill directories.
 - `~/.augure/skills/.system` exists, and `~/.augure-desktop/skills` is present.
 - `~/.minimax/.builtin-skills` exists beside the installed `~/.minimax/skills`.
 - `~/.local/share/com.github.githubapp/app-skills` exists with 15 bundled

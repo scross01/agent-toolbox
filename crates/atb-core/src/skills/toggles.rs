@@ -592,16 +592,16 @@ mod tests {
     /// reads it from the hub and owns no copy.
     #[test]
     fn a_shared_skill_is_off_for_the_reader_that_names_it() {
-        let toggles = toggles_for("antigravity-cli", &["demo"]);
+        let toggles = toggles_for("gemini", &["demo"]);
         let copies = [
-            test_copy("~/.agents/skills/demo", &["antigravity-cli", "claude"], &[]),
+            test_copy("~/.agents/skills/demo", &["gemini", "claude"], &[]),
             test_copy("~/.claude/skills/demo", &["claude"], &["claude"]),
         ];
-        let off: Vec<&str> = ["antigravity-cli", "claude"]
+        let off: Vec<&str> = ["gemini", "claude"]
             .into_iter()
             .filter(|agent| skill_disabled(&toggles, agent, "demo", &copies))
             .collect();
-        assert_eq!(off, ["antigravity-cli"]);
+        assert_eq!(off, ["gemini"]);
     }
 
     /// Copilot CLI and Qwen Code match a name in any letter case; the others do
@@ -617,11 +617,11 @@ mod tests {
             },
         )]);
         assert!(skill_disabled(&toggles, "qwen", "Demo", &[]));
-        let exact = toggles_for("antigravity-cli", &["demo"]);
-        assert!(!skill_disabled(&exact, "antigravity-cli", "Demo", &[]));
+        let exact = toggles_for("gemini", &["demo"]);
+        assert!(!skill_disabled(&exact, "gemini", "Demo", &[]));
     }
 
-    /// Antigravity, Qwen, Copilot and Crush list names in JSON. A missing key is no
+    /// Gemini CLI, Qwen, Copilot and Crush list names in JSON. A missing key is no
     /// opinion; another shape is unknown, not "all on".
     #[test]
     fn a_json_list_names_the_disabled_skills() {

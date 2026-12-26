@@ -2552,6 +2552,50 @@ fn a_non_gptme_merge_keeps_its_none_auth() {
     assert_eq!(merged[0].auth, ProviderAuth::None);
 }
 
+/// Legacy Gemini CLI's settings file is attributed to the `gemini` row, while
+/// Antigravity's own settings file stays on `antigravity-cli`.
+#[test]
+fn gemini_settings_provider_is_attributed_to_the_gemini_cli_row() {
+    let home = std::env::temp_dir().join(format!(
+        "atb-providers-gemini-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+    std::fs::write(
+        home.join(".gemini/settings.json"),
+        r#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        home.join(".gemini/antigravity-cli/settings.json"),
+        r#"{"model":"gemini-2.5-pro"}"#,
+    )
+    .unwrap();
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        assert!(
+            out.declarations.iter().any(|decl| decl.agent == "gemini"),
+            "Gemini CLI's settings file is attributed to gemini: {:?}",
+            out.declarations
+        );
+        assert_eq!(out.own_count("gemini"), Some(1));
+        assert!(
+            out.declarations
+                .iter()
+                .any(|decl| decl.agent == "antigravity-cli"),
+            "Antigravity's own settings file stays attributed to antigravity-cli: {:?}",
+            out.declarations
+        );
+    });
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// Every `ProviderFormat` variant is either a binary database or has exactly
 /// one text reader in `TEXT_READERS`, so a new format cannot be added without
 /// registering how it is read.

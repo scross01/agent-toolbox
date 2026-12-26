@@ -1023,7 +1023,7 @@ owners = ["claude", "codex"]
     }
 
     #[test]
-    fn antigravity_reads_its_hook_set_not_gemini_clis_settings() {
+    fn antigravity_reads_its_hook_set_and_gemini_reads_the_legacy_settings_hooks() {
         let home = scratch("agy-hooks");
         write(
             &home,
@@ -1036,10 +1036,50 @@ owners = ["claude", "codex"]
             r#"{"hooks":{"SessionStart":[{"command":"echo gemini"}]}}"#,
         );
         let read = hooks_in(&home);
-        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
-        let hook = &read.hooks[0];
-        assert_eq!(hook.event, "PreToolUse");
-        assert!(hook.source.file.ends_with(".gemini/config/hooks.json"));
+        assert_eq!(read.hooks.len(), 2, "{:?}", read.hooks);
+        let agy = read
+            .hooks
+            .iter()
+            .find(|hook| hook.event == "PreToolUse")
+            .expect("agy's hook set is read");
+        assert_eq!(agy.agent, "antigravity-cli");
+        assert!(agy.source.file.ends_with(".gemini/config/hooks.json"));
+        let gemini = read
+            .hooks
+            .iter()
+            .find(|hook| hook.event == "SessionStart")
+            .expect("Gemini CLI's settings hooks are read");
+        assert_eq!(gemini.agent, "gemini");
+        assert!(gemini.source.file.ends_with(".gemini/settings.json"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn antigravity_ide_and_gemini_plugin_directories_are_read() {
+        let home = scratch("agy-ide-plugins");
+        write(
+            &home,
+            ".gemini/antigravity-ide/plugins/Google.securecoder.securecoder/plugin.json",
+            r#"{"name":"securecoder"}"#,
+        );
+        write(
+            &home,
+            ".gemini/extensions/demo/gemini-extension.json",
+            r#"{"name":"demo","version":"1.0.0"}"#,
+        );
+        let read = plugins_in(&home);
+        let ide = read
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "Google.securecoder.securecoder")
+            .unwrap_or_else(|| panic!("the IDE plugin is read: {:?}", read.plugins));
+        assert_eq!(ide.agent, "antigravity");
+        let gemini = read
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == "demo")
+            .unwrap_or_else(|| panic!("the Gemini extension is read: {:?}", read.plugins));
+        assert_eq!(gemini.agent, "gemini");
         std::fs::remove_dir_all(&home).ok();
     }
 

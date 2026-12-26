@@ -104,6 +104,12 @@ fn read_with(
         unknown: Vec::new(),
     };
 
+    // Two declared paths can resolve to one real file (Antigravity's App MCP
+    // file is a symlink to the shared profile). Reading it twice would list
+    // the same servers twice for one agent, so skip a repeat of the same file
+    // read by the same source rule.
+    let mut seen_files: Vec<(std::path::PathBuf, McpFormat, &str, &[&str])> = Vec::new();
+
     for source in tables
         .mcp()
         .iter()
@@ -115,11 +121,25 @@ fn read_with(
         if !scope.keep(&path) {
             continue;
         }
+        let canonical = std::fs::canonicalize(&path).ok();
+        if let Some(canonical) = &canonical
+            && seen_files.iter().any(|(seen, format, key, owners)| {
+                seen == canonical
+                    && *format == source.format
+                    && *key == source.key
+                    && *owners == source.owners
+            })
+        {
+            continue;
+        }
         let Some((raw, display, probe_at)) =
             read_file(&mut out, source.label, &path, source.owners, files)
         else {
             continue;
         };
+        if let Some(canonical) = canonical {
+            seen_files.push((canonical, source.format, source.key, source.owners));
+        }
 
         let parsed = match source.format {
             McpFormat::Json | McpFormat::Jsonc => read_json(&raw, source.key),
@@ -747,6 +767,113 @@ cody.mcpServers {
             );
             assert!(out.unknown.iter().any(|id| id == "cody"));
             assert_eq!(out.own_count("cody"), None);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn gemini_and_antigravity_sources_attribute_and_dedupe_a_symlinked_mcp_file() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-gemini-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".gemini/config")).unwrap();
+        std::fs::create_dir_all(home.join(".gemini/antigravity")).unwrap();
+        std::fs::create_dir_all(home.join(".gemini/antigravity-ide")).unwrap();
+        std::fs::write(
+            home.join(".gemini/settings.json"),
+            r#"{"mcpServers":{"legacy-server":{"command":"echo","args":["legacy"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".gemini/config/mcp_config.json"),
+            r#"{"mcpServers":{"shared-server":{"command":"echo","args":["shared"]}}}"#,
+        )
+        .unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            home.join(".gemini/config/mcp_config.json"),
+            home.join(".gemini/antigravity/mcp_config.json"),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".gemini/antigravity-ide/mcp_config.json"),
+            r#"{"mcpServers":{"ide-server":{"command":"echo","args":["ide"]}}}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let legacy: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.name == "legacy-server")
+                .collect();
+            assert_eq!(legacy.len(), 1, "{:?}", out.servers);
+            assert_eq!(legacy[0].agent, "gemini");
+            let shared: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.name == "shared-server")
+                .collect();
+            let shared_owner: Vec<&&McpServer> = shared
+                .iter()
+                .filter(|server| server.agent == "antigravity-cli")
+                .collect();
+            assert_eq!(
+                shared_owner.len(),
+                1,
+                "the symlinked App file reads once: {:?}",
+                out.servers
+            );
+            assert!(!shared_owner[0].shared);
+            assert!(
+                shared
+                    .iter()
+                    .any(|server| server.agent == "antigravity" && server.shared),
+                "the IDE row reads the shared profile: {:?}",
+                shared
+            );
+            let ide: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.name == "ide-server")
+                .collect();
+            assert_eq!(ide.len(), 1, "{:?}", out.servers);
+            assert_eq!(ide[0].agent, "antigravity");
+            assert_eq!(out.own_count("gemini"), Some(1));
+            assert_eq!(out.own_count("antigravity"), Some(1));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_empty_antigravity_ide_mcp_file_is_a_finding_and_unknown_count() {
+        let home = std::env::temp_dir().join(format!("atb-mcp-agy-ide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".gemini/antigravity-ide")).unwrap();
+        std::fs::write(home.join(".gemini/antigravity-ide/mcp_config.json"), "").unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert!(
+                out.findings.iter().any(|finding| {
+                    finding.kind == FindingKind::ConfigUnparseable
+                        && finding
+                            .evidence
+                            .file
+                            .ends_with(".gemini/antigravity-ide/mcp_config.json")
+                }),
+                "{:?}",
+                out.findings
+            );
+            assert!(out.unknown.iter().any(|id| id == "antigravity"));
+            assert_eq!(out.own_count("antigravity"), None);
         });
         let _ = std::fs::remove_dir_all(&home);
     }

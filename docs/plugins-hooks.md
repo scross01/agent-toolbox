@@ -36,6 +36,8 @@ agent reads that path, not that it has no plugin system.
 | plugins | opencode | `~/.config/opencode/plugins/` | directory |
 | plugins | amp | `~/.config/amp/plugins/` | directory |
 | plugins | antigravity-cli | `~/.gemini/config/plugins/` | directory |
+| plugins | antigravity | `~/.gemini/antigravity-ide/plugins/` | directory |
+| plugins | gemini | `~/.gemini/extensions/` | directory + `gemini-extension.json` |
 | plugins | augure-desktop | `~/.augure-desktop/plugins/`, `desktop-plugins/` | directories (unverified) |
 | plugins | hermes | `~/.hermes/config.yaml` | `plugins.enabled` allow-list, `plugins.disabled` deny-list |
 | plugins | hermes | `~/.hermes/plugins/` | directory + `plugin.yaml`; reserved sub-categories ignored |
@@ -69,6 +71,7 @@ agent reads that path, not that it has no plugin system.
 | hooks | cursor | `~/.cursor/hooks.json` | `hooks` flat |
 | hooks | factory | `~/.factory/hooks.json`, `settings.json` | flat / nested |
 | hooks | antigravity-cli | `~/.gemini/config/hooks.json` | top-level hook-set map |
+| hooks | gemini | `~/.gemini/settings.json` | `hooks` nested |
 | hooks | hermes | `~/.hermes/config.yaml` | `hooks:` YAML event map |
 | hooks | hermes | `~/.hermes/hooks/` | `<name>/HOOK.yaml` + `handler.py`, `events:` list |
 | hooks | augment | `~/.augment/settings.json` | `hooks` nested |
@@ -108,7 +111,8 @@ configuration, so an empty count is correct.
 | aider | none | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
 | aider-desk | `~/.aider-desk/extensions/` (TS/JS file or folder) | same | match | [docs](https://aiderdesk.dev/docs/extensions) |
 | amp | `~/.config/amp/plugins/` (TS/JS modules) | same | match | [docs](https://ampcode.com/docs/customize/plugins) |
-| antigravity-cli | agy: `~/.gemini/config/plugins/`; Gemini CLI: `~/.gemini/extensions/` | `~/.gemini/config/plugins/` | match for agy; Gemini extensions not read | [agy](https://antigravity.google/docs/hooks/) · [gemini](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/extensions/reference.md) |
+| antigravity | `~/.gemini/antigravity-ide/plugins/` (`plugin.json` per plugin) | same | match on the audit host; the VS Code extension shares the profile | [docs](https://antigravity.google/docs/) |
+| antigravity-cli | agy: `~/.gemini/config/plugins/` | `~/.gemini/config/plugins/` | match for agy; Gemini CLI's extensions are read under `gemini` | [agy](https://antigravity.google/docs/hooks/) |
 | augure-desktop | none documented | `~/.augure-desktop/plugins/`, `desktop-plugins/` | unverified | [docs](https://augureai.ca/docs) |
 | augment | no global plugin directory; hooks ship inside an enabled plugin | — | none documented | [docs](https://docs.augmentcode.com/cli/hooks) |
 | claude | `~/.claude/settings.json` → `enabledPlugins` | same | match | [docs](https://code.claude.com/docs/en/plugins-reference) |
@@ -168,7 +172,7 @@ zencoder.
 | aider | none (only `--lint-cmd`, `--test-cmd`) | — | none documented | [docs](https://aider.chat/docs/config/options.html) |
 | aider-desk | `~/.aider-desk/hooks/` (JS modules) | — | missing; executable code | [docs](https://aiderdesk.dev/docs/extensions) |
 | amp | none: registered in plugin code (`amp.on`) | — | none documented | [docs](https://ampcode.com/docs/customize/plugins) |
-| antigravity-cli | agy: `~/.gemini/config/hooks.json`; Gemini CLI: `~/.gemini/settings.json` | `~/.gemini/config/hooks.json` | match for agy; Gemini CLI's file is not attributed to it | [docs](https://antigravity.google/docs/hooks/) |
+| antigravity-cli | agy: `~/.gemini/config/hooks.json` | `~/.gemini/config/hooks.json` | match for agy; Gemini CLI's settings hooks are read under `gemini` | [docs](https://antigravity.google/docs/hooks/) |
 | augure-cli | none of its own; Codex fork | — | none documented | [docs](https://augureai.ca/docs/cli) |
 | augment | `~/.augment/settings.json` → `hooks` | same | match | [docs](https://docs.augmentcode.com/cli/hooks) |
 | claude | `~/.claude/settings.json` → `hooks` | same | match | [docs](https://code.claude.com/docs/en/hooks-guide) |
@@ -227,19 +231,18 @@ t3code, trae, unsloth, warp, zcode, zed, zencoder, zot.
 
 ## Where discovery diverges
 
-**A file that belongs to another product.** This was the scan's one wrong
-attribution: `~/.gemini/settings.json` is Gemini CLI's hook file, while
-Antigravity CLI documents `~/.gemini/config/hooks.json`. The scanner now reads
-agy's file as a top-level hook-set map (`{ "<name>": { "<Event>": [ … ] } }`)
-and attributes Gemini CLI's settings to nobody. The Antigravity plugin path
-(`~/.gemini/config/plugins`) is agy-specific and was not corroborated for
-Gemini CLI, whose documented extension directory is `~/.gemini/extensions/`.
-
-The registry also keeps an `antigravity` IDE agent whose roots are
-`~/.antigravity-ide` and `~/.agent`, not `~/.gemini`. Antigravity's IDE
-documents the same global `~/.gemini/config/hooks.json` (plus a workspace
-`.agents/hooks.json`), so the IDE cannot own that source as the table stands;
-either the CLI reader covers it or the IDE roots need a decision.
+**A file that belongs to another product.** `~/.gemini` is shared by
+Antigravity's App/CLI/IDE/VS Code extension surfaces and the legacy Gemini CLI.
+The `antigravity-cli` row (named Antigravity) owns
+`~/.gemini/config/hooks.json`, read as a top-level hook-set map
+(`{ "<name>": { "<Event>": [ … ] } }`), and `~/.gemini/config/plugins/`;
+`~/.gemini/antigravity-ide/plugins/` is read for the `antigravity` IDE row.
+`~/.gemini/settings.json` is Gemini CLI's file and belongs to the new
+binary-only `gemini` row: its `hooks` key is read as nested hooks, its
+`mcpServers` as MCP, and its `plugins` come from `~/.gemini/extensions/`. The
+IDE documents the same global `~/.gemini/config/hooks.json` (plus a workspace
+`.agents/hooks.json`); the CLI row owns the shared source, so the IDE's shared
+hooks stay attributed to Antigravity rather than being double-owned.
 
 **Configuration that is a program, not data.** Amp, Kilo, OpenCode, Pi and
 Zot register hooks in code. Inventorying the plugin file is possible;
@@ -310,7 +313,7 @@ Added for this pass, in `crates/atb-core/src/extensions.rs`:
 | TOML flat hook map | Jcode | `TomlFlat`, one command string or an array per event |
 | Directory of hook files | Grok, Copilot | `JsonDirectory`, one provenance line per file |
 | Directory of manifests | Hermes gateway hooks | `YamlEventDirectory`, `HOOK.yaml` `events:` |
-| Antigravity hook sets | Antigravity CLI | `JsonHookSet`, one level of named sets |
+| Antigravity hook sets | Antigravity | `JsonHookSet`, one level of named sets |
 | TOML array of plugin specifiers | (available for future sources) | `TomlArray` via `array_plugin_name` |
 | Directory filters | Hermes, Grok, Qwen | `ignore`, `manifest`, `default_enabled` |
 | Nested plugin directories | Copilot | `NestedDirectory`; bucket then plugin directory, manifest check; `_direct` has no marketplace |
@@ -341,8 +344,10 @@ Still absent:
 3. Freebuff's `~/.agents` hooks root.
 4. Hanzo's documented root (`~/.code` vs `~/.hanzo`).
 5. Forge's plugin directory.
-6. Antigravity IDE vs CLI ownership of `~/.gemini`, if the IDE should own its
-   own copy of the hook source.
+6. (Resolved) Antigravity IDE vs CLI ownership of `~/.gemini`: the CLI row owns
+   the shared root and sources; the IDE row owns its per-surface data root
+   and plugin directory, and the legacy Gemini CLI row owns `settings.json`
+   and `~/.gemini/extensions/` without declaring a root.
 
 ## Local corroboration
 
@@ -357,7 +362,11 @@ Observed on the audit machine, paths only:
 - Grok: `~/.grok/hooks/` with 2 `.json` files, each `{ "hooks": … }`; no
   `~/.grok/plugins/`.
 - Antigravity: `~/.gemini/config/hooks.json` with a `cmux` hook set;
-  `~/.gemini/settings.json` with an empty `hooks` object.
+  `~/.gemini/settings.json` has a `hooks` object (Gemini CLI's legacy file,
+  read under `gemini`; hook commands are never copied).
+- `~/.gemini/antigravity-ide/plugins/Google.securecoder.securecoder/` has a
+  `plugin.json` and `skills/`; `~/.gemini/config/plugins/` has three plugin
+  directories.
 - Cursor: `~/.cursor/plugins/local/` exists and is empty.
 - MiniMax: `~/.minimax/plugins/` exists and is empty; `config.yaml` has no
   `hooks` key, and the only hook cache is `v2/plugin-hook-cache`.

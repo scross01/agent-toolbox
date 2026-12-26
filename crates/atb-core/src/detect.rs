@@ -157,6 +157,29 @@ fn detect_in(
         });
     }
 
+    // An IDE-hosted extension is its own surface beside the host editor: the
+    // host's extension directory plus the versioned folder-name prefix. The
+    // signal stays declarative in the registry, like every other path here.
+    for signal in registry::IDE_EXTENSIONS
+        .iter()
+        .filter(|signal| signal.agent == agent.id && signal.host.applies_to(os))
+    {
+        let host = paths::root(signal.host.raw);
+        let matched = registry::ide_extension_matches(signal, &host);
+        let app_roots = roots_of(std::slice::from_ref(&signal.host), os);
+        surfaces.push(SurfaceState {
+            surface: Surface::Ide,
+            state: if matched.is_empty() {
+                InstallState::NotFound
+            } else {
+                InstallState::Installed
+            },
+            binary: None,
+            app: matched.last().map(|path| paths::display(path)),
+            roots: app_roots,
+        });
+    }
+
     // Neither a binary nor a bundle is named: the agent is visible only through
     // its configuration (an IDE extension's storage, say).
     if surfaces.is_empty() {
@@ -319,6 +342,117 @@ mod tests {
                 .is_some_and(|path| path.ends_with("appimagekit_opencode.desktop"))
         );
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Antigravity has four surfaces split across two rows: the App bundle is
+    /// the desktop surface of `antigravity-cli` (the `agy` CLI row), and the
+    /// IDE App bundle plus the VS Code extension are the two surfaces of
+    /// `antigravity` (the Antigravity IDE row).
+    #[test]
+    fn antigravity_surfaces_are_detected_from_bundle_and_extension() {
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-antigravity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        for (bundle_name, executable) in [
+            ("Antigravity", "Antigravity"),
+            ("Antigravity IDE", "Antigravity IDE"),
+        ] {
+            let bundle = apps.join(format!("{bundle_name}.app"));
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                format!("<dict><key>CFBundleExecutable</key><string>{executable}</string></dict>"),
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS").join(executable), "").unwrap();
+        }
+        std::fs::create_dir_all(home.join(".gemini/config")).unwrap();
+        std::fs::create_dir_all(home.join(".vscode/extensions/google.google-antigravity-1.14.0"))
+            .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let ide = registry::agent("antigravity").expect("the IDE row");
+        let cli = registry::agent("antigravity-cli").expect("the CLI row");
+        let mut cli = cli.clone();
+        cli.bins = &["~/.no-such-agy-bin"];
+        crate::paths::with_home(&home, || {
+            let ide = detect_in(&ide, None, &catalog, &apps, Os::Macos);
+            let desktop = ide
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the IDE row has a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Antigravity IDE.app")),
+                "{:?}",
+                desktop.app
+            );
+            let extension = ide
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Ide)
+                .expect("the IDE row has an IDE extension surface");
+            assert_eq!(extension.state, InstallState::Installed);
+            assert!(
+                extension
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("google.google-antigravity-1.14.0")),
+                "{:?}",
+                extension.app
+            );
+
+            let cli = detect_in(&cli, None, &catalog, &apps, Os::Macos);
+            let desktop = cli
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the CLI row has a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Antigravity.app")),
+                "{:?}",
+                desktop.app
+            );
+            let cli_surface = cli
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("the CLI row has a CLI surface");
+            assert!(
+                cli_surface.roots.iter().any(|root| root.label == ".gemini"),
+                "{:?}",
+                cli_surface.roots
+            );
+        });
+
+        // Without the extension folder the IDE surface is absent, not unknown.
+        let no_ext = dir.join("home-no-ext");
+        std::fs::create_dir_all(no_ext.join(".gemini/config")).unwrap();
+        crate::paths::with_home(&no_ext, || {
+            let ide = detect_in(&ide, None, &catalog, &apps, Os::Macos);
+            let extension = ide
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Ide)
+                .expect("the IDE row still declares its extension surface");
+            assert_eq!(extension.state, InstallState::NotFound);
+            let desktop = ide
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the desktop surface is unaffected");
+            assert_eq!(desktop.state, InstallState::Installed);
+        });
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

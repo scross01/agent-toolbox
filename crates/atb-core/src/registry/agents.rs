@@ -1260,26 +1260,45 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "antigravity",
-        name: "Antigravity",
-        kind: AgentKind::IdeExtension,
+        name: "Antigravity IDE",
+        kind: AgentKind::Desktop,
         bins: &[],
-        // The extension keeps its state under ~/.antigravity-ide and its agent
-        // runtime, skills included, under ~/.agent.
+        // The IDE App keeps its VS Code-style state under ~/.antigravity-ide,
+        // its agent runtime under ~/.agent, and its own data under
+        // ~/.gemini/antigravity-ide. Its VS Code extension surface is detected
+        // from the host extension folder (see IDE_EXTENSIONS). The App bundle
+        // `Antigravity.app` belongs to the `antigravity-cli` row.
         roots: &[common(".antigravity-ide"), common(".agent")],
-        app: "Antigravity",
-        linux_app: "",
+        app: "Antigravity IDE",
+        linux_app: "Antigravity IDE",
         discontinued: false,
-        desktop_roots: &[],
+        desktop_roots: &[common(".gemini/antigravity-ide")],
         vendor_mcp_cli: None,
         usage_aliases: &[],
-        mcp_owned: &[],
+        mcp_owned: &[McpSource {
+            path: common("~/.gemini/antigravity-ide/mcp_config.json"),
+            format: McpFormat::Json,
+            key: "mcpServers",
+            owners: &["antigravity"],
+            label: "Antigravity IDE",
+        }],
         skill_owned: &[SkillSource {
             path: common("~/.agent/skills"),
             owners: &["antigravity"],
-            label: "Antigravity",
+            label: "Antigravity IDE",
         }],
         provider_owned: &[],
-        plugin_owned: &[],
+        plugin_owned: &[PluginSource {
+            path: common("~/.gemini/antigravity-ide/plugins"),
+            format: PluginFormat::Directory,
+            keys: &[],
+            disabled_keys: &[],
+            ignore: &[],
+            manifest: None,
+            default_enabled: None,
+            owners: &["antigravity"],
+            label: "Antigravity IDE",
+        }],
         hook_owned: &[],
     },
     Harness {
@@ -3142,16 +3161,16 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "antigravity-cli",
-        name: "Antigravity CLI",
+        name: "Antigravity",
         kind: AgentKind::Cli,
         bins: &["agy", "~/.local/bin/agy"],
-        // agy superseded Gemini CLI and reads the `.gemini` home: its skills,
-        // MCP servers, providers and skill toggles all live there.
+        // agy superseded Gemini CLI and reads the `.gemini` home: the App,
+        // IDE and CLI share its profile, and this row owns the root.
         roots: &[common(".gemini")],
-        app: "",
-        linux_app: "",
+        app: "Antigravity",
+        linux_app: "Antigravity",
         discontinued: false,
-        desktop_roots: &[],
+        desktop_roots: &[common(".gemini/antigravity")],
         vendor_mcp_cli: Some("agy"),
         usage_aliases: &[],
         mcp_owned: &[
@@ -3162,7 +3181,16 @@ pub const HARNESSES: &[Harness] = &[
                 format: McpFormat::Json,
                 key: "mcpServers",
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
+            },
+            // The App keeps its own surface file; on the audit host it is a
+            // symlink to the shared profile, which the MCP reader dedupes.
+            McpSource {
+                path: common("~/.gemini/antigravity/mcp_config.json"),
+                format: McpFormat::Json,
+                key: "mcpServers",
+                owners: &["antigravity-cli"],
+                label: "Antigravity",
             },
         ],
         skill_owned: &[
@@ -3171,40 +3199,41 @@ pub const HARNESSES: &[Harness] = &[
             SkillSource {
                 path: common("~/.gemini/skills"),
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
             },
             SkillSource {
                 path: common("~/.gemini/config/skills"),
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
             },
             // The CLI-only library; config/skills and ~/.gemini/skills are declared above.
             SkillSource {
                 path: common("~/.gemini/antigravity-cli/skills"),
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
+            },
+            // The App's per-surface skill directory under the shared profile.
+            SkillSource {
+                path: common("~/.gemini/antigravity/skills"),
+                owners: &["antigravity-cli"],
+                label: "Antigravity",
             },
         ],
         provider_owned: &[
-            // Antigravity CLI and Qwen Code share the settings shape.
-            ProviderSource {
-                path: common("~/.gemini/settings.json"),
-                format: ProviderFormat::GeminiSettings,
-                agent: "antigravity-cli",
-                auth_path: None,
-                label: "Antigravity CLI",
-            },
+            // Antigravity's own settings file; the legacy Gemini CLI file
+            // `~/.gemini/settings.json` belongs to the `gemini` row.
             ProviderSource {
                 path: common("~/.gemini/antigravity-cli/settings.json"),
                 format: ProviderFormat::AntigravityJson,
                 agent: "antigravity-cli",
                 auth_path: None,
-                label: "Antigravity CLI",
+                label: "Antigravity",
             },
         ],
         plugin_owned: &[
-            // Antigravity CLI (agy) reads Gemini CLI's `.gemini` home, one directory
-            // per installed plugin. A plugin's own skills/ is not a plugin row.
+            // Antigravity CLI (agy) reads the shared `.gemini` profile plugins,
+            // one directory per installed plugin. A plugin's own skills/ is not
+            // a plugin row.
             PluginSource {
                 path: common("~/.gemini/config/plugins"),
                 format: PluginFormat::Directory,
@@ -3214,7 +3243,7 @@ pub const HARNESSES: &[Harness] = &[
                 manifest: None,
                 default_enabled: None,
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
             },
         ],
         hook_owned: &[
@@ -3226,9 +3255,60 @@ pub const HARNESSES: &[Harness] = &[
                 keys: &[],
                 ignore: &[],
                 owners: &["antigravity-cli"],
-                label: "Antigravity CLI",
+                label: "Antigravity",
             },
         ],
+    },
+    Harness {
+        id: "gemini",
+        name: "Gemini CLI",
+        kind: AgentKind::Cli,
+        bins: &["gemini"],
+        // Legacy Gemini CLI reads the same `~/.gemini` home as Antigravity,
+        // which owns the root. Gemini declares no root so the rows never
+        // detect each other by directory presence; it detects by binary only.
+        // Its own settings file still sits under the shared root.
+        roots: &[],
+        app: "",
+        linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[McpSource {
+            path: common("~/.gemini/settings.json"),
+            format: McpFormat::Json,
+            key: "mcpServers",
+            owners: &["gemini"],
+            label: "Gemini CLI",
+        }],
+        skill_owned: &[],
+        provider_owned: &[ProviderSource {
+            path: common("~/.gemini/settings.json"),
+            format: ProviderFormat::GeminiSettings,
+            agent: "gemini",
+            auth_path: None,
+            label: "Gemini CLI",
+        }],
+        plugin_owned: &[PluginSource {
+            path: common("~/.gemini/extensions"),
+            format: PluginFormat::Directory,
+            keys: &[],
+            disabled_keys: &[],
+            ignore: &[],
+            manifest: Some("gemini-extension.json"),
+            default_enabled: None,
+            owners: &["gemini"],
+            label: "Gemini CLI",
+        }],
+        hook_owned: &[HookSource {
+            path: common("~/.gemini/settings.json"),
+            format: HookFormat::JsonNested,
+            keys: &["hooks"],
+            ignore: &[],
+            owners: &["gemini"],
+            label: "Gemini CLI",
+        }],
     },
     Harness {
         id: "jcode",
