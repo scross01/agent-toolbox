@@ -81,6 +81,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   raycast: "raycast",
   cody: "sourcegraph",
   t3code: "t3code",
+  paseo: "paseo",
 };
 
 function hash(text: string): number {

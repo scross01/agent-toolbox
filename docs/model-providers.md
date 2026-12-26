@@ -163,6 +163,7 @@ An agent here reports its provider count as unknown (`—`), never zero.
 | amp | Provider connections live in the Amp account (server-side); the local settings file has none. |
 | cody | Sourcegraph endpoint and access token live in OS secure storage or `SRC_ENDPOINT` / `SRC_ACCESS_TOKEN` env vars; no local plaintext provider list. |
 | t3code | Hosted agent CLIs keep their own model sign-ins (read under their rows); T3 Code's `providerInstances` in `~/.t3/userdata/settings.json` hold instance config and redacted env overrides, and its secret store `~/.t3/userdata/secrets/` is opaque. |
+| paseo | Paseo launches other agent CLIs and leaves their model credentials in those agents' own stores (read under those rows); its own `agents.providers` overrides in `~/.paseo/config.json` are not declared, and built-in provider auth is delegated. |
 | antigravity | IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
 | windsurf | BYOK keys are entered only on the vendor's web account page; the selected-model choice persists in an unpublished protobuf (`user_settings.pb`), so there is no readable local provider record. |
 

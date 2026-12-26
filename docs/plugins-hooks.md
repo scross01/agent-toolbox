@@ -63,6 +63,7 @@ agent reads that path, not that it has no plugin system.
 | plugins | smallcode | `~/.smallcode/plugins/`, `~/.config/smallcode/plugins/` | directories |
 | plugins | qoder | `~/.qoder/settings.json` | `enabledPlugins` map |
 | plugins | factory | `~/.factory/settings.json` | `enabledPlugins` map |
+| plugins | paseo | `~/.paseo/config.json` | `plugins` map, gated by root `pluginsEnabled` |
 | hooks | claude | `~/.claude/settings.json` | `hooks` nested |
 | hooks | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | `hooks` nested / TOML (`[hooks.state]` trust metadata skipped) |
 | hooks | cursor | `~/.cursor/hooks.json` | `hooks` flat |
@@ -142,6 +143,7 @@ configuration, so an empty count is correct.
 | openhands | no global plugin directory documented | — | none documented | [docs](https://docs.openhands.dev/openhands/usage/customization/hooks) |
 | openinterpreter | no vendor page publishes the global plugin shape | — | unverified | [docs](https://docs.openinterpreter.com/) |
 | omp | `~/.omp/agent/extensions/`; `config.yml` → `extensions`, `disabledExtensions`; `~/.omp/plugins/` | both directories | partial: the config keys are not read | [docs](https://omp.sh/docs/extension-authoring) |
+| paseo | `~/.paseo/config.json` → `plugins` map, root `pluginsEnabled` switch | same | match | [docs](https://paseo.sh/docs/plugins/reference) |
 | pi | `~/.pi/agent/extensions/` (`*.ts`, `*.js`); `settings.json` → `extensions`, `packages` | the directory | partial: the settings keys are not read | [docs](https://docs.pi.dev/latest/extensions) |
 | qoder | `~/.qoder/plugins/` (inferred); `enabledPlugins` in `settings.json` | `enabledPlugins` | partial: the install directory is unverified | [docs](https://docs.qoder.com/cli/settings-reference.md) |
 | qwen | `~/.qwen/extensions/<name>/qwen-extension.json` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/) |
@@ -202,6 +204,7 @@ zencoder.
 | openhands | `.openhands/hooks.json` only in the working folder | — | out of scope | [docs](https://docs.openhands.dev/openhands/usage/customization/hooks) |
 | openinterpreter | no vendor page publishes the shape | — | unverified | [docs](https://docs.openinterpreter.com/) |
 | omp | `~/.omp/agent/hooks/pre/*.ts`, `post/*` | — | missing; executable code | [repo](https://github.com/can1357/oh-my-pi/blob/main/docs/hooks.md) |
+| paseo | none: plugin hooks are code (`server.addHook`); `daemon.enableTerminalAgentHooks` installs hooks into hosted agents' files | — | none documented | [docs](https://paseo.sh/docs/plugins/hooks) |
 | pi | none: extensions call `pi.on(...)` | — | none documented | [docs](https://docs.pi.dev/latest/extensions) |
 | poolside | `~/.config/poolside/settings.yaml` → `hooks:` | same | match | [docs](https://docs.poolside.ai/hooks) |
 | qoder | `~/.qoder/settings.json` → `hooks` | same | match | [docs](https://docs.qoder.com/cli/hooks) |

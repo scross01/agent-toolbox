@@ -183,6 +183,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | openhands | `~/.openhands/mcp.json` → `mcpServers` | same | match | [docs](https://docs.openhands.dev/openhands/usage/cli/mcp-servers) |
 | openinterpreter | `~/.openinterpreter/config.toml` → `[mcp_servers]` | same | match | [docs](https://www.openinterpreter.com/docs/terminal/mcp) |
 | openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |
+| paseo | none: Paseo hosts other agents (their own MCP files keep their owners) and `daemon.mcpServer` makes Paseo an MCP server for outside clients | — | none documented | [docs](https://paseo.sh/docs/mcp) |
 | pi | `~/.pi/agent/mcp.json` → `mcpServers` | same | match | [docs](https://docs.pi.dev/latest/mcp) |
 | poolside | `~/.config/poolside/settings.yaml` → `mcp_servers` | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
 | qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |
@@ -266,6 +267,7 @@ agent. The IDE's legacy `~/.gemini/antigravity/mcp_config.json` and
 **Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
 
 **T3 Code's saved transport shape.** T3 Code's saved `mcpServers` entries use a `{enabled, transport}` shape (env/headers are arrays of `{name, value, sensitive, valueRedacted}` and secrets are replaced by empty redacted values), while the docs' flat `{command, args, env}` / `{url, headers}` shape is also accepted on read; `read_t3_json` handles both. Per-project `projectSettingsOverrides.<projectId>.mcpServers` is out of scope, and T3's credential store `~/.t3/userdata/secrets/` is never read.
+**Paseo's configuration declares plugins, not MCP servers.** `~/.paseo/config.json` holds Paseo's own settings, including its `plugins` map; the agents Paseo launches keep their own MCP files, which stay attributed to those rows. Paseo's `daemon.mcpServer` makes Paseo an MCP server for outside clients. Its daemon state `~/.paseo/paseo.db` and E2EE keypairs are not configuration and are not read.
 
 **Remaining vendor files with no source.** Unsloth keeps servers in
 `studio.db`, and its table was not present in the audit machine's database, so
