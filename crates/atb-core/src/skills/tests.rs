@@ -174,6 +174,7 @@ fn builtin_children_read_a_category_folder_flat() {
 /// FreeMilk's own switch file names one copy by its hub and path: the skill it
 /// switches off is marked for FreeMilk alone, Codex's copy stays installed, and
 /// the skill FreeMilk added for itself is its own switched-on copy.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_freemilk_switch_off_marks_the_shared_skill_and_not_codex_s_copy() {
     let home = std::env::temp_dir().join(format!("atb-skills-freemilk-off-{}", std::process::id()));
@@ -253,7 +254,9 @@ fn a_freemilk_switch_off_marks_the_shared_skill_and_not_codex_s_copy() {
 /// FreeMilk's whole-hub switch removes the directories it names: skills loaded
 /// only from `~/.codex/skills` or `~/.agents/skills` are off for FreeMilk, a
 /// skill `~/.claude/skills` also holds stays on, and an agent that does not
-/// read the Claude hub keeps its own copy loaded.
+/// read the Claude hub keeps its own copy loaded. Its sources and switches are
+/// macOS-only paths, so the test runs where they apply.
+#[cfg(target_os = "macos")]
 #[test]
 fn a_freemilk_hub_switch_removes_only_that_hub() {
     let home = std::env::temp_dir().join(format!("atb-skills-freemilk-hub-{}", std::process::id()));
