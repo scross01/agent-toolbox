@@ -31,7 +31,8 @@ pub use verify::{InstallVerification, VerifyState, verify, verify_all};
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
     ToggleRead, ToggleSet, builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled,
-    read_json_names, read_off_paths, read_skill_overrides, read_vibe_filters, skill_disabled,
+    read_hub_switches, read_json_names, read_off_paths, read_skill_overrides, read_vibe_filters,
+    skill_disabled,
 };
 
 /// Free text copied from a SKILL.md is not trusted to be safe in an export.
@@ -247,8 +248,8 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
             continue;
         }
         let display = paths::display(&path);
-        let raw = match fs::read_to_string(&path) {
-            Ok(text) => text,
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
             Err(err) => {
                 findings.push(
                     Finding::new(
@@ -264,21 +265,30 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
                 continue;
             }
         };
+        // A property list is read as bytes; every other format is text.
+        let text = String::from_utf8(bytes.clone());
         let parsed = match source.format {
-            registry::SkillToggleFormat::YamlNames => {
-                read_disabled(&raw, source.key).map(ToggleRead::from_names)
-            }
-            registry::SkillToggleFormat::JsonNames => {
-                read_json_names(&raw, source.key).map(ToggleRead::from_names)
-            }
-            registry::SkillToggleFormat::JsonSkillOverrides => {
-                read_skill_overrides(&raw, source.key).map(ToggleRead::from_names)
-            }
-            registry::SkillToggleFormat::TomlSkillConfig => {
-                read_codex_skill_config(&raw, source.key)
-            }
-            registry::SkillToggleFormat::TomlSkillFilters => read_vibe_filters(&path, &raw),
-            registry::SkillToggleFormat::JsonOffPaths => read_off_paths(&raw, source.key),
+            registry::SkillToggleFormat::PlistSwitches => read_hub_switches(&bytes, source.key),
+            format => match &text {
+                Ok(raw) => match format {
+                    registry::SkillToggleFormat::YamlNames => {
+                        read_disabled(raw, source.key).map(ToggleRead::from_names)
+                    }
+                    registry::SkillToggleFormat::JsonNames => {
+                        read_json_names(raw, source.key).map(ToggleRead::from_names)
+                    }
+                    registry::SkillToggleFormat::JsonSkillOverrides => {
+                        read_skill_overrides(raw, source.key).map(ToggleRead::from_names)
+                    }
+                    registry::SkillToggleFormat::TomlSkillConfig => {
+                        read_codex_skill_config(raw, source.key)
+                    }
+                    registry::SkillToggleFormat::TomlSkillFilters => read_vibe_filters(&path, raw),
+                    registry::SkillToggleFormat::JsonOffPaths => read_off_paths(raw, source.key),
+                    registry::SkillToggleFormat::PlistSwitches => unreachable!("read as bytes"),
+                },
+                Err(_) => Err("the file is not UTF-8 text".to_string()),
+            },
         };
         match parsed {
             Ok(entries) => {
@@ -286,6 +296,7 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
                     && entries.rules.is_empty()
                     && entries.allow.is_empty()
                     && entries.deny.is_empty()
+                    && entries.hubs.is_empty()
                 {
                     continue;
                 }
@@ -303,6 +314,7 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
                 set.rules.extend(entries.rules);
                 set.allow.extend(entries.allow);
                 set.deny.extend(entries.deny);
+                set.hubs.extend(entries.hubs);
             }
             Err(detail) => {
                 findings.push(

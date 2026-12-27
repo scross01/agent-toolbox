@@ -18,6 +18,9 @@ pub(super) struct ToggleRead {
     pub(super) rules: Vec<ToggleRule>,
     pub(super) allow: Vec<Pattern>,
     pub(super) deny: Vec<Pattern>,
+    /// Whole directories the app switches off, as the registry writes them
+    /// (`~/.codex/skills`): every skill loaded only from one of them is off.
+    pub(super) hubs: Vec<String>,
 }
 
 /// One Mistral Vibe skill filter: an exact name, a glob (`*`, `?`, `[...]`), or
@@ -144,6 +147,7 @@ pub(super) struct ToggleSet {
     pub(super) rules: Vec<ToggleRule>,
     pub(super) allow: Vec<Pattern>,
     pub(super) deny: Vec<Pattern>,
+    pub(super) hubs: Vec<String>,
     pub(super) ignore_case: bool,
 }
 
@@ -465,14 +469,65 @@ pub(super) fn skill_disabled(
     name: &str,
     copies: &[SkillCopy],
 ) -> bool {
+    let Some(set) = toggles.get(agent) else {
+        return false;
+    };
     let dirs: Vec<&str> = copies
         .iter()
         .filter(|copy| !copy.broken)
         .map(|copy| copy.real_path.as_str())
         .collect();
-    toggles
-        .get(agent)
-        .is_some_and(|set| switches_off(set, name, &dirs))
+    if switches_off(set, name, &dirs) {
+        return true;
+    }
+    // A whole-hub switch removes directories, not names: the skill is off only
+    // when every copy this agent reaches sits in a switched-off hub, so a copy
+    // in another hub (or the agent's own) keeps it on.
+    if set.hubs.is_empty() {
+        return false;
+    }
+    let reached: Vec<&str> = copies
+        .iter()
+        .filter(|copy| !copy.broken && copy.agents.iter().any(|id| id == agent))
+        .map(|copy| copy.dir.as_str())
+        .collect();
+    !reached.is_empty() && reached.iter().all(|dir| under_hub(&set.hubs, dir))
+}
+
+/// Whether a copy's directory is one of the switched-off hubs or inside one.
+fn under_hub(hubs: &[String], dir: &str) -> bool {
+    hubs.iter()
+        .any(|hub| dir == hub || dir.starts_with(&format!("{hub}/")))
+}
+
+/// The whole-hub switches a `PlistSwitches` file carries: the suffix after the
+/// source's key prefix, and the directories it switches off when false.
+const HUB_SWITCHES: &[(&str, &[&str])] = &[
+    ("usesClaudeSkills", &["~/.claude/skills"]),
+    ("usesCodexSkills", &["~/.codex/skills", "~/.agents/skills"]),
+];
+
+/// A property list's whole-hub switches. A key that is absent is the app's
+/// default, which is on; a key present with a value that is neither a boolean
+/// nor an integer is a shape this build cannot read.
+pub(super) fn read_hub_switches(bytes: &[u8], prefix: &str) -> Result<ToggleRead, String> {
+    let values = crate::plist::top_level(bytes)?;
+    let mut read = ToggleRead::default();
+    for (suffix, hubs) in HUB_SWITCHES {
+        let key = format!("{prefix}{suffix}");
+        let on = match values.get(&key) {
+            None => true,
+            Some(crate::plist::PlistValue::Bool(value)) => *value,
+            Some(crate::plist::PlistValue::Int(value)) => *value != 0,
+            Some(crate::plist::PlistValue::Other) => {
+                return Err(format!("`{key}` is present but is not a switch"));
+            }
+        };
+        if !on {
+            read.hubs.extend(hubs.iter().map(|hub| (*hub).to_string()));
+        }
+    }
+    Ok(read)
 }
 
 /// A built-in has no copy row, so it is matched by its name and the directory
@@ -928,6 +983,120 @@ path = "/Users/u/.codex/skills/implied/SKILL.md"
         assert!(read_off_paths(r#"{ "off": [""] }"#, "off").is_err());
         assert!(read_off_paths(r#"[ "tabletop" ]"#, "off").is_err());
         assert!(read_off_paths("{ \"off\": [", "off").is_err());
+    }
+
+    /// FreeMilk's whole-hub switches live in UserDefaults: false removes the
+    /// hub, absent is on, and a value that is not a switch is unknown.
+    #[test]
+    fn a_hub_switch_removes_its_directories() {
+        let codex_off = crate::plist::test_plist(&[
+            (
+                "freemilk.skills.usesCodexSkills",
+                crate::plist::TestValue::Bool(false),
+            ),
+            (
+                "freemilk.skills.usesClaudeSkills",
+                crate::plist::TestValue::Bool(true),
+            ),
+        ]);
+        let read = read_hub_switches(&codex_off, "freemilk.skills.").expect("a plist");
+        assert_eq!(read.hubs, ["~/.codex/skills", "~/.agents/skills"]);
+
+        let claude_off = crate::plist::test_plist(&[(
+            "freemilk.skills.usesClaudeSkills",
+            crate::plist::TestValue::Bool(false),
+        )]);
+        let read = read_hub_switches(&claude_off, "freemilk.skills.").expect("a plist");
+        assert_eq!(read.hubs, ["~/.claude/skills"]);
+
+        // No key at all is the app's default: both hubs on.
+        let empty = crate::plist::test_plist(&[("milqAccount", crate::plist::TestValue::Int(1))]);
+        assert!(
+            read_hub_switches(&empty, "freemilk.skills.")
+                .expect("a plist")
+                .hubs
+                .is_empty()
+        );
+        // An integer is a switch too: 0 is off, anything else is on.
+        let zero = crate::plist::test_plist(&[(
+            "freemilk.skills.usesCodexSkills",
+            crate::plist::TestValue::Int(0),
+        )]);
+        assert_eq!(
+            read_hub_switches(&zero, "freemilk.skills.")
+                .expect("a plist")
+                .hubs,
+            ["~/.codex/skills", "~/.agents/skills"]
+        );
+        let one = crate::plist::test_plist(&[(
+            "freemilk.skills.usesCodexSkills",
+            crate::plist::TestValue::Int(1),
+        )]);
+        assert!(
+            read_hub_switches(&one, "freemilk.skills.")
+                .expect("a plist")
+                .hubs
+                .is_empty()
+        );
+        // A switch holding something else is a shape this build cannot read.
+        let odd = crate::plist::test_plist(&[(
+            "freemilk.skills.usesCodexSkills",
+            crate::plist::TestValue::Array(0),
+        )]);
+        assert!(read_hub_switches(&odd, "freemilk.skills.").is_err());
+        assert!(read_hub_switches(b"not a plist", "freemilk.skills.").is_err());
+    }
+
+    /// A hub switch removes directories: a skill reached only through a
+    /// switched-off hub is off, and one FreeMilk also reaches through another
+    /// hub (or its own copy) stays on. Another agent's copy in an unrelated
+    /// directory does not keep it on.
+    #[test]
+    fn a_skill_off_only_when_every_reached_copy_is_in_an_off_hub() {
+        let toggles = BTreeMap::from([(
+            "freemilk",
+            ToggleSet {
+                hubs: vec![
+                    "~/.codex/skills".to_string(),
+                    "~/.agents/skills".to_string(),
+                ],
+                ..ToggleSet::default()
+            },
+        )]);
+        let hub_only = [test_copy(
+            "~/.agents/skills/demo",
+            &["codex", "freemilk"],
+            &[],
+        )];
+        assert!(skill_disabled(&toggles, "freemilk", "demo", &hub_only));
+        assert!(!skill_disabled(&toggles, "codex", "demo", &hub_only));
+
+        let also_claude = [
+            test_copy("~/.agents/skills/demo", &["codex", "freemilk"], &[]),
+            test_copy(
+                "~/.claude/skills/demo",
+                &["claude", "freemilk"],
+                &["claude"],
+            ),
+        ];
+        assert!(!skill_disabled(&toggles, "freemilk", "demo", &also_claude));
+
+        let own_copy = [
+            test_copy("~/.agents/skills/demo", &["codex", "freemilk"], &[]),
+            test_copy(
+                "~/Library/Application Support/FreeMilk/PCSkills/demo",
+                &["freemilk"],
+                &["freemilk"],
+            ),
+        ];
+        assert!(!skill_disabled(&toggles, "freemilk", "demo", &own_copy));
+
+        // Another agent's copy outside the hubs is not a way for FreeMilk in.
+        let elsewhere = [
+            test_copy("~/.agents/skills/demo", &["codex", "freemilk"], &[]),
+            test_copy("~/.cursor/skills/demo", &["cursor"], &["cursor"]),
+        ];
+        assert!(skill_disabled(&toggles, "freemilk", "demo", &elsewhere));
     }
 
     /// Codex applies the tables in order: an `enabled = true` rule after a

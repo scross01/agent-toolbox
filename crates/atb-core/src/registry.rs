@@ -314,6 +314,11 @@ pub enum SkillToggleFormat {
     /// a home-relative path to one copy; anything else names a skill by its
     /// last path component.
     JsonOffPaths,
+    /// UserDefaults switches in a property list (macOS keeps them as
+    /// `~/Library/Preferences/<bundle id>.plist`): each key under the source's
+    /// `key` prefix names whole skill directories it switches off when false.
+    /// A switch that is absent is on.
+    PlistSwitches,
 }
 
 /// A file that records, beside the skill directories, which skills an agent has
@@ -1683,19 +1688,31 @@ mod tests {
             .iter()
             .filter(|source| source.agent == "freemilk")
             .collect();
-        assert_eq!(switches.len(), 1, "one FreeMilk off-switch file");
-        let switches = switches[0];
+        assert_eq!(switches.len(), 2, "per-skill and whole-hub switches");
+        let off = switches
+            .iter()
+            .find(|source| source.path.raw.ends_with("skills.json"))
+            .expect("the per-skill off-switch file");
         assert_eq!(
-            switches.path.raw,
+            off.path.raw,
             "~/Library/Application Support/FreeMilk/PCSkills/skills.json"
         );
-        assert_eq!(switches.path.os, &[Os::Macos]);
-        assert_eq!(switches.key, "off");
+        assert_eq!(off.path.os, &[Os::Macos]);
+        assert_eq!(off.key, "off");
+        assert!(matches!(off.format, super::SkillToggleFormat::JsonOffPaths));
+        assert!(!off.ignore_case);
+        let hubs = switches
+            .iter()
+            .find(|source| source.path.raw.ends_with("ai.milq.mobile.plist"))
+            .expect("the whole-hub switch file");
+        assert_eq!(hubs.path.raw, "~/Library/Preferences/ai.milq.mobile.plist");
+        assert_eq!(hubs.path.os, &[Os::Macos]);
+        assert_eq!(hubs.key, "freemilk.skills.");
         assert!(matches!(
-            switches.format,
-            super::SkillToggleFormat::JsonOffPaths
+            hubs.format,
+            super::SkillToggleFormat::PlistSwitches
         ));
-        assert!(!switches.ignore_case);
+        assert!(!hubs.ignore_case);
 
         for hub in ["~/.agents/skills", "~/.claude/skills", "~/.codex/skills"] {
             assert!(

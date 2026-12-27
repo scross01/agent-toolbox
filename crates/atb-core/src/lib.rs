@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod model;
 pub mod paths;
 pub mod platform;
+pub(crate) mod plist;
 pub mod providers;
 pub mod registry;
 pub mod scan;

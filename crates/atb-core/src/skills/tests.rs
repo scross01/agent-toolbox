@@ -250,6 +250,80 @@ fn a_freemilk_switch_off_marks_the_shared_skill_and_not_codex_s_copy() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// FreeMilk's whole-hub switch removes the directories it names: skills loaded
+/// only from `~/.codex/skills` or `~/.agents/skills` are off for FreeMilk, a
+/// skill `~/.claude/skills` also holds stays on, and an agent that does not
+/// read the Claude hub keeps its own copy loaded.
+#[test]
+fn a_freemilk_hub_switch_removes_only_that_hub() {
+    let home = std::env::temp_dir().join(format!("atb-skills-freemilk-hub-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".claude/skills/claude-only"), "claude-only");
+    write_skill(&home.join(".codex/skills/codex-only"), "codex-only");
+    write_skill(&home.join(".agents/skills/hub-only"), "hub-only");
+    write_skill(&home.join(".agents/skills/both"), "both");
+    write_skill(&home.join(".claude/skills/both"), "both");
+    let preferences = home.join("Library/Preferences");
+    fs::create_dir_all(&preferences).unwrap();
+    fs::write(
+        preferences.join("ai.milq.mobile.plist"),
+        crate::plist::test_plist(&[
+            (
+                "freemilk.skills.usesCodexSkills",
+                crate::plist::TestValue::Bool(false),
+            ),
+            (
+                "freemilk.skills.usesClaudeSkills",
+                crate::plist::TestValue::Bool(true),
+            ),
+        ]),
+    )
+    .unwrap();
+
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let out = read_all(&tables);
+        let row = |name: &str| {
+            out.skills
+                .iter()
+                .find(|skill| skill.name == name)
+                .unwrap_or_else(|| panic!("the {name} row"))
+        };
+
+        let claude_only = row("claude-only");
+        assert!(claude_only.agents.iter().any(|agent| agent == "freemilk"));
+        assert!(
+            claude_only.disabled_in.is_empty(),
+            "{:?}",
+            claude_only.disabled_in
+        );
+
+        for name in ["codex-only", "hub-only"] {
+            let row = row(name);
+            assert!(row.agents.iter().any(|agent| agent == "freemilk"));
+            assert_eq!(row.disabled_in, ["freemilk"], "{name}");
+        }
+
+        let both = row("both");
+        assert!(both.agents.iter().any(|agent| agent == "freemilk"));
+        assert!(
+            both.disabled_in.is_empty(),
+            "the ~/.claude/skills copy keeps it on: {:?}",
+            both.disabled_in
+        );
+        let hub_copy = both
+            .copies
+            .iter()
+            .find(|copy| copy.dir == "~/.agents/skills/both")
+            .expect("the hub copy");
+        assert!(
+            !hub_copy.disabled,
+            "the switch is FreeMilk's, not the owner's"
+        );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// FreeMilk keeps the skills the user added in its own directory, and reads
 /// the shared hub behind its switch: the first is its copy, the second only
 /// reaches it.

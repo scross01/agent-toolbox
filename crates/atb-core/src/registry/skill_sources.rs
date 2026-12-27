@@ -213,4 +213,16 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         ignore_case: false,
         label: "FreeMilk",
     },
+    // FreeMilk's two whole-hub switches live in UserDefaults, not in a config
+    // file: false for `freemilk.skills.usesClaudeSkills` removes
+    // ~/.claude/skills, false for `freemilk.skills.usesCodexSkills` removes
+    // ~/.codex/skills and ~/.agents/skills (read 2026-12-26 from 2.6.0).
+    SkillToggleSource {
+        path: macos("~/Library/Preferences/ai.milq.mobile.plist"),
+        agent: "freemilk",
+        key: "freemilk.skills.",
+        format: SkillToggleFormat::PlistSwitches,
+        ignore_case: false,
+        label: "FreeMilk",
+    },
 ];
