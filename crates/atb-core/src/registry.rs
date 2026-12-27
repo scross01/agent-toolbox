@@ -309,6 +309,11 @@ pub enum SkillToggleFormat {
     /// `enabled_skills` is an allow-list. The agent `default_agent` selects can
     /// override both lists in its own `agents/<name>.toml`.
     TomlSkillFilters,
+    /// FreeMilk's `skills.json`: a JSON object whose key holds a list of skill
+    /// ids, each `<source>/<path>` or a bare name. A `claude` or `codex` id is
+    /// a home-relative path to one copy; anything else names a skill by its
+    /// last path component.
+    JsonOffPaths,
 }
 
 /// A file that records, beside the skill directories, which skills an agent has
@@ -1673,6 +1678,24 @@ mod tests {
                 "each category folder is its own flat source"
             );
         }
+
+        let switches: Vec<&super::SkillToggleSource> = super::SKILL_TOGGLE_SOURCES
+            .iter()
+            .filter(|source| source.agent == "freemilk")
+            .collect();
+        assert_eq!(switches.len(), 1, "one FreeMilk off-switch file");
+        let switches = switches[0];
+        assert_eq!(
+            switches.path.raw,
+            "~/Library/Application Support/FreeMilk/PCSkills/skills.json"
+        );
+        assert_eq!(switches.path.os, &[Os::Macos]);
+        assert_eq!(switches.key, "off");
+        assert!(matches!(
+            switches.format,
+            super::SkillToggleFormat::JsonOffPaths
+        ));
+        assert!(!switches.ignore_case);
 
         for hub in ["~/.agents/skills", "~/.claude/skills", "~/.codex/skills"] {
             assert!(

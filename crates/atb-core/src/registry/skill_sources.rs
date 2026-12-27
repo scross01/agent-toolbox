@@ -202,4 +202,15 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         ignore_case: false,
         label: "Mistral Vibe",
     },
+    // FreeMilk records a switched-off skill beside its own skills rather than in
+    // a settings file: `PCSkills/skills.json` holds `off`, a list of
+    // `<source>/<path>` ids (read 2026-12-26 from 2.6.0).
+    SkillToggleSource {
+        path: macos("~/Library/Application Support/FreeMilk/PCSkills/skills.json"),
+        agent: "freemilk",
+        key: "off",
+        format: SkillToggleFormat::JsonOffPaths,
+        ignore_case: false,
+        label: "FreeMilk",
+    },
 ];

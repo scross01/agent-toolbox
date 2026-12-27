@@ -31,7 +31,7 @@ pub use verify::{InstallVerification, VerifyState, verify, verify_all};
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
     ToggleRead, ToggleSet, builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled,
-    read_json_names, read_skill_overrides, read_vibe_filters, skill_disabled,
+    read_json_names, read_off_paths, read_skill_overrides, read_vibe_filters, skill_disabled,
 };
 
 /// Free text copied from a SKILL.md is not trusted to be safe in an export.
@@ -278,6 +278,7 @@ fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet
                 read_codex_skill_config(&raw, source.key)
             }
             registry::SkillToggleFormat::TomlSkillFilters => read_vibe_filters(&path, &raw),
+            registry::SkillToggleFormat::JsonOffPaths => read_off_paths(&raw, source.key),
         };
         match parsed {
             Ok(entries) => {

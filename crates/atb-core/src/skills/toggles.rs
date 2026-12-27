@@ -398,6 +398,52 @@ pub(super) fn read_codex_skill_config(raw: &str, key: &str) -> Result<ToggleRead
     Ok(read)
 }
 
+/// FreeMilk's `off` list: each id is `<source>/<path>` or a bare name. A
+/// `claude` or `codex` id names one copy by its home-relative path, so a
+/// switch on one hub's copy leaves another hub's copy alone; any other id
+/// names a skill by its last path component.
+pub(super) fn read_off_paths(raw: &str, key: &str) -> Result<ToggleRead, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    let Some(list) = jsonc::dotted_get(&value, key)? else {
+        return Ok(ToggleRead::default());
+    };
+    if list.is_null() {
+        return Ok(ToggleRead::default());
+    }
+    let Some(items) = list.as_array() else {
+        return Err(format!("`{key}` is present but not a list of skill ids"));
+    };
+    let mut read = ToggleRead::default();
+    for item in items {
+        let Some(id) = item.as_str() else {
+            return Err(format!("`{key}` holds an id that is not a string"));
+        };
+        let id = id.trim();
+        if id.is_empty() {
+            return Err(format!("`{key}` holds an empty id"));
+        }
+        match id.split_once('/') {
+            Some((source, rest)) if matches!(source, "claude" | "codex") && !rest.is_empty() => {
+                let raw = if rest.starts_with('/') || rest.starts_with("~/") {
+                    rest.to_string()
+                } else {
+                    format!("~/{rest}")
+                };
+                read.rules.push(ToggleRule {
+                    name: None,
+                    path: Some(toggle_dir(&raw)),
+                    enabled: false,
+                });
+            }
+            _ => {
+                let name = id.rsplit('/').next().unwrap_or(id);
+                read.names.insert(name.to_string());
+            }
+        }
+    }
+    Ok(read)
+}
+
 /// True when this agent's set switches the skill off. A non-empty allow-list is
 /// the only setting that applies; then Codex's last matching rule; then the name
 /// lists and deny patterns.
@@ -783,6 +829,105 @@ path = "/Users/u/.codex/skills/implied/SKILL.md"
         )]);
         let copies = [test_copy("~/.agents/skills/demo", &["codex"], &[])];
         assert!(skill_disabled(&toggles, "codex", "demo", &copies));
+    }
+
+    /// FreeMilk writes `<source>/<path>` ids: a `codex` or `claude` id names
+    /// one copy by its home-relative path, so switching a hub's copy off
+    /// leaves another hub's copy alone; any other id (a bare name, or a group
+    /// this build has not seen) switches a skill off by its last component.
+    #[test]
+    fn a_freemilk_off_id_names_one_copy_or_one_skill() {
+        let raw = r#"{ "off" : [
+            "codex\/.codex\/skills\/demo",
+            "claude\/.claude\/skills\/other",
+            "tabletop",
+            "builtIn\/game\/scenes"
+        ] }"#;
+        let read = read_off_paths(raw, "off").expect("a list of ids");
+        let paths: Vec<Option<&str>> = read.rules.iter().map(|rule| rule.path.as_deref()).collect();
+        assert_eq!(
+            paths,
+            [
+                Some(toggle_dir("~/.codex/skills/demo").as_str()),
+                Some(toggle_dir("~/.claude/skills/other").as_str()),
+            ]
+        );
+        assert!(read.rules.iter().all(|rule| !rule.enabled));
+        let names: Vec<&str> = read.names.iter().map(String::as_str).collect();
+        assert_eq!(names, ["scenes", "tabletop"]);
+
+        // Through a toggle set: only the named copy is off, and the name rule
+        // reaches a skill whatever directory it is in.
+        let toggles = BTreeMap::from([(
+            "freemilk",
+            ToggleSet {
+                names: read.names.clone(),
+                rules: read
+                    .rules
+                    .iter()
+                    .map(|rule| ToggleRule {
+                        name: rule.name.clone(),
+                        path: rule.path.clone(),
+                        enabled: rule.enabled,
+                    })
+                    .collect(),
+                ..ToggleSet::default()
+            },
+        )]);
+        let codex_copy = test_copy("~/.codex/skills/demo", &["codex"], &["freemilk"]);
+        let hub_copy = test_copy("~/.agents/skills/demo", &["codex"], &["freemilk"]);
+        assert!(skill_disabled(
+            &toggles,
+            "freemilk",
+            "demo",
+            std::slice::from_ref(&codex_copy)
+        ));
+        assert!(!skill_disabled(
+            &toggles,
+            "freemilk",
+            "demo",
+            std::slice::from_ref(&hub_copy)
+        ));
+        // The switch is FreeMilk's, not the owner's: Codex keeps its copy.
+        assert!(!copy_disabled(
+            &toggles,
+            &["codex"],
+            "demo",
+            &codex_copy.real_path
+        ));
+        assert!(skill_disabled(
+            &toggles,
+            "freemilk",
+            "tabletop",
+            std::slice::from_ref(&hub_copy)
+        ));
+        assert!(skill_disabled(
+            &toggles,
+            "freemilk",
+            "scenes",
+            std::slice::from_ref(&hub_copy)
+        ));
+
+        // No key or a null one is no opinion; a key in another shape, a
+        // non-string id, an empty id, a document that is not a mapping and a
+        // file that does not parse are unknown, not "everything is on".
+        assert!(
+            read_off_paths(r#"{ "on": [] }"#, "off")
+                .unwrap()
+                .rules
+                .is_empty()
+        );
+        assert!(
+            read_off_paths(r#"{ "off": null }"#, "off")
+                .unwrap()
+                .names
+                .is_empty()
+        );
+        assert!(read_off_paths(r#"{ "off": "tabletop" }"#, "off").is_err());
+        assert!(read_off_paths(r#"{ "off": [3] }"#, "off").is_err());
+        assert!(read_off_paths(r#"{ "off": [""] }"#, "off").is_err());
+        assert!(read_off_paths(r#"[ "tabletop" ]"#, "off").is_err());
+        assert!(read_off_paths("{ \"off\": [", "off").is_err());
     }
 
     /// Codex applies the tables in order: an `enabled = true` rule after a
