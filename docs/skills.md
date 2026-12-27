@@ -113,6 +113,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | antigravity-cli | `~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity/skills` (App surface) | flat directories |
 | skills | jan | `~/.jan/skills`, platform Jan data `agent-workspace/skills` (Cowork; Linux Flatpak under `~/.var/app/ai.jan.Jan/data/Jan/data`) | flat directories |
 | skills | freemilk | `~/Library/Application Support/FreeMilk/PCSkills` | flat directory, skills added in the Integrations tab |
+| built-in | freemilk | `/Applications/FreeMilk.app/Contents/Resources/Skills/game`, `…/Skills/game3d`, `…/Skills/ios` | flat directories, one per project kind, shipped in the app bundle (29 + 3 + 1 = 33 skills) |
 | built-in | minimax | `~/.minimax/.builtin-skills` | flat directory |
 | built-in | augure-cli | `~/.augure/skills/.system` | inside its catalog |
 | built-in | augure-desktop | `~/.augure-desktop/skills/.system` | inside its catalog |
@@ -202,7 +203,7 @@ vendor only documents project-level skills.
 | ollama | `~/.ollama/skills/` (the agent's user skill root, per its bundled skill-creator) | same | match | [source](https://github.com/ollama/ollama/blob/main/agent/skills.go) |
 | freebuff | Desktop reads project `.agents/skills`; global skills sync through the app/cloud | no global directory | unverified | [docs](https://freebuff.com/docs/skills) |
 | freebuff-cli | `~/.agents/skills/`, `~/.claude/skills/` | both | match | [docs](https://freebuff.com/docs/skills) |
-| freemilk | `~/Library/Application Support/FreeMilk/PCSkills/` (skills added in the Integrations tab), plus `~/.claude/skills/`, `~/.codex/skills/` and `~/.agents/skills/` behind its own switches | `PCSkills` as its own source and the three hubs as shared readers | partial: the app's bundled library (game, game3d, ios) ships inside the app bundle, outside `$HOME`, and the per-skill and hub switches are UserDefaults values (`freemilk.skills.uses*`), neither read | [site](https://www.freemilk.ai) |
+| freemilk | The Skills tab's three groups: "Claude Skills" (`~/.claude/skills/`), "Codex Skills" (`~/.codex/skills/` and `~/.agents/skills/`), "Built-In Skills" (33 skills in the app bundle, no switch), plus the user's own `~/Library/Application Support/FreeMilk/PCSkills/`, where skills added in the Integrations tab are kept | `PCSkills` as its own source, the three hubs as shared readers, and the bundle's three category folders as built-ins | partial: the "Claude Skills" and "Codex Skills" switches are UserDefaults values (`freemilk.skills.usesClaudeSkills`, `freemilk.skills.usesCodexSkills`) in a binary plist this build does not read, so a switched-off hub still reads as loaded for FreeMilk | [site](https://www.freemilk.ai) |
 | gptme | `~/.config/gptme/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://gptme.org/docs/skills.html) |
 | goose | `~/.agents/skills/`, `~/.claude/skills/`, `.goose/skills/`, platform config skills | all four | match | [docs](https://goose-docs.ai/docs/guides/context-engineering/using-skills/) |
 | grok | `~/.grok/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.cursor/skills/` | own dir, with the hub and Claude recorded as shared readers | partial: the Cursor-compat reader is not recorded | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
@@ -258,14 +259,7 @@ re-read on every scan.
 
 ## Where discovery diverges
 
-**FreeMilk's own directory and its bundled library.** FreeMilk keeps the
-skills the user added in `~/Library/Application Support/FreeMilk/PCSkills`, and
-reads the three hubs at home level, each behind its own switch in the
-Integrations tab. Its shipped library (`Contents/Resources/Skills/{game,game3d,ios}`)
-is inside the app bundle, outside `$HOME`, so it is not declared; the project
-folders it also reads (`.claude/skills`, `.agents/skills`, `.codex/skills`) are
-out of scope. The vendor publishes no developer documentation; the paths were
-read from the installed app 2.6.0 on 2026-12-26.
+**FreeMilk's own directory and its bundled library.** FreeMilk keeps the skills the user added in `~/Library/Application Support/FreeMilk/PCSkills`, reads the three hubs at home level — "Claude Skills" gates `~/.claude/skills`, "Codex Skills" gates `~/.codex/skills` and `~/.agents/skills` — and always ships its own library: 33 skills inside the app bundle, one flat category folder per project kind (`game` 29, `game3d` 3, `ios` 1). The category folders are declared as built-in sources (they are outside `$HOME`, under the bundle declared as FreeMilk's desktop root), so they are reported apart and never counted as installed copies. The app has no switch for them. The two hub switches live in UserDefaults and are not read; the project folders FreeMilk also reads (`.claude/skills`, `.agents/skills`, `.codex/skills`) are out of scope. The vendor publishes no developer documentation; the paths and the counts were read from the installed app 2.6.0 on 2026-12-26.
 
 **Remaining vendor directories with no source.** Freebuff Desktop's global
 read is unconfirmed (its docs describe project `.agents/skills` and cloud

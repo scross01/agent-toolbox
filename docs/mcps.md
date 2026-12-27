@@ -28,7 +28,7 @@ and is not writable from here.
 | TOML | `[mcp_servers.<name>]` tables, `[[mcp_servers]]` array-of-tables (Vibe), or a dotted path (`mcp.servers`) |
 | YAML | a server map (Hermes, Goose, Poolside) or a self-naming sequence (Continue) |
 | HOCON | a JSON superset parsed by Typesafe Config (`~/.sourcegraph/cody_settings.json`); read-only |
-| FreeMilk integrations list | a JSON array of integrations; only entries with `kind: "mcp_server"` are servers, addressed by `mcp.url` (or a top-level `url`), with `isOn` as the Enabled switch; read-only |
+| FreeMilk integrations list | a JSON array of integrations; `kind` is an object of one member (`mcp`, `http` or `device`), only `mcp` entries are servers, addressed by `kind.mcp.server.url`, with `isOn` as the Enabled switch; read-only |
 
 The readers accept the field spellings vendors use: `command`/`args`/`env`,
 `environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
@@ -90,7 +90,7 @@ syntax only for a HIGH row.
 | Codex | `~/.codex/config.toml` env/header values | `bearer_token_env_var`, `env_http_headers`, `http_headers` | HIGH |
 | Sourcegraph Cody | `~/.sourcegraph/cody_settings.json` (HOCON) and VS Code `settings.json` `cody.mcpServers` | `${VAR}` / `${?VAR}` in HOCON env/headers | HIGH |
 | T3 Code | `~/.t3/userdata/settings.json` `mcpServers` env/headers | `${NAME}`, `${NAME:-default}` or `${env:NAME}`; a value marked Secret moves to T3 Code's secret store | HIGH |
-| FreeMilk | `~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json` (an entry's address; the file holds no credential) | none in the file: the Integrations tab keeps the sign-in token or API key as a macOS Keychain item, beside the entry | HIGH |
+| FreeMilk | `~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json` (`kind.mcp.server.auth` holds header **names** only, never values) | none in the file: the Integrations tab keeps the sign-in token or API key as a macOS Keychain item, beside the entry, and sends the named headers from there | HIGH |
 | Cursor | `~/.cursor/mcp.json` env/headers | `${env:NAME}`, `${userHome}`, `${workspaceFolder}`, `envFile`; OAuth | HIGH |
 | GitHub Copilot (CLI and app) | `~/.copilot/mcp-config.json` | `${NAME}`, `${NAME:-default}`; OAuth | HIGH |
 | VS Code (Copilot) | the editor-managed `Code/User/mcp.json` this build reads from the deprecated Local harness (profile `mcp.json` files are not read); the Copilot harness uses `~/.copilot/mcp-config.json`, read under the `copilot` row | `inputs` (`${input:id}`, stored in SecretStorage); portable Copilot config uses `${NAME}` or `${secret:id}` | HIGH |
@@ -166,7 +166,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | forge | `~/.forge/.mcp.json` (recovery tooling) or `~/forge/.mcp.json` (vendor README) → `mcpServers` | `~/.forge/.mcp.json` | partial: the vendor README names a root the registry does not declare | [repo](https://github.com/tailcallhq/forgecode/) |
 | freebuff | Desktop installs bundles in `~/.freebuff/mcp.json` | same, as managed bundles | match | [docs](https://freebuff.com/docs/skills) |
 | freebuff-cli | `~/.agents/mcp.json` → `mcpServers` | same, as a shared reader | match | [docs](https://freebuff.com/docs/skills) |
-| freemilk | Integrations tab: remote MCP servers over https, kept in `~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json` as a JSON array | the `kind: "mcp_server"` entries | unverified: no vendor page exists; the file and its key names were read from the installed app 2.6.0 (2026-12-26) | [site](https://www.freemilk.ai) |
+| freemilk | Integrations tab: remote MCP servers over https, kept in `~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json` as a JSON array | the `kind.mcp` entries | unverified: no vendor page exists; the file shape was read from an integration configured in the installed app 2.6.0 (2026-12-26) | [site](https://www.freemilk.ai) |
 | gptme | `~/.config/gptme/config.toml` → `[[mcp.servers]]`; `config.local.toml` merges by name; `[mcp] enabled` defaults false | both; all gptme ports are marked disabled until the strongest user layer (`local` > `config` > `runtime`) declares `[mcp] enabled = true` | match | [docs](https://gptme.org/docs/mcp.html) |
 | goose | `~/.config/goose/config.yaml` → `extensions` (Windows `%APPDATA%\Block\goose\config\config.yaml`) | both | match; non-MCP extension types are skipped | [docs](https://goose-docs.ai/docs/guides/config-files/) |
 | grok | `~/.grok/config.toml` → `[mcp_servers]` | same | match | [docs](https://docs.grok.com/build/features/mcp-servers) |
@@ -289,7 +289,7 @@ while Claude Code keeps `${VAR}` advice.
 
 **Cody's HOCON settings and VS Code key.** Sourcegraph Cody reads `cody.mcpServers` from the JetBrains/CLI fallback `~/.sourcegraph/cody_settings.json` (HOCON, parsed with the documented Typesafe Config syntax subset) and from VS Code user `settings.json`, which is JSONC. The project-local `.idea/.sourcegraph/cody_settings.json` and the JetBrains `options/cody.xml` `jsonConfig` are out of scope. The guessed `~/.sourcegraph/cody/mcp.json` is not declared and must not be used.
 
-**FreeMilk's integrations are a list, not a map.** FreeMilk keeps every integration in one JSON array, `PCIntegrations/integrations.json`: remote MCP servers (`kind: "mcp_server"`), HTTP APIs (`kind: "http_api"`, addressed by `http.baseURL` and an OpenAPI `http.documentURL`) and the iPhone's own apps (`kind: "iphone"`). Only the `mcp_server` entries are MCP servers; the other two are a different surface and are not counted. An entry's `isOn` is the Integrations tab's Enabled switch, read as the row's state, and a file that does not carry it does not say the server is off. The vendor publishes no developer documentation, so the key names were read from the installed app (2.6.0, 2026-12-26): the address is `mcp.url`, and a top-level `url` is accepted as a fallback. Sign-in tokens and API-key values never reach the file — they are macOS Keychain items (`IntegrationSecretStore`, and a typed header is a `KeychainHeaderCredentials` item) — and Agent Toolbox never opens the Keychain, so the `auth` member is not read. Per-project integration switches (`ProjectIntegrationSwitches`) are project-scoped and out of scope, and the file is read-only here: a toggle would have to edit one element of a mixed list.
+**FreeMilk's integrations are a list, not a map.** FreeMilk keeps every integration in one JSON array, `PCIntegrations/integrations.json`. Its `kind` is Swift's encoding of an enum with a payload: an object of one member — `mcp` (a remote MCP server, the address under `kind.mcp.server.url`), `http` (an HTTP API, with its base URL and OpenAPI document in the payload) or `device` (the iPhone's own apps, Calendar, Reminders, Contacts, Photos and Maps). Only `mcp` entries are MCP servers; the other two are a different surface and are not counted, and an entry whose `kind` is none of the three, or is not such an object, makes the count unknown with a finding. An entry's `isOn` is the Integrations tab's Enabled switch, read as the row's state, and a file that does not carry it does not say the server is off. `kind.mcp.server.auth` names the headers the server is sent (`auth.headers._0` is Swift's single-element tuple, `["Authorization"]`); the values and the OAuth token are macOS Keychain items (`IntegrationSecretStore`), never in the file, and Agent Toolbox never opens the Keychain, so the row shows no header value. The vendor publishes no developer documentation: the shape was read from an integration configured in the installed app (Exa, 2.6.0, 2026-12-26). `PCIntegrations/<id>/` holds the app's cached `catalog.json` (the server's tool list) and `icon.png` for one integration — app state, not read. Per-project integration switches (`ProjectIntegrationSwitches`) are project-scoped and out of scope, and the file is read-only here: a toggle would have to edit one element of a mixed list.
 
 **T3 Code's saved transport shape.** T3 Code's saved `mcpServers` entries use a `{enabled, transport}` shape (env/headers are arrays of `{name, value, sensitive, valueRedacted}` and secrets are replaced by empty redacted values), while the docs' flat `{command, args, env}` / `{url, headers}` shape is also accepted on read; `read_t3_json` handles both. Per-project `projectSettingsOverrides.<projectId>.mcpServers` is out of scope, and T3's credential store `~/.t3/userdata/secrets/` is never read.
 **Paseo's configuration declares plugins, not MCP servers.** `~/.paseo/config.json` holds Paseo's own settings, including its `plugins` map; the agents Paseo launches keep their own MCP files, which stay attributed to those rows. Paseo's `daemon.mcpServer` makes Paseo an MCP server for outside clients. Its daemon state `~/.paseo/paseo.db` and E2EE keypairs are not configuration and are not read.
@@ -363,7 +363,7 @@ Raycast's custom model providers and skills live in plain files and are read
 | Managed bundles | Freebuff Desktop | `read_bundles` |
 | HOCON server map | Sourcegraph Cody | `read_hocon` |
 | T3 transport or flat JSON | T3 Code | `read_t3_json` |
-| FreeMilk integrations list | FreeMilk | `read_freemilk_json`, an array of mixed kinds; read-only |
+| FreeMilk integrations list | FreeMilk | `read_freemilk_json`, an array whose `kind` is an object of one member; read-only |
 
 Still absent:
 
@@ -474,5 +474,5 @@ Vendor pages, by group:
 - Warp: [file locations](https://docs.warp.dev/terminal/settings/file-locations/)
 - Muse: [MCP servers](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/)
 - Forge: [repository](https://github.com/tailcallhq/forgecode/)
-- FreeMilk: [site](https://www.freemilk.ai) (no developer documentation is published; the integration file and its key names were read from the installed app 2.6.0 on 2026-12-26)
+- FreeMilk: [site](https://www.freemilk.ai) (no developer documentation is published; the integration file and its shape were read from a configured integration in the installed app 2.6.0 on 2026-12-26)
 - Ollama: [MCP client PR](https://github.com/ollama/ollama/pull/13700)

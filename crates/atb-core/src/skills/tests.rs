@@ -137,6 +137,40 @@ fn a_copilot_app_builtin_skill_is_reported_without_a_copy() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// FreeMilk's shipped library is one flat category folder of skills inside the
+/// app bundle: each direct child with a `SKILL.md` is a built-in, a plain file
+/// or an empty folder is not, and no switch of the app's moves them.
+#[test]
+fn builtin_children_read_a_category_folder_flat() {
+    let home = std::env::temp_dir().join(format!("atb-skills-bundle-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let category = home.join("skills/game");
+    write_skill_body(&category.join("scenes"), "scenes", "# Scenes\n");
+    write_skill_body(
+        &category.join("physics-matter"),
+        "physics-matter",
+        "# Physics\n",
+    );
+    fs::write(category.join("README.md"), "not a skill").unwrap();
+    fs::create_dir_all(category.join("empty")).unwrap();
+
+    let toggles: BTreeMap<&'static str, ToggleSet> = BTreeMap::new();
+    let rows = builtin_children(&category, "freemilk", &toggles).expect("the category folder");
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["physics-matter", "scenes"]);
+    for row in &rows {
+        assert_eq!(row.agent, "freemilk");
+        assert!(!row.disabled, "FreeMilk has no switch for its built-ins");
+        assert!(row.bytes > 0 && row.lines > 0);
+        assert!(
+            row.dir.ends_with(&row.name),
+            "{} does not end with its folder name",
+            row.dir
+        );
+    }
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// FreeMilk keeps the skills the user added in its own directory, and reads
 /// the shared hub behind its switch: the first is its copy, the second only
 /// reaches it.

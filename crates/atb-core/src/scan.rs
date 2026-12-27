@@ -832,8 +832,8 @@ mod tests {
         std::fs::create_dir_all(integrations.parent().unwrap()).expect("the FreeMilk directory");
         std::fs::write(
             &integrations,
-            r#"[ { "id": "1", "name": "Linear", "kind": "mcp_server", "isOn": true,
-                 "mcp": { "url": "https://user:sk-fixture-freemilk-11223344@mcp.example.invalid/mcp" } } ]"#,
+            r#"[ { "id": "1", "name": "Linear", "isOn": true,
+                 "kind": { "mcp": { "server": { "url": "https://user:sk-fixture-freemilk-11223344@mcp.example.invalid/mcp" } } } } ]"#,
         )
         .expect("the FreeMilk integrations file");
         let own_skill = root.join("Library/Application Support/FreeMilk/PCSkills/demo");
@@ -1392,9 +1392,12 @@ cody.mcpServers {
                 .iter()
                 .all(|copy| copy.dir.starts_with("~/") && copy.real_path.starts_with("~/"))
         }));
+        // A built-in source may now sit outside $HOME (FreeMilk's library is
+        // inside its app bundle), so the home check is Copilot's own rows.
         assert!(
             snap.built_in_skills
                 .iter()
+                .filter(|skill| skill.agent == "copilot")
                 .all(|skill| skill.dir.starts_with("~/"))
         );
 

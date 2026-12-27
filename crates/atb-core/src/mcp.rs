@@ -1210,9 +1210,10 @@ cody.mcpServers {
         std::fs::write(
             &path,
             r#"[
-  { "id": "1", "name": "Linear", "kind": "mcp_server", "isOn": true,
-    "mcp": { "url": "https://mcp.linear.app/mcp" } },
-  { "id": "2", "name": "Status API", "kind": "http_api" }
+  { "id": "1", "name": "Linear", "isOn": true,
+    "kind": { "mcp": { "server": { "url": "https://mcp.linear.app/mcp",
+      "auth": { "headers": { "_0": ["Authorization"] } } } } } },
+  { "id": "2", "name": "Status API", "kind": { "http": { "baseURL": "https://api.example.invalid" } } }
 ]"#,
         )
         .unwrap();

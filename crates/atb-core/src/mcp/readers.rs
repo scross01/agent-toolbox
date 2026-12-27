@@ -719,12 +719,12 @@ fn entry_from_t3_transport(
     Some(e)
 }
 
-/// FreeMilk keeps every integration in one JSON array. An entry with
-/// `kind: "mcp_server"` is a remote MCP server; `http_api` and `iphone`
-/// entries are other integrations and are not MCP servers. The address is
-/// `mcp.url` (a top-level `url` is accepted as a fallback); sign-in tokens and
-/// API keys live in the macOS Keychain, not in this file, so nothing here is a
-/// credential.
+/// FreeMilk keeps every integration in one JSON array. `kind` is Swift's
+/// encoding of an enum with a payload: an object of one member, `mcp`, `http`
+/// or `device`. Only an `mcp` entry is an MCP server, and its address is
+/// `kind.mcp.server.url`; the other two kinds are other integrations. `auth`
+/// holds header names only — the values and any sign-in token are macOS
+/// Keychain items — so nothing in this file is a credential.
 pub(super) fn read_freemilk_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
     let list = if key.is_empty() {
@@ -750,18 +750,24 @@ pub(super) fn read_freemilk_json(raw: &str, key: &str) -> Result<Read, String> {
                 .push(format!("`integrations[{index}]` is not an integration"));
             continue;
         };
-        let Some(kind) = entry.get("kind").and_then(Value::as_str) else {
+        let Some(kind) = entry.get("kind").and_then(Value::as_object) else {
             read.unrecognised
                 .push(format!("`integrations[{index}]` names no kind"));
             continue;
         };
-        if !matches!(kind, "mcp_server" | "http_api" | "iphone") {
+        let Some((kind_name, payload)) = single_member(kind) else {
             read.unrecognised.push(format!(
-                "`integrations[{index}]` has the unknown kind `{kind}`"
+                "`integrations[{index}]` has a kind that is not one of mcp, http or device"
+            ));
+            continue;
+        };
+        if !matches!(kind_name, "mcp" | "http" | "device") {
+            read.unrecognised.push(format!(
+                "`integrations[{index}]` has the unknown kind `{kind_name}`"
             ));
             continue;
         }
-        if kind != "mcp_server" {
+        if kind_name != "mcp" {
             continue;
         }
         let name = entry
@@ -774,7 +780,7 @@ pub(super) fn read_freemilk_json(raw: &str, key: &str) -> Result<Read, String> {
                 .push(format!("`integrations[{index}]` names no server"));
             continue;
         };
-        let Some(url) = free_milk_url(entry) else {
+        let Some(url) = free_milk_url(payload) else {
             read.unrecognised
                 .push(format!("`{name}`: the server has no address"));
             continue;
@@ -790,15 +796,20 @@ pub(super) fn read_freemilk_json(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
-/// The server's address: `mcp.url`, or a top-level `url` when the entry is
-/// written flat. A `mcp` member in another shape is not read.
-fn free_milk_url(entry: &Map<String, serde_json::Value>) -> Option<String> {
-    let nested = match entry.get("mcp") {
-        Some(Value::Object(mcp)) => mcp.get("url").and_then(Value::as_str),
-        _ => None,
-    };
-    nested
-        .or_else(|| entry.get("url").and_then(Value::as_str))
+/// The single member of an enum payload object: `("mcp", value)` for
+/// `{"mcp": …}`. An object with none or several members is not a shape this
+/// build knows.
+fn single_member(map: &Map<String, serde_json::Value>) -> Option<(&str, &Value)> {
+    let mut members = map.iter();
+    let (name, value) = members.next()?;
+    members.next().is_none().then_some((name.as_str(), value))
+}
+
+/// A `kind: {"mcp": …}` payload's address: `server.url` under `mcp`.
+fn free_milk_url(mcp: &Value) -> Option<String> {
+    mcp.get("server")?
+        .get("url")
+        .and_then(Value::as_str)
         .filter(|url| !url.is_empty())
         .map(str::to_string)
 }
@@ -1764,17 +1775,21 @@ mod tests {
     #[test]
     fn read_freemilk_json_keeps_only_mcp_servers() {
         let raw = r#"[
-            { "id": "1", "slug": "linear", "name": "Linear", "kind": "mcp_server", "isOn": true,
-              "mcp": { "url": "https://mcp.linear.app/mcp", "auth": { "oauth": { "issuer": "https://linear.app" } } } },
-            { "id": "2", "name": "Render", "kind": "mcp_server", "isOn": false, "mcp": { "url": "https://mcp.render.com/mcp" } },
-            { "id": "3", "name": "Flat", "kind": "mcp_server", "url": "https://mcp.example.invalid/mcp" },
-            { "id": "4", "name": "Status API", "kind": "http_api", "http": { "baseURL": "https://api.example.invalid" } },
-            { "id": "5", "name": "Calendar", "kind": "iphone", "device": { "calendar": true } }
+            { "id": "1", "slug": "linear", "name": "Linear", "isOn": true,
+              "asksBeforeChanges": true, "addedAt": "2026-12-27T00:03:18Z",
+              "kind": { "mcp": { "server": { "url": "https://mcp.linear.app/mcp",
+                "auth": { "headers": { "_0": ["Authorization"] } } } } } },
+            { "id": "2", "name": "Render", "isOn": false,
+              "kind": { "mcp": { "server": { "url": "https://mcp.render.com/mcp" } } } },
+            { "id": "3", "name": "Quiet", "kind": { "mcp": { "server": { "url": "https://mcp.example.invalid/mcp" } } } },
+            { "id": "4", "name": "Status API",
+              "kind": { "http": { "baseURL": "https://api.example.invalid", "documentURL": "https://api.example.invalid/openapi.json" } } },
+            { "id": "5", "name": "Calendar", "kind": { "device": { "calendar": true } } }
         ]"#;
         let read = read_freemilk_json(raw, "").expect("valid integrations");
         assert!(read.unrecognised.is_empty(), "{:?}", read.unrecognised);
         let names: Vec<&str> = read.rows.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["Linear", "Render", "Flat"]);
+        assert_eq!(names, ["Linear", "Render", "Quiet"]);
         let by_name = |name: &str| {
             read.rows
                 .iter()
@@ -1786,11 +1801,11 @@ mod tests {
         assert!(linear.enabled);
         assert_eq!(linear.url.as_deref(), Some("https://mcp.linear.app/mcp"));
         assert_eq!(linear.transport, Some(Transport::Http));
-        // The tokens live in the Keychain, not in this file.
+        // The tokens live in the Keychain: `auth` carries header names only.
         assert!(linear.headers.is_empty() && linear.env.is_empty());
         assert!(!by_name("Render").enabled);
         // A file that does not say `isOn` does not say the server is off.
-        assert!(by_name("Flat").enabled);
+        assert!(by_name("Quiet").enabled);
 
         assert!(
             read_freemilk_json("[]", "")
@@ -1818,24 +1833,31 @@ mod tests {
     fn read_freemilk_json_reports_entries_it_cannot_read() {
         let raw = r#"[
             "not an object",
-            { "name": "No kind", "mcp": { "url": "https://a.example.invalid/mcp" } },
-            { "name": "Odd kind", "kind": "widget" },
-            { "kind": "mcp_server", "mcp": { "url": "https://b.example.invalid/mcp" } },
-            { "name": "No address", "kind": "mcp_server" },
-            { "name": "Odd mcp", "kind": "mcp_server", "mcp": "https://c.example.invalid/mcp" }
+            { "name": "String kind", "kind": "mcp_server" },
+            { "name": "Two kinds", "kind": { "mcp": { "server": { "url": "https://a.example.invalid/mcp" } }, "http": {} } },
+            { "name": "Odd kind", "kind": { "widget": {} } },
+            { "kind": { "mcp": { "server": { "url": "https://b.example.invalid/mcp" } } } },
+            { "name": "No server", "kind": { "mcp": {} } },
+            { "name": "No address", "kind": { "mcp": { "server": {} } } }
         ]"#;
         let read = read_freemilk_json(raw, "").expect("valid JSON");
         assert!(read.rows.is_empty(), "unexpected rows: {}", read.rows.len());
-        assert_eq!(read.unrecognised.len(), 6, "{:?}", read.unrecognised);
+        assert_eq!(read.unrecognised.len(), 7, "{:?}", read.unrecognised);
         assert!(
             read.unrecognised
                 .iter()
-                .any(|m| m.contains("integrations[0]"))
+                .any(|m| m.contains("integrations[0]") && m.contains("is not an integration"))
         );
         assert!(
             read.unrecognised
                 .iter()
-                .any(|m| m.contains("names no kind"))
+                .any(|m| m.contains("integrations[1]") && m.contains("names no kind"))
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|m| m.contains("integrations[2]")
+                    && m.contains("not one of mcp, http or device"))
         );
         assert!(
             read.unrecognised
@@ -1847,8 +1869,8 @@ mod tests {
                 .iter()
                 .any(|m| m.contains("names no server"))
         );
+        assert!(read.unrecognised.iter().any(|m| m.contains("No server")));
         assert!(read.unrecognised.iter().any(|m| m.contains("No address")));
-        assert!(read.unrecognised.iter().any(|m| m.contains("Odd mcp")));
     }
 
     #[test]

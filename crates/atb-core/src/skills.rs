@@ -110,8 +110,19 @@ fn read_builtin_toggled(toggles: &BTreeMap<&'static str, ToggleSet>) -> BuiltInR
             });
             continue;
         }
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
+        let Some(agent) = source.owners.first() else {
+            continue;
+        };
+        match builtin_children(&dir, agent, toggles) {
+            Ok(skills) => {
+                out.probes.push(Probe {
+                    path: display,
+                    label: source.label.to_string(),
+                    result: ProbeResult::Found,
+                    detail: None,
+                });
+                out.skills.extend(skills);
+            }
             Err(err) => {
                 out.probes.push(Probe {
                     path: display.clone(),
@@ -130,49 +141,54 @@ fn read_builtin_toggled(toggles: &BTreeMap<&'static str, ToggleSet>) -> BuiltInR
                     )
                     .about(source.owners.iter().copied()),
                 );
-                continue;
             }
-        };
-        out.probes.push(Probe {
-            path: display,
-            label: source.label.to_string(),
-            result: ProbeResult::Found,
-            detail: None,
-        });
-        let Some(agent) = source.owners.first() else {
-            continue;
-        };
-        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-        children.sort();
-        for path in children {
-            if !path.is_dir() {
-                continue;
-            }
-            let Ok(text) = fs::read_to_string(path.join("SKILL.md")) else {
-                continue;
-            };
-            let dir = paths::display(&path);
-            let dir_name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let front = parse_frontmatter(&text, &dir_name);
-            out.skills.push(BuiltInSkill {
-                name: front.name.clone(),
-                // The snapshot is an export; a credential-shaped description
-                // is replaced, not echoed (the finding still names the file).
-                description: front.description.map(|text| safe_text(&text)),
-                agent: agent.to_string(),
-                dir: dir.clone(),
-                disabled: builtin_disabled(toggles, agent, &front.name, &dir),
-                bytes: text.len() as u64,
-                lines: text.lines().count() as u64,
-            });
         }
     }
     out.skills
         .sort_by(|a, b| a.agent.cmp(&b.agent).then_with(|| a.name.cmp(&b.name)));
     out
+}
+
+/// One built-in source's skills: every direct child holding a readable
+/// `SKILL.md`. The read stays flat by design: a category folder is a source of
+/// its own and is never descended into here.
+fn builtin_children(
+    dir: &Path,
+    agent: &str,
+    toggles: &BTreeMap<&'static str, ToggleSet>,
+) -> std::io::Result<Vec<BuiltInSkill>> {
+    let mut children: Vec<PathBuf> = fs::read_dir(dir)?
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    children.sort();
+    let mut out = Vec::new();
+    for path in children {
+        if !path.is_dir() {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(path.join("SKILL.md")) else {
+            continue;
+        };
+        let dir = paths::display(&path);
+        let dir_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let front = parse_frontmatter(&text, &dir_name);
+        out.push(BuiltInSkill {
+            name: front.name.clone(),
+            // The snapshot is an export; a credential-shaped description is
+            // replaced, not echoed (the finding still names the file).
+            description: front.description.map(|text| safe_text(&text)),
+            agent: agent.to_string(),
+            dir: dir.clone(),
+            disabled: builtin_disabled(toggles, agent, &front.name, &dir),
+            bytes: text.len() as u64,
+            lines: text.lines().count() as u64,
+        });
+    }
+    Ok(out)
 }
 
 struct Acc {

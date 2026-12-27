@@ -104,6 +104,25 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
         owners: &["copilot"],
         label: "GitHub Copilot app",
     },
+    // FreeMilk ships 33 skills inside the app bundle, one flat directory per
+    // project kind (game 29, game3d 3, ios 1: read 2026-12-26 from 2.6.0). The
+    // app has no switch for them — they always ship — and they sit outside
+    // $HOME, under the bundle declared as FreeMilk's desktop root.
+    SkillSource {
+        path: macos("/Applications/FreeMilk.app/Contents/Resources/Skills/game"),
+        owners: &["freemilk"],
+        label: "FreeMilk",
+    },
+    SkillSource {
+        path: macos("/Applications/FreeMilk.app/Contents/Resources/Skills/game3d"),
+        owners: &["freemilk"],
+        label: "FreeMilk",
+    },
+    SkillSource {
+        path: macos("/Applications/FreeMilk.app/Contents/Resources/Skills/ios"),
+        owners: &["freemilk"],
+        label: "FreeMilk",
+    },
 ];
 
 pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[

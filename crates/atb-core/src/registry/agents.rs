@@ -4462,15 +4462,19 @@ pub const HARNESSES: &[Harness] = &[
     // own surfaces (read from the installed app 2.6.0 on 2026-12-26; the
     // vendor publishes no developer documentation):
     // - MCP: ~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json
-    //   is a JSON array of integrations; `kind: "mcp_server"` entries are
-    //   remote servers (see McpFormat::FreeMilkJson). Read-only, and no secret
-    //   is in the file: sign-in tokens and API keys live in the macOS Keychain.
+    //   is a JSON array of integrations; `kind` is an object of one member
+    //   (`mcp`, `http` or `device`) and only `mcp` entries are remote servers,
+    //   addressed by `kind.mcp.server.url` (see McpFormat::FreeMilkJson).
+    //   Read-only, and no secret is in the file: `auth` names header only, and
+    //   sign-in tokens and API keys live in the macOS Keychain.
     // - skills: ~/Library/Application Support/FreeMilk/PCSkills holds the
-    //   user's own added skills; the app also reads ~/.claude/skills,
-    //   ~/.codex/skills and ~/.agents/skills behind its own switches, which are
-    //   UserDefaults values and not read here.
-    // - the bundled library ships inside the app bundle
-    //   (Contents/Resources/Skills), outside $HOME, and is not read.
+    //   user's own added skills; the app also reads ~/.claude/skills
+    //   ("Claude Skills") and ~/.codex/skills with ~/.agents/skills ("Codex
+    //   Skills") behind its own switches, which are UserDefaults values and
+    //   not read here.
+    // - the 33 skills it always ships (game 29, game3d 3, ios 1) are three
+    //   flat category folders inside the app bundle, declared as built-in
+    //   sources under the bundle's desktop root; the app has no switch for them.
     // - providers: the FreeMilk account and an optional OpenAI sign-in keep
     //   their tokens in the Keychain; there is no local provider list.
     // - no user-level plugin or hook file.
@@ -4484,7 +4488,15 @@ pub const HARNESSES: &[Harness] = &[
         // Mac and iPhone only; no Linux build is published yet.
         linux_app: "",
         discontinued: false,
-        desktop_roots: &[],
+        // The app bundle holds FreeMilk's shipped skill library (read as
+        // built-ins) and the data directory holds PCSkills and the
+        // integrations list; both are declared, because `desktop_roots`
+        // replaces `roots` for the desktop surface and the built-in sources
+        // must sit under one of the agent's roots.
+        desktop_roots: &[
+            macos("Library/Application Support/FreeMilk"),
+            macos("/Applications/FreeMilk.app"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[McpSource {

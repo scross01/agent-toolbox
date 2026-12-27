@@ -40,10 +40,11 @@ pub enum McpFormat {
     /// accepts on read. Writable: a toggle sets the entry's `enabled` bool.
     T3Json,
     /// FreeMilk `PCIntegrations/integrations.json`: a JSON **array** of
-    /// integrations (`kind: "mcp_server" | "http_api" | "iphone"`). An MCP
-    /// entry is `{name, isOn, mcp: {url, …}}` and has no server map, so the
-    /// source key is empty and the file is read-only: the editor's
-    /// member-by-name writer cannot address an element of a mixed list.
+    /// integrations whose `kind` is an object of one member — `mcp`, `http` or
+    /// `device`. An MCP entry is `{name, isOn, kind: {mcp: {server: {url, …}}}}`
+    /// and has no server map, so the source key is empty and the file is
+    /// read-only: the editor's member-by-name writer cannot address an element
+    /// of a mixed list.
     FreeMilkJson,
 }
 
@@ -1608,7 +1609,17 @@ mod tests {
         assert_eq!(def.app, "FreeMilk");
         assert_eq!(def.linux_app, "");
         assert!(!def.discontinued);
-        assert!(def.desktop_roots.is_empty());
+        let desktop: Vec<&str> = def.desktop_roots.iter().map(|root| root.raw).collect();
+        assert_eq!(
+            desktop,
+            [
+                "Library/Application Support/FreeMilk",
+                "/Applications/FreeMilk.app",
+            ]
+        );
+        for root in def.desktop_roots {
+            assert_eq!(root.os, &[Os::Macos]);
+        }
         assert!(def.vendor_mcp_cli.is_none());
         assert!(def.usage_aliases.is_empty());
         assert!(def.provider_owned.is_empty());
@@ -1637,6 +1648,31 @@ mod tests {
         );
         assert_eq!(skills.path.os, &[Os::Macos]);
         assert_eq!(skills.owners, ["freemilk"]);
+
+        let bundled: Vec<&super::SkillSource> = BUILTIN_SKILL_SOURCES
+            .iter()
+            .filter(|source| source.owners == ["freemilk"])
+            .collect();
+        assert_eq!(bundled.len(), 3, "one built-in source per project kind");
+        assert_eq!(
+            bundled
+                .iter()
+                .map(|source| source.path.raw)
+                .collect::<Vec<_>>(),
+            [
+                "/Applications/FreeMilk.app/Contents/Resources/Skills/game",
+                "/Applications/FreeMilk.app/Contents/Resources/Skills/game3d",
+                "/Applications/FreeMilk.app/Contents/Resources/Skills/ios",
+            ]
+        );
+        for source in bundled {
+            assert_eq!(source.label, "FreeMilk");
+            assert_eq!(source.path.os, &[Os::Macos]);
+            assert!(
+                !source.is_catalog(),
+                "each category folder is its own flat source"
+            );
+        }
 
         for hub in ["~/.agents/skills", "~/.claude/skills", "~/.codex/skills"] {
             assert!(
@@ -2138,6 +2174,7 @@ mod tests {
                 "commandcode",
                 "copilot",
                 "freebuff",
+                "freemilk",
                 "goose",
                 "gptme",
                 "jan",
