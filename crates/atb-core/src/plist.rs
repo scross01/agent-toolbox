@@ -65,6 +65,9 @@ fn binary_top(bytes: &[u8]) -> Result<BTreeMap<String, PlistValue>, String> {
     Ok(map)
 }
 
+/// One dictionary's key and value object numbers, in step.
+type DictRefs = (Vec<u64>, Vec<u64>);
+
 /// A binary plist read two levels deep: the top dictionary, then each value as
 /// a scalar. Nested containers are reported as `Other` without being followed,
 /// so a large or cyclic file cannot make this loop.
@@ -140,7 +143,7 @@ impl Reader<'_> {
     }
 
     /// The dictionary at `index`, as its key and value object numbers.
-    fn dict(&self, index: u64) -> Result<Option<(Vec<u64>, Vec<u64>)>, String> {
+    fn dict(&self, index: u64) -> Result<Option<DictRefs>, String> {
         let offset = self.offset(index)?;
         let (hi, lo, at) = self.marker(offset)?;
         if hi != 0xD {
@@ -171,7 +174,7 @@ impl Reader<'_> {
         let (hi, lo, at) = self.marker(offset)?;
         match hi {
             // ASCII, UTF-8 and UTF-16BE strings share the length rule.
-            0x5 | 0x6 | 0x7 => {
+            0x5..=0x7 => {
                 let (count, at) = self.count(lo, at)?;
                 let chars = usize::try_from(count).map_err(|_| "the string is too large")?;
                 if hi == 0x6 {
@@ -183,8 +186,10 @@ impl Reader<'_> {
                         .get(at..end)
                         .ok_or("a string runs past the end of the file")?;
                     let units: Vec<u16> = slice
-                        .chunks_exact(2)
-                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|pair| u16::from_be_bytes(*pair))
                         .collect();
                     let text = String::from_utf16(&units).map_err(|_| "a string is not UTF-16")?;
                     Ok(Some(text))
@@ -288,7 +293,7 @@ pub(crate) fn test_plist(entries: &[(&str, TestValue)]) -> Vec<u8> {
             TestValue::Bool(false) => vec![0x08],
             TestValue::Int(number) => {
                 let mut bytes = vec![0x13];
-                bytes.extend_from_slice(&(*number as i64).to_be_bytes());
+                bytes.extend_from_slice(&number.to_be_bytes());
                 bytes
             }
             TestValue::Array(count) => vec![0xA0 | count],
