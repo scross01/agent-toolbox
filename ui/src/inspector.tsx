@@ -68,7 +68,11 @@ export function Inspector({
             s.source.file === selection.file,
         )
       : undefined;
-  const overviewName = selection.kind === "server_overview" ? selection.name : undefined;
+  const overviewId = selection.kind === "server_overview" ? selection.id : undefined;
+  const overviewName =
+    overviewId === undefined
+      ? undefined
+      : (snapshot.mcp.find((row) => row.id === overviewId)?.display_name ?? overviewId);
   const skill =
     selection.kind === "skill"
       ? snapshot.skills.find((s) => s.name === selection.name)
@@ -97,11 +101,11 @@ export function Inspector({
             shows before the mark or name is read. The mark sits between the
             kind and the name as the rows draw it, so it is not labelled
             again. */}
-        {agent || server || skill || builtIns.length || provider || finding ? (
+        {agent || server || overviewName || skill || builtIns.length || provider || finding ? (
           <span className="dim">
             {agent
               ? "Agent"
-              : server
+              : server || overviewName
                 ? "MCP"
                 : skill || builtIns.length
                   ? "Skill"
@@ -157,10 +161,10 @@ export function Inspector({
           />
         ) : null}
 
-        {overviewName ? (
+        {overviewId ? (
           <OverviewPanel
             snapshot={snapshot}
-            name={overviewName}
+            id={overviewId}
             onNavigate={onNavigate}
           />
         ) : null}

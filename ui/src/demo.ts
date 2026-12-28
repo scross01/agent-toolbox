@@ -74,13 +74,13 @@ export function demoSnapshot(): Snapshot {
       sessions,
     })),
     mcp: [
-      { name: "context7", agent: "claude", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: { Authorization: "⟨redacted⟩" }, enabled: true, source: { file: "~/.claude.json", line: 479 }, writable: true, snippet: "{\"context7\":{\"url\":\"https://mcp.context7.com/mcp\",\"headers\":{\"Authorization\":\"⟨redacted⟩\"}}}", redacted: ["headers.Authorization"] },
-      { name: "context7", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 80 }, writable: true, snippet: "[mcp_servers.context7]\nurl = \"https://mcp.context7.com/mcp\"", redacted: [] },
-      { name: "firecrawl", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.firecrawl.dev/v2/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 86 }, writable: true, snippet: "[mcp_servers.firecrawl]\nurl = \"https://mcp.firecrawl.dev/v2/mcp\"", redacted: [] },
-      { name: "solidcraft", agent: "codex", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 90 }, writable: true, snippet: "[mcp_servers.solidcraft]\ncommand = \"solidcraft-cli\"\nargs = [\"mcp\"]", redacted: [] },
-      { name: "solidcraft", agent: "cursor", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: false, source: { file: "~/.cursor/mcp.json", line: 3 }, writable: true, snippet: "{\"solidcraft\":{\"command\":\"solidcraft-cli\",\"args\":[\"mcp\"],\"enabled\":false}}", redacted: [] },
-      { name: "node_repl", agent: "codex", transport: "stdio" as const, command: "node_repl", args: [], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 50 }, writable: true, snippet: "[mcp_servers.node_repl]\ncommand = \"node_repl\"", redacted: [] },
-      { name: "posthog", agent: "opencode", transport: "http" as const, args: [], env: {}, url: "https://mcp.posthog.com/sse", headers: {}, enabled: true, source: { file: "~/.config/opencode/opencode.json", line: 12 }, writable: true, snippet: "{\"posthog\":{\"type\":\"remote\",\"url\":\"https://mcp.posthog.com/sse\"}}", redacted: [] },
+      { name: "context7", id: "remote:demo-context7", display_name: "context7", subtitle: "mcp.context7.com/mcp", agent: "claude", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: { Authorization: "⟨redacted⟩" }, enabled: true, source: { file: "~/.claude.json", line: 479 }, writable: true, snippet: "{\"context7\":{\"url\":\"https://mcp.context7.com/mcp\",\"headers\":{\"Authorization\":\"⟨redacted⟩\"}}}", redacted: ["headers.Authorization"] },
+      { name: "context7", id: "remote:demo-context7", display_name: "context7", subtitle: "mcp.context7.com/mcp", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 80 }, writable: true, snippet: "[mcp_servers.context7]\nurl = \"https://mcp.context7.com/mcp\"", redacted: [] },
+      { name: "firecrawl", id: "remote:demo-firecrawl", display_name: "firecrawl", subtitle: "mcp.firecrawl.dev/v2/mcp", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.firecrawl.dev/v2/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 86 }, writable: true, snippet: "[mcp_servers.firecrawl]\nurl = \"https://mcp.firecrawl.dev/v2/mcp\"", redacted: [] },
+      { name: "solidcraft", id: "stdio:demo-solidcraft", display_name: "solidcraft", subtitle: "solidcraft-cli", agent: "codex", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 90 }, writable: true, snippet: "[mcp_servers.solidcraft]\ncommand = \"solidcraft-cli\"\nargs = [\"mcp\"]", redacted: [] },
+      { name: "solidcraft", id: "stdio:demo-solidcraft", display_name: "solidcraft", subtitle: "solidcraft-cli", agent: "cursor", transport: "stdio" as const, command: "solidcraft-cli", args: ["mcp"], env: {}, headers: {}, enabled: false, source: { file: "~/.cursor/mcp.json", line: 3 }, writable: true, snippet: "{\"solidcraft\":{\"command\":\"solidcraft-cli\",\"args\":[\"mcp\"],\"enabled\":false}}", redacted: [] },
+      { name: "node_repl", id: "stdio:demo-node_repl", display_name: "node_repl", subtitle: "node_repl", agent: "codex", transport: "stdio" as const, command: "node_repl", args: [], env: {}, headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 50 }, writable: true, snippet: "[mcp_servers.node_repl]\ncommand = \"node_repl\"", redacted: [] },
+      { name: "posthog", id: "remote:demo-posthog", display_name: "posthog", subtitle: "mcp.posthog.com/sse", agent: "opencode", transport: "http" as const, args: [], env: {}, url: "https://mcp.posthog.com/sse", headers: {}, enabled: true, source: { file: "~/.config/opencode/opencode.json", line: 12 }, writable: true, snippet: "{\"posthog\":{\"type\":\"remote\",\"url\":\"https://mcp.posthog.com/sse\"}}", redacted: [] },
     ],
     providers: [
       {
@@ -157,7 +157,7 @@ export function demoSnapshot(): Snapshot {
     findings: [
       { id: "F-1a2b3c01", severity: "blocker" as const, kind: "secret_in_plaintext" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server" as const, agent: "codex", name: "context7", file: "~/.codex/config.toml" }, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml.", evidence: { file: "~/.codex/config.toml", line: 80 } },
       { id: "F-1a2b3c02", severity: "attention" as const, kind: "skill_drift" as const, category: "skill" as const, also_in: [], target: { kind: "skill" as const, name: "tabletop" }, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
-      { id: "F-1a2b3c03", severity: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
+      { id: "F-1a2b3c03", severity: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, id: "stdio:demo-solidcraft", name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
       { id: "F-1a2b3c04", severity: "note" as const, kind: "unused_agent" as const, category: "agent" as const, also_in: [], target: { kind: "agent" as const, id: "cursor" }, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
       ignoredFinding,
     ],
@@ -204,7 +204,7 @@ export function demoSnapshot(): Snapshot {
     agents_installed: installed.length,
     agents_cli: surfaceCount("cli"),
     agents_desktop: surfaceCount("desktop"),
-    mcp_servers: new Set(rows.mcp.map((server) => server.name)).size,
+    mcp_servers: new Set(rows.mcp.map((server) => server.id)).size,
     mcp_declarations: rows.mcp.length,
     model_providers: providers.length,
     provider_declarations: providers.reduce(

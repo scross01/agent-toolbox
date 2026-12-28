@@ -42,6 +42,9 @@ const snapshot: Snapshot = {
   mcp: [
     {
       name: "brave",
+      id: "stdio:test-brave",
+      display_name: "brave",
+      subtitle: "brave",
       agent: "claude",
       transport: "stdio",
       args: ["search"],
@@ -131,10 +134,12 @@ describe("reconcileSelection", () => {
     expect(reconcileSelection({ kind: "provider", key: "https://gone" }, snapshot)).toBeNull();
   });
 
-  it("keeps a server overview only while the name exists", () => {
-    const overview: Selection = { kind: "server_overview", name: "brave" };
+  it("keeps a server overview only while its identity exists", () => {
+    const overview: Selection = { kind: "server_overview", id: "stdio:test-brave" };
     expect(reconcileSelection(overview, snapshot)).toEqual(overview);
-    expect(reconcileSelection({ kind: "server_overview", name: "gone" }, snapshot)).toBeNull();
+    expect(
+      reconcileSelection({ kind: "server_overview", id: "stdio:test-gone" }, snapshot),
+    ).toBeNull();
   });
 
   it("keeps null null", () => {

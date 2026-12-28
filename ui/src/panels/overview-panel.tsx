@@ -7,17 +7,18 @@ import type { McpServer, Selection, Snapshot, View } from "../types";
 /// One server across every agent that declares it.
 export function OverviewPanel({
   snapshot,
-  name,
+  id,
   onNavigate,
 }: {
   snapshot: Snapshot;
-  name: string;
+  id: string;
   onNavigate: (view: View, selection?: Selection) => void;
 }) {
   // A name in the panel goes where its row lives, as the rail would: select it
   // and open the view that holds it.
   const open = (next: Selection, view: View) => onNavigate(view, next);
-  const overview = snapshot.mcp.filter((s) => s.name === name);
+  const overview = snapshot.mcp.filter((s) => s.id === id);
+  const displayName = overview[0]?.display_name;
   // One line per agent, not per declaration: an agent can list the same server
   // in two files, and the overview is about who has it, not how many times.
   const overviewByAgent = Array.from(
@@ -38,7 +39,7 @@ export function OverviewPanel({
   const overviewTransports = Array.from(
     new Set(overview.map((s) => TRANSPORT_WORD[s.transport])),
   );
-  // The core marks every row of a divergent name, so any row answers for it.
+  // The core marks every row of a divergent identity, so any row answers for it.
   const overviewDelta = overview.find((row) => row.divergent?.length)?.divergent ?? [];
 
   return (
@@ -77,7 +78,16 @@ export function OverviewPanel({
               .sort((a, b) => a.id.localeCompare(b.id))
               .map((entry) => {
                 const owner = snapshot.agents.find((a) => a.id === entry.id);
-                const files = entry.rows.map((row) => row.source.file);
+                const files = Array.from(new Set(entry.rows.map((row) => row.source.file)));
+                // Declared spellings that differ from the canonical label are
+                // aliases, listed once each beside the files that declare them.
+                const aliases = Array.from(
+                  new Set(
+                    entry.rows
+                      .map((row) => row.name)
+                      .filter((declared) => declared !== displayName),
+                  ),
+                );
                 return (
                   <span className="inspectrow" key={entry.id}>
                     <span className="inspecttop">
@@ -107,6 +117,11 @@ export function OverviewPanel({
                       label={files.length === 1 ? "file path" : "file paths"}
                       title={files.join("\n")}
                     />
+                    {aliases.map((alias) => (
+                      <span className="micro dim" key={alias}>
+                        Configured as {alias}
+                      </span>
+                    ))}
                   </span>
                 );
               })}

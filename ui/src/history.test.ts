@@ -82,7 +82,7 @@ describe("history", () => {
       null,
       { kind: "agent", id: "a" },
       { kind: "server", agent: "a", name: "n", file: "f" },
-      { kind: "server_overview", name: "n" },
+      { kind: "server_overview", id: "i" },
       { kind: "skill", name: "s" },
       { kind: "finding", id: "F-1" },
       { kind: "provider", key: "k" },

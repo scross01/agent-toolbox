@@ -225,6 +225,13 @@ describe("targetKey and selectionForTarget", () => {
         file: "~/.codex/config.toml",
       }),
     ).toBe("mcp_server:codex:example:~/.codex/config.toml");
+    expect(
+      targetKey({
+        kind: "mcp_server_overview",
+        id: "remote:abc",
+        name: "context7",
+      }),
+    ).toBe("mcp_server_overview:remote:abc");
     expect(targetKey({ kind: "skill", name: "example" })).toBe("skill:example");
     expect(targetKey(null)).toBe("");
   });
@@ -245,6 +252,13 @@ describe("targetKey and selectionForTarget", () => {
       name: "example",
       file: "~/.codex/config.toml",
     });
+    expect(
+      selectionForTarget([], {
+        kind: "mcp_server_overview",
+        id: "remote:abc",
+        name: "context7",
+      }),
+    ).toEqual({ kind: "server_overview", id: "remote:abc" });
     expect(
       selectionForTarget([], { kind: "app_database", app: "Cherry Studio", path: "/x" }),
     ).toBeNull();

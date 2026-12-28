@@ -33,7 +33,7 @@ export function targetKey(target: FindingTarget | null): string {
     case "mcp_server":
       return `mcp_server:${target.agent}:${target.name}:${target.file}`;
     case "mcp_server_overview":
-      return `mcp_server_overview:${target.name}`;
+      return `mcp_server_overview:${target.id}`;
     case "skill_copy":
       return `skill_copy:${target.path}`;
     case "skill":
@@ -64,7 +64,7 @@ export function selectionForTarget(
         file: target.file,
       };
     case "mcp_server_overview":
-      return { kind: "server_overview", name: target.name };
+      return { kind: "server_overview", id: target.id };
     case "skill":
       return { kind: "skill", name: target.name };
     case "skill_copy": {

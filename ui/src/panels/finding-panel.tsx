@@ -144,7 +144,7 @@ export function FindingPanel({
           <button
             type="button"
             className="btn"
-            onClick={() => onNavigate("mcp", { kind: "server_overview", name: target.name })}
+            onClick={() => onNavigate("mcp", { kind: "server_overview", id: target.id })}
           >
             View server overview
           </button>

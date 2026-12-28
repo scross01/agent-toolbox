@@ -23,7 +23,7 @@ export function reconcileSelection(selection: Selection, snapshot: Snapshot): Se
         ? selection
         : null;
     case "server_overview":
-      return snapshot.mcp.some((s) => s.name === selection.name) ? selection : null;
+      return snapshot.mcp.some((s) => s.id === selection.id) ? selection : null;
     case "skill":
       return snapshot.skills.some((s) => s.name === selection.name) ? selection : null;
     case "provider":

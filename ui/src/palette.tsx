@@ -60,19 +60,13 @@ export function CommandPalette({
     }
     const seen = new Set<string>();
     for (const server of snapshot.mcp) {
-      if (seen.has(server.name)) continue;
-      seen.add(server.name);
+      if (seen.has(server.id)) continue;
+      seen.add(server.id);
       list.push({
-        id: `server-${server.name}`,
-        label: server.name,
+        id: `server-${server.id}`,
+        label: server.display_name,
         kind: "MCP server",
-        run: () =>
-          onNavigate("mcp", {
-            kind: "server",
-            name: server.name,
-            agent: server.agent,
-            file: server.source.file,
-          }),
+        run: () => onNavigate("mcp", { kind: "server_overview", id: server.id }),
       });
     }
     for (const provider of snapshot.providers ?? []) {

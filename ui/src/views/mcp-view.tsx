@@ -4,7 +4,7 @@ import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
 import { shortName } from "../format";
 import { Lamp } from "../lamps";
-import { divergenceFields, indexServers, portSelected, portState, portTarget, type PortState } from "../mcp-parts";
+import { divergenceFields, indexServers, portSelected, portState, portTarget, serverRows, type PortState } from "../mcp-parts";
 import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
@@ -19,25 +19,22 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
 
   const divergent = useMemo(() => divergenceFields(snapshot.mcp), [snapshot.mcp]);
 
-  const names = useMemo(() => {
-    const set = new Set(snapshot.mcp.map((server) => server.name));
-    return Array.from(set).sort();
-  }, [snapshot.mcp]);
+  const rows = useMemo(() => serverRows(snapshot.mcp), [snapshot.mcp]);
 
-  /// Every declaration one agent makes of one name. A few agents list the same
-  /// server in two files, and each declaration is its own target. The index is
-  /// built once per snapshot; a cell is a lookup, not a scan.
+  /// Every declaration one agent makes of one identity. A few agents list the
+  /// same server in two files, and each declaration is its own target. The
+  /// index is built once per snapshot; a cell is a lookup, not a scan.
   const index = useMemo(() => indexServers(snapshot.mcp), [snapshot.mcp]);
-  const declaredIn = (name: string, agentId: string) =>
-    index.get(`${name}:${agentId}`) ?? [];
+  const declaredIn = (id: string, agentId: string) =>
+    index.get(`${id}:${agentId}`) ?? [];
 
   const agentSelected = (agentId: string) =>
     selection?.kind === "agent" && selection.id === agentId;
 
   /// A row is a server across every agent, so its panel is the overview; one
   /// agent's config stays a click on that agent's port.
-  const rowSelected = (name: string) =>
-    selection?.kind === "server_overview" && selection.name === name;
+  const rowSelected = (id: string) =>
+    selection?.kind === "server_overview" && selection.id === id;
 
   /// The snippet a port previews. It is fixed to the window: the matrix scrolls
   /// inside its own box, and a tooltip inside that box would be clipped.
@@ -72,12 +69,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
 
   const agentName = (id: string) => agentNameIn(snapshot.agents, id);
 
-  // The same agent may declare the name in another file. The port stands for
-  // one of them; the preview names the rest so two declarations are not read
-  // as one.
+  // The same agent may declare the identity more than once. The port stands
+  // for one declaration; the preview names the rest so two are not read as one.
   const previewOthers = preview
-    ? declaredIn(preview.server.name, preview.server.agent).filter(
-        (row) => row.source.file !== preview.server.source.file,
+    ? declaredIn(preview.server.id, preview.server.agent).filter(
+        (row) => row !== preview.server,
       )
     : [];
 
@@ -87,30 +83,30 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   const tableRef = useRef<HTMLTableElement>(null);
 
   const movePortFocus = (
-    name: string,
+    id: string,
     agentId: string,
-    nameStep: number,
+    rowStep: number,
     agentStep: number,
   ) => {
-    let row = names.indexOf(name);
+    let row = rows.findIndex((entry) => entry.id === id);
     let column = agents.findIndex((agent) => agent.id === agentId);
     for (;;) {
-      row += nameStep;
+      row += rowStep;
       column += agentStep;
       if (
         row < 0 ||
         column < 0 ||
-        row >= names.length ||
+        row >= rows.length ||
         column >= agents.length
       ) {
         return;
       }
-      if (declaredIn(names[row], agents[column].id).length === 0) continue;
+      if (declaredIn(rows[row].id, agents[column].id).length === 0) continue;
       const port = Array.from(
         tableRef.current?.querySelectorAll<HTMLButtonElement>(".port") ?? [],
       ).find(
         (button) =>
-          button.dataset.name === names[row] &&
+          button.dataset.id === rows[row].id &&
           button.dataset.agent === agents[column].id,
       );
       port?.focus();
@@ -120,8 +116,8 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
 
   const onPortKey = (event: React.KeyboardEvent<HTMLTableElement>) => {
     const port = (event.target as HTMLElement).closest<HTMLButtonElement>(".port");
-    const { name, agent } = port?.dataset ?? {};
-    if (!port || port.disabled || !name || !agent) return;
+    const { id, agent } = port?.dataset ?? {};
+    if (!port || port.disabled || !id || !agent) return;
     const step: Record<string, [number, number]> = {
       ArrowLeft: [0, -1],
       ArrowRight: [0, 1],
@@ -131,7 +127,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     const delta = step[event.key];
     if (!delta) return;
     event.preventDefault();
-    movePortFocus(name, agent, delta[0], delta[1]);
+    movePortFocus(id, agent, delta[0], delta[1]);
   };
 
   if (snapshot.mcp.length === 0) {
@@ -166,7 +162,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
       <div className="page-head">
         <h1 className="page-title">MCP</h1>
         <span className="micro meta">
-          {names.length} servers · {agents.length} agents
+          {rows.length} servers · {agents.length} agents
         </span>
       </div>
 
@@ -199,21 +195,24 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
               </tr>
             </thead>
             <tbody>
-              {names.map((name) => {
+              {rows.map((row) => {
                 return (
-                <tr key={name} className={rowSelected(name) ? "rowsel" : ""}>
+                <tr key={row.id} className={rowSelected(row.id) ? "rowsel" : ""}>
                   <th scope="row" className="name">
                     <button
                       className="servername"
-                      title={`Overview of ${name}`}
-                      onClick={() => onSelect({ kind: "server_overview", name })}
+                      title={`Overview of ${row.displayName}`}
+                      onClick={() => onSelect({ kind: "server_overview", id: row.id })}
                     >
-                      {name}
+                      {row.displayName}
                     </button>
-                    {divergent.has(name) ? (
+                    {row.subtitle ? (
+                      <span className="micro dim">{row.subtitle}</span>
+                    ) : null}
+                    {divergent.has(row.id) ? (
                       <span
                         className="ml-2"
-                        title={`differs in ${divergent.get(name)!.join(", ")}`}
+                        title={`differs in ${divergent.get(row.id)!.join(", ")}`}
                       >
                         <Lamp tone="attention" glyph="⚠">
                           <span className="micro">divergent</span>
@@ -222,14 +221,26 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                     ) : null}
                   </th>
                   {agents.map((agent) => {
-                    const selectedFile =
-                      selection?.kind === "server" &&
-                      selection.name === name &&
-                      selection.agent === agent.id
-                        ? selection.file
+                    const declarations = declaredIn(row.id, agent.id);
+                    const selectedDeclaration =
+                      selection?.kind === "server"
+                        ? declarations.find(
+                            (entry) =>
+                              entry.name === selection.name &&
+                              entry.agent === selection.agent &&
+                              entry.source.file === selection.file,
+                          )
                         : undefined;
-                    const server = portTarget(declaredIn(name, agent.id), selectedFile);
-                    const state: PortState = portState(server, divergent.has(name));
+                    const server = portTarget(
+                      declarations,
+                      selectedDeclaration
+                        ? {
+                            name: selectedDeclaration.name,
+                            file: selectedDeclaration.source.file,
+                          }
+                        : undefined,
+                    );
+                    const state: PortState = portState(server, divergent.has(row.id));
                     const word =
                       state === "wired"
                         ? "wired"
@@ -246,9 +257,9 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                       >
                         <button
                           className={`port ${state} ${portSelected(server, selection) ? "selected" : ""}`}
-                          data-name={name}
+                          data-id={row.id}
                           data-agent={agent.id}
-                          aria-label={`${name}, ${agent.name}, ${word}${
+                          aria-label={`${row.displayName}, ${agent.name}, ${word}${
                             server ? `, ${server.source.file}` : ""
                           }`}
                           disabled={!server}
@@ -256,7 +267,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                             if (!server) return;
                             onSelect({
                               kind: "server",
-                              name,
+                              name: server.name,
                               agent: agent.id,
                               file: server.source.file,
                             });

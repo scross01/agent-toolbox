@@ -40,7 +40,7 @@ export function selectionKey(selection: Selection): string {
     case "server":
       return JSON.stringify(["server", selection.agent, selection.name, selection.file]);
     case "server_overview":
-      return JSON.stringify(["server_overview", selection.name]);
+      return JSON.stringify(["server_overview", selection.id]);
     case "skill":
       return JSON.stringify(["skill", selection.name]);
     case "finding":

@@ -4,14 +4,14 @@ import { PowerIcon, TrashIcon } from "./icons";
 import { groupByPath, PathRow } from "./mono";
 import type { McpServer, Selection } from "./types";
 
-/// Every declaration of one server name for one agent, keyed `${name}:${agent}`.
+/// Every declaration of one server identity for one agent, keyed `${id}:${agent}`.
 /// The matrix asks this once per cell and once per arrow-key step, so it is
 /// built once per snapshot instead of filtering the whole list each time.
 /// Declarations keep their input order: the first is the port's target.
 export function indexServers(servers: McpServer[]): Map<string, McpServer[]> {
   const index = new Map<string, McpServer[]>();
   for (const server of servers) {
-    const key = `${server.name}:${server.agent}`;
+    const key = `${server.id}:${server.agent}`;
     const rows = index.get(key);
     if (rows) rows.push(server);
     else index.set(key, [server]);
@@ -110,14 +110,57 @@ export function portState(server: McpServer | undefined, divergent: boolean): Po
   return divergent ? "divergent" : "wired";
 }
 
-/// The row a port stands for. A selection that names this cell keeps its file,
-/// so the port does not jump to the other declaration while the panel is open;
-/// an unknown file falls back to the first declaration.
-export function portTarget(rows: McpServer[], selectedFile: string | undefined): McpServer | undefined {
-  if (selectedFile !== undefined) {
-    return rows.find((server) => server.source.file === selectedFile) ?? rows[0];
+/// The row a port stands for. A selection that names one declaration keeps it,
+/// so the port does not jump to another declaration while the panel is open;
+/// a declaration that is gone falls back to the first.
+export function portTarget(
+  rows: McpServer[],
+  selected: { name: string; file: string } | undefined,
+): McpServer | undefined {
+  if (selected !== undefined) {
+    return (
+      rows.find(
+        (server) => server.name === selected.name && server.source.file === selected.file,
+      ) ?? rows[0]
+    );
   }
   return rows[0];
+}
+
+/// One matrix row per identity, labelled by the core's canonical display name
+/// and sorted case-insensitively. When two rows share a display name, each
+/// carries the core's subtitle so they can be told apart; the UI never parses
+/// URLs or commands to compute one.
+export interface ServerRow {
+  id: string;
+  displayName: string;
+  subtitle?: string;
+}
+
+export function serverRows(servers: McpServer[]): ServerRow[] {
+  const rows = new Map<string, ServerRow>();
+  for (const server of servers) {
+    if (!rows.has(server.id)) {
+      rows.set(server.id, { id: server.id, displayName: server.display_name });
+    }
+  }
+  const list = Array.from(rows.values());
+  const counts = new Map<string, number>();
+  for (const row of list) {
+    const key = row.displayName.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const row of list) {
+    if ((counts.get(row.displayName.toLowerCase()) ?? 0) > 1) {
+      const source = servers.find((server) => server.id === row.id);
+      if (source) row.subtitle = source.subtitle;
+    }
+  }
+  return list.sort(
+    (a, b) =>
+      a.displayName.localeCompare(b.displayName, undefined, { sensitivity: "base" }) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
 /// A port is marked only for the declaration the panel is showing: same name,
@@ -132,14 +175,14 @@ export function portSelected(server: McpServer | undefined, selection: Selection
   );
 }
 
-/// The fields on which the core found the declarations differ. The comparison
-/// is a fact, so the core makes it and this only reads it; two implementations
-/// of the same rule could disagree.
+/// The fields on which the core found the declarations differ, keyed by
+/// server identity. The comparison is a fact, so the core makes it and this
+/// only reads it; two implementations of the same rule could disagree.
 export function divergenceFields(servers: McpServer[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const server of servers) {
-    if (server.divergent?.length && !out.has(server.name)) {
-      out.set(server.name, server.divergent);
+    if (server.divergent?.length && !out.has(server.id)) {
+      out.set(server.id, server.divergent);
     }
   }
   return out;

@@ -83,6 +83,12 @@ export interface Agent {
 
 export interface McpServer {
   name: string;
+  /** Stable server identity computed by the core; groups aliases. */
+  id: string;
+  /** Canonical label for the identity group, chosen by the core. */
+  display_name: string;
+  /** Redaction-safe endpoint/command label for same-named rows. */
+  subtitle: string;
   agent: string;
   /** Loaded from another vendor's file or a shared hub, not this agent's own. */
   shared?: boolean;
@@ -346,7 +352,7 @@ export type FindingCategory = "agent" | "skill" | "mcp" | "provider" | "plugin" 
 /** What a finding is about, in the form an action can use. */
 export type FindingTarget =
   | { kind: "mcp_server"; agent: string; name: string; file: string }
-  | { kind: "mcp_server_overview"; name: string }
+  | { kind: "mcp_server_overview"; id: string; name: string }
   | { kind: "skill_copy"; path: string }
   | { kind: "skill"; name: string }
   | { kind: "agent"; id: string }
@@ -528,7 +534,7 @@ export type Selection =
   /// can declare the same name in two files, and each row is its own target.
   | { kind: "server"; name: string; agent: string; file: string }
   /// A server as a whole: which agents have it, not one agent's config for it.
-  | { kind: "server_overview"; name: string }
+  | { kind: "server_overview"; id: string }
   | { kind: "skill"; name: string }
   /// A finding by the stable id the core assigns; an index would renumber on
   /// every rescan.
