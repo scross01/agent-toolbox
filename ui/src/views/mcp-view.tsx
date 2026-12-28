@@ -2,31 +2,77 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AgentMark } from "../agent-mark";
 import { EmptyState } from "../empty-state";
-import { shortName } from "../format";
-import { Lamp } from "../lamps";
-import { divergenceFields, indexServers, portSelected, portState, portTarget, serverRows, type PortState } from "../mcp-parts";
+import { shortName, TRANSPORT_WORD } from "../format";
+import {
+  agentsWithRows,
+  allTransportsOn,
+  divergenceFields,
+  indexServers,
+  mcpColumnAgents,
+  portSelected,
+  portState,
+  portTarget,
+  rowShown,
+  serverRows,
+  TRANSPORT_ORDER,
+  type PortState,
+} from "../mcp-parts";
 import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
 
 export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavigate }: ViewProps) {
-  const agents = useMemo(() => {
-    const withServers = new Set(snapshot.mcp.map((server) => server.agent));
-    return snapshot.agents
-      .filter((agent) => withServers.has(agent.id))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [snapshot]);
-
-  const divergent = useMemo(() => divergenceFields(snapshot.mcp), [snapshot.mcp]);
-
-  const rows = useMemo(() => serverRows(snapshot.mcp), [snapshot.mcp]);
-
   /// Every declaration one agent makes of one identity. A few agents list the
   /// same server in two files, and each declaration is its own target. The
   /// index is built once per snapshot; a cell is a lookup, not a scan.
   const index = useMemo(() => indexServers(snapshot.mcp), [snapshot.mcp]);
   const declaredIn = (id: string, agentId: string) =>
     index.get(`${id}:${agentId}`) ?? [];
+
+  const agents = useMemo(
+    () => mcpColumnAgents(snapshot.agents, snapshot.mcp),
+    [snapshot],
+  );
+
+  const divergent = useMemo(() => divergenceFields(snapshot.mcp), [snapshot.mcp]);
+
+  const rows = useMemo(() => serverRows(snapshot.mcp), [snapshot.mcp]);
+
+  /// Rows whose every declaration belongs to a hidden (not-found) agent are
+  /// not shown either: that agent has no config to show a port for.
+  const matrixRows = useMemo(
+    () =>
+      rows.filter((row) =>
+        agents.some(
+          (agent) => (index.get(`${row.id}:${agent.id}`)?.length ?? 0) > 0,
+        ),
+      ),
+    [rows, agents, index],
+  );
+
+  /// Filters are presentation: they narrow the rows and columns drawn, never
+  /// the page head count or any core fact. Each transport present in the
+  /// snapshot gets a toggle, in the matrix's fixed order.
+  const [transportOn, setTransportOn] = useState(allTransportsOn);
+  const [hideEmpty, setHideEmpty] = useState(false);
+  const presentTransports = useMemo(
+    () =>
+      TRANSPORT_ORDER.filter((kind) =>
+        matrixRows.some((row) => row.transports.includes(kind)),
+      ),
+    [matrixRows],
+  );
+  const filtered = presentTransports.some((kind) => !transportOn[kind]);
+  const visibleRows = useMemo(
+    () => (filtered ? matrixRows.filter((row) => rowShown(row, transportOn)) : matrixRows),
+    [filtered, matrixRows, transportOn],
+  );
+  const visibleAgents = useMemo(
+    () => (hideEmpty ? agentsWithRows(agents, visibleRows, index) : agents),
+    [hideEmpty, agents, visibleRows, index],
+  );
+  const toggleTransport = (kind: (typeof TRANSPORT_ORDER)[number]) =>
+    setTransportOn((current) => ({ ...current, [kind]: !current[kind] }));
 
   const agentSelected = (agentId: string) =>
     selection?.kind === "agent" && selection.id === agentId;
@@ -88,26 +134,26 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     rowStep: number,
     agentStep: number,
   ) => {
-    let row = rows.findIndex((entry) => entry.id === id);
-    let column = agents.findIndex((agent) => agent.id === agentId);
+    let row = visibleRows.findIndex((entry) => entry.id === id);
+    let column = visibleAgents.findIndex((agent) => agent.id === agentId);
     for (;;) {
       row += rowStep;
       column += agentStep;
       if (
         row < 0 ||
         column < 0 ||
-        row >= rows.length ||
-        column >= agents.length
+        row >= visibleRows.length ||
+        column >= visibleAgents.length
       ) {
         return;
       }
-      if (declaredIn(rows[row].id, agents[column].id).length === 0) continue;
+      if (declaredIn(visibleRows[row].id, visibleAgents[column].id).length === 0) continue;
       const port = Array.from(
         tableRef.current?.querySelectorAll<HTMLButtonElement>(".port") ?? [],
       ).find(
         (button) =>
-          button.dataset.id === rows[row].id &&
-          button.dataset.agent === agents[column].id,
+          button.dataset.id === visibleRows[row].id &&
+          button.dataset.agent === visibleAgents[column].id,
       );
       port?.focus();
       return;
@@ -167,6 +213,54 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
       </div>
 
       <div className="section stack-4">
+        {presentTransports.length > 1 || filtered || agents.length > 1 ? (
+          <div className="mcp-filter" role="group" aria-label="Filter MCP table">
+            {presentTransports.length > 1 || filtered ? (
+              <>
+                <span className="micro faint">transport</span>
+                {presentTransports.map((kind) => (
+                  <button
+                    type="button"
+                    key={kind}
+                    className="chip"
+                    aria-pressed={transportOn[kind]}
+                    onClick={() => toggleTransport(kind)}
+                  >
+                    {TRANSPORT_WORD[kind]}
+                  </button>
+                ))}
+              </>
+            ) : null}
+            {agents.length > 1 ? (
+              <>
+                {presentTransports.length > 1 || filtered ? (
+                  <span className="chip-sep" aria-hidden="true" />
+                ) : null}
+                <button
+                  type="button"
+                  className="chip"
+                  aria-pressed={hideEmpty}
+                  title="Hide agent columns with no MCP server in the current transport filter"
+                  onClick={() => setHideEmpty((current) => !current)}
+                >
+                  Hide empty columns
+                </button>
+              </>
+            ) : null}
+            {filtered ? (
+              <span className="mcp-filter-count micro dim">
+                Showing {visibleRows.length} of {matrixRows.length}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setTransportOn(allTransportsOn())}
+                >
+                  Show all
+                </button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="matrix-wrap">
           <table className="jack" ref={tableRef} onKeyDown={onPortKey}>
             <caption className="sr-only">MCP servers by agent</caption>
@@ -175,11 +269,14 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                 <th className="corner" scope="col">
                   <span className="micro">Server</span>
                 </th>
-                {agents.map((agent) => (
+                <th className="transport-col" scope="col">
+                  <span className="micro">Transport</span>
+                </th>
+                {visibleAgents.map((agent) => (
                   <th
                     key={agent.id}
                     scope="col"
-                    className={`agent-col ${agentSelected(agent.id) ? "on" : ""}`}
+                    className={`agent-col state-${agent.state} ${agentSelected(agent.id) ? "on" : ""}`}
                   >
                     <button
                       className="agent-head"
@@ -195,32 +292,43 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td className="matrix-empty" colSpan={visibleAgents.length + 2}>
+                    No servers use the selected transports.
+                  </td>
+                </tr>
+              ) : null}
+              {visibleRows.map((row) => {
+                const fields = divergent.get(row.id);
                 return (
                 <tr key={row.id} className={rowSelected(row.id) ? "rowsel" : ""}>
                   <th scope="row" className="name">
-                    <button
-                      className="servername"
-                      title={`Overview of ${row.displayName}`}
-                      onClick={() => onSelect({ kind: "server_overview", id: row.id })}
-                    >
-                      {row.displayName}
-                    </button>
-                    {row.subtitle ? (
-                      <span className="micro dim">{row.subtitle}</span>
-                    ) : null}
-                    {divergent.has(row.id) ? (
-                      <span
-                        className="ml-2"
-                        title={`differs in ${divergent.get(row.id)!.join(", ")}`}
+                    <span className="servercell">
+                      <button
+                        className="servername"
+                        title={
+                          fields
+                            ? `Overview of ${row.displayName}. Differs in ${fields.join(", ")}`
+                            : `Overview of ${row.displayName}`
+                        }
+                        onClick={() => onSelect({ kind: "server_overview", id: row.id })}
                       >
-                        <Lamp tone="attention" glyph="⚠">
-                          <span className="micro">divergent</span>
-                        </Lamp>
-                      </span>
-                    ) : null}
+                        {row.displayName}
+                      </button>
+                      {row.subtitle ? (
+                        <span className="serversub" title={row.subtitle}>
+                          {row.subtitle}
+                        </span>
+                      ) : null}
+                    </span>
                   </th>
-                  {agents.map((agent) => {
+                  <td className="transport-col">
+                    <span className="micro">
+                      {row.transports.map((kind) => TRANSPORT_WORD[kind]).join(" · ")}
+                    </span>
+                  </td>
+                  {visibleAgents.map((agent) => {
                     const declarations = declaredIn(row.id, agent.id);
                     const selectedDeclaration =
                       selection?.kind === "server"
@@ -240,7 +348,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                           }
                         : undefined,
                     );
-                    const state: PortState = portState(server, divergent.has(row.id));
+                    const state: PortState = portState(server, fields !== undefined);
                     const word =
                       state === "wired"
                         ? "wired"

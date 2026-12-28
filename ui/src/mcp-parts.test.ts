@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentsWithRows,
+  allTransportsOn,
   divergenceFields,
+  mcpColumnAgents,
   indexServers,
   portSelected,
   portState,
   portTarget,
+  rowShown,
   serverRows,
 } from "./mcp-parts";
-import type { McpServer, Selection } from "./types";
+import type { Agent, McpServer, Selection } from "./types";
 
 function server(
   name: string,
@@ -16,6 +20,7 @@ function server(
   id = `stdio:${name}`,
   displayName = name,
   subtitle = name,
+  transport: McpServer["transport"] = "stdio",
 ): McpServer {
   return {
     name,
@@ -23,7 +28,7 @@ function server(
     display_name: displayName,
     subtitle,
     agent,
-    transport: "stdio",
+    transport,
     enabled: true,
     shared: false,
     writable: true,
@@ -96,6 +101,7 @@ describe("serverRows", () => {
     const rows = serverRows([zeta, alias, alpha]);
     expect(rows.map((row) => row.id)).toEqual(["remote:a", "remote:z"]);
     expect(rows.map((row) => row.displayName)).toEqual(["alpha", "zeta"]);
+    expect(rows.map((row) => row.transports)).toEqual([["stdio"], ["stdio"]]);
   });
 
   it("exposes the core subtitle only when two rows share a display name", () => {
@@ -109,6 +115,80 @@ describe("serverRows", () => {
 
     const unique = server("solo", "claude", "f", "remote:s", "solo", "example.com/mcp");
     expect(serverRows([unique])[0].subtitle).toBeUndefined();
+  });
+
+  it("lists each distinct transport in a stable order", () => {
+    const remote = server(
+      "context7",
+      "claude",
+      "f",
+      "remote:c",
+      "context7",
+      "mcp.context7.com/mcp",
+      "sse",
+    );
+    const http = { ...remote, agent: "codex", transport: "http" as const };
+    const local = server(
+      "context7",
+      "vibe",
+      "g",
+      "stdio:c",
+      "context7",
+      "npx @upstash/context7-mcp",
+      "stdio",
+    );
+    const rows = serverRows([local, remote, http]);
+    expect(rows.map((row) => row.transports)).toEqual([["http", "sse"], ["stdio"]]);
+  });
+});
+
+describe("matrix columns", () => {
+  const agent = (id: string, state: Agent["state"] = "installed"): Agent =>
+    ({ id, name: id, state } as unknown as Agent);
+
+  it("keeps only agents that declare a server, never a not-found one", () => {
+    const id = agent("idle");
+    const installed = agent("claude");
+    const configOnly = agent("poolside", "config_only");
+    const missing = agent("ghost", "not_found");
+    const servers = [
+      server("a", "claude", "f"),
+      server("b", "poolside", "f"),
+      server("c", "ghost", "f"),
+    ];
+    expect(mcpColumnAgents([id, installed, configOnly, missing], servers).map((a) => a.id)).toEqual([
+      "claude",
+      "poolside",
+    ]);
+  });
+
+  it("hides columns with no declaration in the visible rows", () => {
+    const claude = agent("claude");
+    const codex = agent("codex");
+    const servers = [
+      server("only-claude", "claude", "f", "stdio:one", "one", "one", "http"),
+      server("shared", "claude", "f", "stdio:two", "two", "two", "stdio"),
+      server("shared", "codex", "g", "stdio:two", "two", "two", "stdio"),
+    ];
+    const index = indexServers(servers);
+    const rows = serverRows(servers);
+    const httpOnly = rows.filter((row) => row.transports.includes("http"));
+    expect(agentsWithRows([claude, codex], rows, index).map((a) => a.id)).toEqual(["claude", "codex"]);
+    expect(agentsWithRows([claude, codex], httpOnly, index).map((a) => a.id)).toEqual(["claude"]);
+  });
+});
+
+describe("rowShown", () => {
+  it("shows a row when any of its transports is on", () => {
+    const remote = server("context7", "claude", "f", "remote:c", "context7", "x", "sse");
+    const http = { ...remote, agent: "codex", transport: "http" as const };
+    const local = server("other", "vibe", "g", "stdio:o", "other", "y", "stdio");
+    const [mixed, localRow] = serverRows([remote, http, local]);
+    const onlyHttp = { ...allTransportsOn(), sse: false, stdio: false, in_process: false };
+    expect(rowShown(mixed, onlyHttp)).toBe(true);
+    expect(rowShown(localRow, onlyHttp)).toBe(false);
+    const none = { ...allTransportsOn(), http: false, sse: false, stdio: false, in_process: false };
+    expect(rowShown(mixed, none)).toBe(false);
   });
 });
 

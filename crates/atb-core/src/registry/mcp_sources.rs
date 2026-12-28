@@ -1,7 +1,7 @@
 //! MCP sources: the files an agent declares its servers in, and the application
 //! databases that hold them instead.
 
-use super::{McpBundleSource, McpDbKind, McpDbSource, ScanPath};
+use super::{McpDbKind, McpDbSource, ScanPath};
 use crate::platform::{linux, macos, unix, windows};
 
 /// A global switch that turns every MCP server an agent declares off at once.
@@ -99,15 +99,6 @@ pub const MCP_DB_SOURCES: &[McpDbSource] = &[
         label: "Nod",
     },
 ];
-
-/// Servers an application installs as bundles, in a wrapper file rather than a
-/// plain server map. `configKey` names the server; the app's orchestrator runs
-/// it, so the row has no command or endpoint and cannot be toggled here.
-pub const MCP_BUNDLE_SOURCES: &[McpBundleSource] = &[McpBundleSource {
-    path: unix("~/.freebuff/mcp.json"),
-    owners: &["freebuff"],
-    label: "Freebuff Desktop",
-}];
 
 /// A store a vendor keeps its MCP servers in that this product cannot read: an
 /// encrypted app database, never opened. The agent's MCP count is unknown, not

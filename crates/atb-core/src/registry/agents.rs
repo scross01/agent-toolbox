@@ -3105,8 +3105,9 @@ pub const HARNESSES: &[Harness] = &[
         name: "Freebuff Desktop",
         kind: AgentKind::Desktop,
         bins: &[],
-        // Its installed bundles live here; the folder is also the config-only
-        // signal when the app bundle is missing.
+        // Its approval and connection state lives here; the folder is also
+        // the config-only signal when the app bundle is missing. The server
+        // definitions themselves are in the shared `~/.agents/mcp.json`.
         roots: &[unix(".freebuff")],
         app: "Freebuff",
         linux_app: "Freebuff",

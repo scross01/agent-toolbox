@@ -110,7 +110,7 @@ export function ServerPanel({
             </button>
             {/* A database row has no file to edit: the row itself says
                 to change it inside the app. */}
-            {server.read_only || server.managed ? null : (
+            {server.read_only ? null : (
               <button
                 className="btn"
                 title={`Open ${server.source.file}`}
@@ -126,12 +126,7 @@ export function ServerPanel({
             {openError}
           </span>
         ) : null}
-        {server.managed ? (
-          <span className="value plain dim">
-            {owner} runs this server as a bundle. Enable or disable it inside the app; the
-            file only records what the app installed.
-          </span>
-        ) : server.read_only ? (
+        {server.read_only ? (
           <span className="value plain dim">
             {owner} keeps this server in its own database. Enable or disable it inside the
             app — there is no config file for Agent Toolbox to edit.

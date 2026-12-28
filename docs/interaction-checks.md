@@ -97,7 +97,7 @@ Routes are registered on the browser context before the first navigation.
 
 The in-memory snapshot keeps the read-only `contract-server` row as the
 negative control. It adds `interactive-server`: enabled, `writable: true`,
-`managed: false`, `read_only: false`, no app owner, an existing agent id, a
+`read_only: false`, no app owner, an existing agent id, a
 source file with line and absolute path, and matching counters. It also adds an
 active finding that targets that server, so finding-to-source is exercised, and
 uses only the core's `⟨redacted⟩` marker in the synthetic server fields.
@@ -257,7 +257,6 @@ function makeSnapshot(mode = "normal") {
     redacted: ["INTERACTIVE_TOKEN", "Authorization"],
     read_only: false,
     writable: true,
-    managed: false,
     snippet: INTERACTIVE_SNIPPET,
     normalised: { json: INTERACTIVE_SNIPPET },
   });

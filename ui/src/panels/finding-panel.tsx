@@ -106,7 +106,7 @@ export function FindingPanel({
                 View details
               </button>
             ) : null}
-            {server && !server.read_only && !server.managed && server.writable ? (
+            {server && !server.read_only && server.writable ? (
               <>
                 <button
                   type="button"
@@ -128,11 +128,9 @@ export function FindingPanel({
                 {server
                   ? server.read_only
                     ? `${server.app ?? "This server's app"} owns this configuration; it is read-only here.`
-                    : server.managed
-                      ? `${server.app ?? "Its app"} runs this server as a bundle; enable or disable it inside the app.`
-                      : server.shared
-                        ? `${server.app ?? "Another agent"} declares this server; edit it in that agent's file.`
-                        : `${server.source.file} is a file Agent Toolbox reads but cannot edit.`
+                    : server.shared
+                      ? `${server.app ?? "Another agent"} declares this server; edit it in that agent's file.`
+                      : `${server.source.file} is a file Agent Toolbox reads but cannot edit.`
                   : "This server is no longer in the scan; rescan to refresh."}
               </span>
             )}

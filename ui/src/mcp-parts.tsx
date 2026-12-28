@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { TRANSPORT_WORD } from "./format";
 import { PowerIcon, TrashIcon } from "./icons";
 import { groupByPath, PathRow } from "./mono";
-import type { McpServer, Selection } from "./types";
+import type { Agent, McpServer, Selection, Transport } from "./types";
 
 /// Every declaration of one server identity for one agent, keyed `${id}:${agent}`.
 /// The matrix asks this once per cell and once per arrow-key step, so it is
@@ -127,22 +127,46 @@ export function portTarget(
   return rows[0];
 }
 
+/// The transports keep the fixed order the matrix reads in, whatever order
+/// the declarations arrived in.
+export const TRANSPORT_ORDER: Transport[] = ["http", "sse", "stdio", "in_process"];
+
+/// The transports to show, one toggle each. A row is visible when any of its
+/// transports is on, so a server declared over both http and sse stays while
+/// either of those is on.
+export type TransportOn = Record<Transport, boolean>;
+
+export function allTransportsOn(): TransportOn {
+  return { http: true, sse: true, stdio: true, in_process: true };
+}
+
+export function rowShown(row: ServerRow, on: TransportOn): boolean {
+  return row.transports.some((kind) => on[kind]);
+}
+
 /// One matrix row per identity, labelled by the core's canonical display name
 /// and sorted case-insensitively. When two rows share a display name, each
 /// carries the core's subtitle so they can be told apart; the UI never parses
-/// URLs or commands to compute one.
+/// URLs or commands to compute one. Transports come from the declarations, so
+/// a row whose agents disagree still names each transport it uses.
 export interface ServerRow {
   id: string;
   displayName: string;
   subtitle?: string;
+  transports: Transport[];
 }
 
 export function serverRows(servers: McpServer[]): ServerRow[] {
   const rows = new Map<string, ServerRow>();
+  const transports = new Map<string, Set<Transport>>();
   for (const server of servers) {
-    if (!rows.has(server.id)) {
-      rows.set(server.id, { id: server.id, displayName: server.display_name });
+    let row = rows.get(server.id);
+    if (!row) {
+      row = { id: server.id, displayName: server.display_name, transports: [] };
+      rows.set(server.id, row);
+      transports.set(server.id, new Set());
     }
+    transports.get(server.id)?.add(server.transport);
   }
   const list = Array.from(rows.values());
   const counts = new Map<string, number>();
@@ -155,11 +179,34 @@ export function serverRows(servers: McpServer[]): ServerRow[] {
       const source = servers.find((server) => server.id === row.id);
       if (source) row.subtitle = source.subtitle;
     }
+    const kinds = transports.get(row.id);
+    row.transports = TRANSPORT_ORDER.filter((kind) => kinds?.has(kind));
   }
   return list.sort(
     (a, b) =>
       a.displayName.localeCompare(b.displayName, undefined, { sensitivity: "base" }) ||
       a.id.localeCompare(b.id),
+  );
+}
+
+/// The columns the matrix can show: agents that declare an MCP server and have
+/// an MCP config to show. A not-found agent has no config, so it is never a
+/// column even when a shared reader attributes a server to it.
+export function mcpColumnAgents(agents: Agent[], servers: McpServer[]): Agent[] {
+  const withServers = new Set(servers.map((server) => server.agent));
+  return agents
+    .filter((agent) => agent.state !== "not_found" && withServers.has(agent.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/// The columns, in the same order, that still declare at least one of `rows`.
+export function agentsWithRows(
+  agents: Agent[],
+  rows: ServerRow[],
+  index: Map<string, McpServer[]>,
+): Agent[] {
+  return agents.filter((agent) =>
+    rows.some((row) => (index.get(`${row.id}:${agent.id}`)?.length ?? 0) > 0),
   );
 }
 

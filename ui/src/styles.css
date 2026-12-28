@@ -1036,6 +1036,42 @@ table.data tbody tr.muted td.mono {
 }
 
 
+/* MCP transport filter. It narrows the rows drawn; the page-head total stays
+   the unfiltered count. */
+.mcp-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mcp-filter .chip {
+  background: transparent;
+}
+
+.mcp-filter .chip[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--rule-strong);
+  background: var(--panel-raised);
+}
+
+.mcp-filter .chip[aria-pressed="false"] {
+  text-decoration: line-through;
+}
+
+.mcp-filter-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 4px;
+}
+
+.matrix-empty {
+  padding: 16px 12px;
+  color: var(--ink-muted);
+  font-size: var(--font-small);
+}
+
 /* jack field */
 
 .matrix-wrap {
@@ -1082,8 +1118,13 @@ table.data tbody tr.muted td.mono {
 }
 
 table.jack {
+  --server-col: 250px;
+  --transport-col: 100px;
   border-collapse: separate;
   border-spacing: 0;
+  /* Fixed columns keep the sticky rails aligned and stop a long subtitle from
+     widening the server column past its declared width. */
+  table-layout: fixed;
   font-size: var(--font-small);
 }
 
@@ -1114,8 +1155,37 @@ table.jack th.corner {
   z-index: 3;
   text-align: left;
   padding-left: 12px;
-  min-width: 240px;
-  width: 240px;
+  min-width: var(--server-col);
+  width: var(--server-col);
+}
+
+/* Transport is part of the identity block, so it stays with the server name
+   when the agent columns scroll sideways. Its right edge is the rule that
+   separates the labels from the ports. */
+table.jack th.transport-col,
+table.jack td.transport-col {
+  position: sticky;
+  left: var(--server-col);
+  width: var(--transport-col);
+  min-width: var(--transport-col);
+  max-width: var(--transport-col);
+  padding: 0 8px 0 10px;
+  text-align: left;
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+  white-space: nowrap;
+}
+
+table.jack th.transport-col {
+  z-index: 3;
+}
+
+table.jack td.transport-col {
+  z-index: 1;
+}
+
+table.jack tbody tr:hover td.transport-col {
+  background: var(--panel-raised);
 }
 
 table.jack th.agent-col {
@@ -1146,11 +1216,41 @@ table.jack th.agent-col .agent-head:focus-visible .agentmark {
   color: var(--ink);
 }
 
+/* The header mark and short name carry the install state, as on the landing
+   grid: only an installed agent is green, and a config-only agent is amber.
+   These rules follow the hover rule so the state tint stays on hover. */
+table.jack th.agent-col.state-installed .agentmark,
+table.jack th.agent-col.state-installed .short {
+  color: var(--lamp-ok);
+}
+
+table.jack th.agent-col.state-config_only .agentmark,
+table.jack th.agent-col.state-config_only .short {
+  color: var(--lamp-attention);
+}
+
 table.jack th.agent-col.on {
   background: var(--selection);
 }
 
+/* One line, never wrapped: the name keeps its natural width while the
+   subtitle takes what is left and truncates. A two-line cell made one row
+   taller than the rest of the matrix. */
+table.jack th.name .servercell {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  /* The cell's declared width minus its 12px and 8px paddings: a flex row in a
+     table cell otherwise contributes its full max-content width. */
+  width: calc(var(--server-col) - 20px);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 table.jack th.name .servername {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   font-family: inherit;
@@ -1164,6 +1264,19 @@ table.jack th.name .servername {
 table.jack th.name .servername:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+table.jack th.name .serversub {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: var(--font-head);
+  line-height: 14px;
+  letter-spacing: 0.01em;
+  color: var(--ink-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 table.jack th.agent-col .glyph {
@@ -1202,10 +1315,9 @@ table.jack th.name {
   /* The name starts at the column's padding edge, like the header above it. A
      centred default floated the name button into the middle of a 240px cell. */
   text-align: left;
-  padding-left: 12px;
-  min-width: 240px;
-  width: 240px;
-  border-right: 1px solid var(--rule);
+  padding: 0 8px 0 12px;
+  min-width: var(--server-col);
+  width: var(--server-col);
 }
 
 table.jack tbody tr:hover th.name {
@@ -1216,6 +1328,7 @@ table.jack tbody tr:hover th.name {
    selections must not look alike: a row tints the whole line, a port wears a
    ring. */
 table.jack tbody tr.rowsel td,
+table.jack tbody tr.rowsel:hover td.transport-col,
 table.jack tbody tr.rowsel:hover th.name {
   background: var(--selection);
 }

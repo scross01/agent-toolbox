@@ -54,7 +54,7 @@ Two rules keep "unknown" distinct from "zero":
 Same-named servers across agents are compared once, in the core. Auth fields
 (header and environment-variable *values*) are excluded from that comparison,
 so two agents holding one server's key under different names are not reported
-as diverged. A managed bundle is never part of the comparison.
+as diverged.
 
 ## Keeping credentials out
 
@@ -165,8 +165,8 @@ configuration; `out of scope` means the vendor only documents a project file.
 | devin | `~/.config/devin/mcp_config.json` (Windows `%APPDATA%\devin`), older `config.json` migrated | same | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
 | factory | `~/.factory/mcp.json` → `mcpServers` | same | match | [docs](https://docs.factory.com/harness/mcp) |
 | forge | `~/.forge/.mcp.json` (recovery tooling) or `~/forge/.mcp.json` (vendor README) → `mcpServers` | `~/.forge/.mcp.json` | partial: the vendor README names a root the registry does not declare | [repo](https://github.com/tailcallhq/forgecode/) |
-| freebuff | Desktop installs bundles in `~/.freebuff/mcp.json` | same, as managed bundles | match | [docs](https://freebuff.com/docs/skills) |
-| freebuff-cli | `~/.agents/mcp.json` → `mcpServers` | same, as a shared reader | match | [docs](https://freebuff.com/docs/skills) |
+| freebuff | Desktop reads `~/.agents/mcp.json` → `mcpServers`; `~/.freebuff/mcp.json` holds approvals and connection state only | the shared file, as a shared reader; the sidecar is not read | match | [docs](https://docs.freebuff.page/mcp-servers) |
+| freebuff-cli | `~/.agents/mcp.json` → `mcpServers` | same, as a shared reader | match | [docs](https://docs.freebuff.page/mcp-servers) |
 | freemilk | Integrations tab: remote MCP servers over https, kept in `~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json` as a JSON array | the `kind.mcp` entries | unverified: no vendor page exists; the file shape was read from an integration configured in the installed app 2.6.0 (2026-12-26) | [site](https://www.freemilk.ai) |
 | gptme | `~/.config/gptme/config.toml` → `[[mcp.servers]]`; `config.local.toml` merges by name; `[mcp] enabled` defaults false | both; all gptme ports are marked disabled until the strongest user layer (`local` > `config` > `runtime`) declares `[mcp] enabled = true` | match | [docs](https://gptme.org/docs/mcp.html) |
 | goose | `~/.config/goose/config.yaml` → `extensions` (Windows `%APPDATA%\Block\goose\config\config.yaml`) | both | match; non-MCP extension types are skipped | [docs](https://goose-docs.ai/docs/guides/config-files/) |
@@ -240,15 +240,16 @@ shared readers table records the 0.40 behaviour.
 
 ### Bundles
 
-| Agent | Path | Shape |
-|---|---|---|
-| Freebuff Desktop | `~/.freebuff/mcp.json` | `servers.<id>` with `configKey` and `enabled`; the app launches it, so the row is managed, not toggled |
+No application currently installs servers in a bundle file. Freebuff Desktop's
+`~/.freebuff/mcp.json` holds approvals and connection state, not server
+definitions; the app reads definitions from `~/.agents/mcp.json`, so the
+sidecar is never read as servers.
 
 ## Shared readers
 
 | Source | Recorded readers |
 |---|---|
-| `~/.agents/mcp.json` | freebuff-cli, zcode, codebuff |
+| `~/.agents/mcp.json` | freebuff, freebuff-cli, zcode, codebuff |
 | `~/.agents/.mcp.json` | warp |
 | `~/.claude.json` | mimocode, warp, gptme, jcode |
 | `~/.codex/config.toml` | chatgpt, warp, gptme |
@@ -361,7 +362,6 @@ Raycast's custom model providers and skills live in plain files and are read
 | YAML sequence | Continue | `read_yaml_list` |
 | SQLite table | Cherry Studio | `read_db`, opened read-only |
 | PostgreSQL table | Nod | `read_nod`, loopback query while running |
-| Managed bundles | Freebuff Desktop | `read_bundles` |
 | HOCON server map | Sourcegraph Cody | `read_hocon` |
 | T3 transport or flat JSON | T3 Code | `read_t3_json` |
 | FreeMilk integrations list | FreeMilk | `read_freemilk_json`, an array whose `kind` is an object of one member; read-only |
@@ -388,11 +388,13 @@ copied out:
   `~/.config/zed/settings.json`, `~/.gemini/config/mcp_config.json`,
   `~/.grok/config.toml`, `~/.hermes/config.yaml`, `~/.minimax/mcp.json`,
   `~/.vibe/config.toml`, `~/.zcode/cli/config.json`, `~/.agents/mcp.json`,
-  `~/.freebuff/mcp.json`, `~/.config/goose/config.yaml`,
+  `~/.config/goose/config.yaml`,
   `~/.config/kilo/kilo.json`, `~/.config/mimocode/mimocode.jsonc`,
   `~/.kilocode/cli/global/settings/mcp_settings.json`, `~/.jcode/mcp.json`
   (`servers`: computer-use, node_repl), Cline's and Roo Code's VS Code
   `mcp_settings.json` (Roo Code has two servers).
+- Present but not a server source: `~/.freebuff/mcp.json` (Freebuff Desktop's
+  approval and connection state).
 - `~/.copilot/mcp-config.json` was modified when the installed GitHub Copilot
   app started; no value was copied.
 - Declared and present under `gemini`: `~/.gemini/settings.json`

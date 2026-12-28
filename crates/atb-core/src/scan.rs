@@ -602,7 +602,6 @@ mod tests {
             redacted: Vec::new(),
             read_only: false,
             writable: false,
-            managed: false,
         }
     }
 
@@ -639,7 +638,7 @@ mod tests {
     }
 
     /// The fixture home the scan seams read: Claude's own MCP file with one
-    /// server, one managed Freebuff bundle, and one skill.
+    /// server, a Freebuff approval sidecar that names no server, and one skill.
     fn fixture_home(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!(
             "atb-scan-{tag}-{}-{}",
@@ -657,12 +656,12 @@ mod tests {
             r#"{"mcpServers":{"fixture-mcp":{"command":"fixture-bin","args":["--flag"]}}}"#,
         )
         .expect("the fixture server config");
-        std::fs::create_dir_all(root.join(".freebuff")).expect("the bundle directory");
+        std::fs::create_dir_all(root.join(".freebuff")).expect("the sidecar directory");
         std::fs::write(
             root.join(".freebuff/mcp.json"),
             r#"{"servers":{"fixture-id":{"configKey":"sandbox","enabled":true}}}"#,
         )
-        .expect("the fixture bundle");
+        .expect("the fixture approval sidecar");
         std::fs::write(
             skill_dir.join("SKILL.md"),
             "---\nname: fixture-skill\ndescription: The scan test reads this one.\n---\n\n# Fixture\n",
@@ -694,7 +693,7 @@ mod tests {
             names.dedup();
             names
         };
-        assert_eq!(names, ["fixture-mcp", "sandbox"]);
+        assert_eq!(names, ["fixture-mcp"]);
 
         let row = snap
             .mcp
@@ -718,16 +717,14 @@ mod tests {
             .iter()
             .find(|agent| agent.id == "freebuff")
             .expect("the Freebuff row");
-        assert_eq!(freebuff.mcp_servers, Some(1));
-        let bundle = snap
-            .mcp
-            .iter()
-            .find(|row| row.agent == "freebuff")
-            .expect("the managed bundle");
-        assert!(bundle.managed);
-        assert!(!bundle.writable);
-        assert_eq!(bundle.transport, Transport::InProcess);
-        assert_eq!(bundle.source.file, "~/.freebuff/mcp.json");
+        // The sidecar's approval entry is not a server: no row, and the count
+        // is zero rather than one.
+        assert_eq!(freebuff.mcp_servers, Some(0));
+        assert!(
+            snap.mcp
+                .iter()
+                .all(|row| row.source.file != "~/.freebuff/mcp.json")
+        );
 
         let found = snap
             .skills

@@ -129,9 +129,7 @@ pub(crate) fn run(args: Args, json: bool, p: &Paint) -> i32 {
                     let state = s.edit_state();
                     match state {
                         McpEditState::File | McpEditState::Shared => p.dim(state.label()),
-                        McpEditState::Read | McpEditState::App | McpEditState::Managed => {
-                            p.amber(state.label())
-                        }
+                        McpEditState::Read | McpEditState::App => p.amber(state.label()),
                     }
                 },
                 s.source.file.clone(),
@@ -185,8 +183,8 @@ fn edit_mcp(edit: Edit, apply: bool, delegate: bool, json: bool, p: &Paint) -> i
         change,
     } = edit;
 
-    // Build the native plan first: it resolves the file, refuses a read-only or
-    // managed row, and gives the delegation a target to protect.
+    // Build the native plan first: it resolves the file, refuses a read-only
+    // row, and gives the delegation a target to protect.
     let planned = match change {
         Change::SetEnabled(enabled) => edit::plan_mcp_toggle(agent_id, name, file, enabled),
         Change::Delete => edit::plan_mcp_delete(agent_id, name, file),

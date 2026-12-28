@@ -92,9 +92,6 @@ fn shape() -> Snapshot {
             writable: false,
             divergent: vec!["command".into(), "env (CONTRACT_KEY)".into()],
             app: Some("Contract App".into()),
-            // A shape fixture sets every origin key; a real row is one or the
-            // other, not all three.
-            managed: true,
             snippet: "{\n  \"contract-server\": {}\n}".into(),
             normalised: Some(atb_core::model::NormalisedForms {
                 json: "{\n  \"contract-server\": {\n    \"command\": \"contract-runner\"\n  }\n}"

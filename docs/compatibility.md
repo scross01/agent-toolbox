@@ -14,7 +14,7 @@ The table is bounded by `<!-- agents:start -->` and `<!-- agents:end -->`. `crat
 - `opaque` — the vendor keeps the surface in an encrypted or application-only store this build never opens.
 - `out of scope` — the vendor documents only project-level or cloud-side configuration.
 
-Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or simple-key TOML source the native toggle can preview, back up, write and undo; `read-only` means YAML, a nested-key TOML source, a bare map, an application database, a managed bundle or an opaque store; `none` means there is no built-in writable MCP source for that row. Shared hubs and other agents’ files are never written through a different row.
+Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or simple-key TOML source the native toggle can preview, back up, write and undo; `read-only` means YAML, a nested-key TOML source, a bare map, an application database or an opaque store; `none` means there is no built-in writable MCP source for that row. Shared hubs and other agents’ files are never written through a different row.
 
 ## Built-in agents
 
@@ -69,7 +69,7 @@ Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or
 | warp | macOS, Linux, Windows | supported | supported | supported | unsupported | unsupported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | muse | macOS, Linux | supported | experimental | supported | unknown | unknown | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | nod | macOS | supported | unsupported | supported | unsupported | unsupported | read-only | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
-| freebuff | macOS, Linux | supported | experimental | supported | unsupported | unknown | read-only | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
+| freebuff | macOS, Linux | supported | supported | supported | unsupported | unknown | none | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | freebuff-cli | macOS, Linux, Windows | supported | supported | supported | unsupported | unsupported | none | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | antigravity-cli | macOS, Linux, Windows | supported | supported | supported | supported | supported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 | gemini | macOS, Linux, Windows | supported | experimental | supported | supported | supported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |

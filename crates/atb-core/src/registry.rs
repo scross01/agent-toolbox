@@ -82,17 +82,6 @@ pub struct McpSource {
     pub label: &'static str,
 }
 
-/// An application that installs MCP servers as bundles and keeps them in a
-/// wrapper file. A bundle names its server through `configKey`; it has no
-/// command or endpoint of its own because the app launches it. The row is
-/// managed: shown in full, and never toggled from here.
-#[derive(Clone)]
-pub struct McpBundleSource {
-    pub path: ScanPath,
-    pub owners: &'static [&'static str],
-    pub label: &'static str,
-}
-
 /// How an application database is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum McpDbKind {
@@ -241,7 +230,7 @@ use skill_sources::CATALOG_SKILL_SOURCES;
 // the modules behind them stay private to this one.
 pub use agents::{HARNESSES, Harness};
 pub use ide_extensions::{IDE_EXTENSIONS, IdeExtension, matched as ide_extension_matches};
-pub use mcp_sources::{MCP_BUNDLE_SOURCES, MCP_DB_SOURCES, MCP_GATES, McpGate, OPAQUE_MCP_SOURCES};
+pub use mcp_sources::{MCP_DB_SOURCES, MCP_GATES, McpGate, OPAQUE_MCP_SOURCES};
 pub use overlay::{Merged, OverlayProblem, ProblemKind};
 pub use provider_sources::{ProviderFormat, ProviderSource, queryable};
 pub use skill_sources::{BUILTIN_SKILL_SOURCES, SKILL_TOGGLE_SOURCES};
@@ -476,7 +465,10 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
         "~/.agents/mcp.json",
         &[
             // These read it; the rest of the `.agents` readers take the
-            // adjacent skills/ convention and nothing else.
+            // adjacent skills/ convention and nothing else. Freebuff Desktop
+            // reads its definitions here too; `~/.freebuff/mcp.json` holds
+            // only its approvals and connection state.
+            "freebuff",
             "freebuff-cli",
             "zcode",
             "codebuff",
@@ -1364,7 +1356,7 @@ mod tests {
         // rest of the `.agents` readers take the skills convention alone.
         assert_eq!(
             super::shared_readers("~/.agents/mcp.json"),
-            ["freebuff-cli", "zcode", "codebuff"]
+            ["freebuff", "freebuff-cli", "zcode", "codebuff"]
         );
     }
 
@@ -2160,7 +2152,6 @@ mod tests {
             .iter()
             .map(|source| source.owners)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.owners))
-            .chain(super::MCP_BUNDLE_SOURCES.iter().map(|source| source.owners))
             .chain(builtin_tables().skills().iter().map(|source| source.owners))
             .chain(
                 builtin_tables()
@@ -2716,11 +2707,6 @@ mod tests {
             .iter()
             .map(|source| source.path.raw)
             .chain(super::MCP_DB_SOURCES.iter().map(|source| source.path.raw))
-            .chain(
-                super::MCP_BUNDLE_SOURCES
-                    .iter()
-                    .map(|source| source.path.raw),
-            )
             .chain(
                 builtin_tables()
                     .skills()

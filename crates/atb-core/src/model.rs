@@ -321,10 +321,6 @@ pub struct McpServer {
     /// states need different copy in the UI.
     #[serde(default = "is_true")]
     pub writable: bool,
-    /// The app installed this server as a bundle and launches it itself. The
-    /// row is shown in full, but it has no declaration to edit here.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub managed: bool,
     /// Config fields on which another agent declares this server differently.
     /// The core does the comparison; a client prints these names, so two
     /// implementations of the same rule cannot disagree. Empty when the name is
@@ -357,7 +353,6 @@ pub enum McpEditState {
     Shared,
     Read,
     App,
-    Managed,
 }
 
 impl McpEditState {
@@ -367,21 +362,17 @@ impl McpEditState {
             Self::Shared => "shared",
             Self::Read => "read",
             Self::App => "app",
-            Self::Managed => "managed",
         }
     }
 }
 
 impl McpServer {
     /// The precedence matches `edit::plan_mcp_toggle`'s refusals: a database
-    /// row is the app's, a bundle is the app's launch, then a shared row
-    /// belongs to its owner, then a writable file, then a limit of this
-    /// editor.
+    /// row is the app's, then a shared row belongs to its owner, then a
+    /// writable file, then a limit of this editor.
     pub fn edit_state(&self) -> McpEditState {
         if self.read_only {
             McpEditState::App
-        } else if self.managed {
-            McpEditState::Managed
         } else if self.shared {
             McpEditState::Shared
         } else if self.writable {
