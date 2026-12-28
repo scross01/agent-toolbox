@@ -184,7 +184,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | nanocoder | platform config `.mcp.json` (`~/.config/nanocoder`, `~/Library/Preferences/nanocoder`, `%APPDATA%\nanocoder`) | all three | match | [docs](https://docs.nanocollective.org/nanocoder/docs/v1.32.0/configuration/mcp-configuration) |
 | omp | `~/.omp/agent/mcp.json`; named profile `~/.omp/profiles/<p>/agent/mcp.json` | the default profile | partial: an active profile is env-selected | [docs](https://omp.sh/docs/mcp) |
 | openclaw | `~/.openclaw/openclaw.json` → `mcp.servers` (JSON5) | same, parsed as JSONC | match for comments/trailing commas; unquoted JSON5 keys are not accepted | [docs](https://docs.openclaw.ai/tools/mcp) |
-| opencode | `~/.config/opencode/opencode.json(c)` → V2 `mcp.servers` | same; the V1 `mcp` shape is not read | match for V2 | [docs](https://opencode.ai/docs/mcp-servers/) |
+| opencode | `~/.config/opencode/opencode.json(c)` → `mcp` (V1) and `mcp.servers` (V2), including mixed files | same | match for V1, V2 and mixed files | [docs](https://opencode.ai/docs/mcp-servers/) |
 | openhands | `~/.openhands/mcp.json` → `mcpServers` | same | match | [docs](https://docs.openhands.dev/openhands/usage/cli/mcp-servers) |
 | openinterpreter | `~/.openinterpreter/config.toml` → `[mcp_servers]` | same | match | [docs](https://www.openinterpreter.com/docs/terminal/mcp) |
 | openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |

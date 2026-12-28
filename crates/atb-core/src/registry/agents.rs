@@ -248,20 +248,20 @@ pub const HARNESSES: &[Harness] = &[
         vendor_mcp_cli: None,
         usage_aliases: &[("open-code-review", "opencode")],
         mcp_owned: &[
-            // OpenCode V2 groups its servers under `mcp.servers`, with `timeout` as a
-            // sibling. A V1 file keeps them directly under `mcp`; that shape is not
-            // read, and it is reported as an unrecognised shape rather than as zero.
+            // V1 keeps servers directly under `mcp`; V2 nests them under
+            // `mcp.servers`, with `timeout` as a sibling. V2 still accepts V1
+            // files and mixed `mcp` members, so the reader handles both shapes.
             McpSource {
                 path: common("~/.config/opencode/opencode.json"),
                 format: McpFormat::Jsonc,
-                key: "mcp.servers",
+                key: "mcp",
                 owners: &["opencode"],
                 label: "OpenCode",
             },
             McpSource {
                 path: common("~/.config/opencode/opencode.jsonc"),
                 format: McpFormat::Jsonc,
-                key: "mcp.servers",
+                key: "mcp",
                 owners: &["opencode"],
                 label: "OpenCode",
             },

@@ -19,7 +19,7 @@ use readers::{
 /// Nod's local-profile Postgres connection and its outcome type, shared
 /// with the model-provider reader: one database, two tables, one way of
 /// asking.
-pub(crate) use readers::{NodRead, nod_connect};
+pub(crate) use readers::{NodRead, json_server_key, nod_connect};
 
 use crate::model::{
     Finding, FindingCategory, FindingKind, FindingTarget, McpServer, Probe, ProbeResult, Provenance,
@@ -2126,6 +2126,40 @@ disabled = true
         let read = read_json(v1, "mcp").unwrap();
         assert_eq!(read.rows.len(), 1);
         assert_eq!(read.rows[0].0, "context7");
+
+        // A mixed file keeps V1 entries beside an empty V2 `servers` map and
+        // the V2 `timeout` setting. All V1 servers are read, and neither the
+        // wrapper nor the setting becomes a server row.
+        let mixed = r#"{"mcp":{"brave-search":{"type":"local","command":["npx","-y","brave"],"enabled":false},"servers":{},"timeout":{"catalog":30000}}}"#;
+        let read = read_json(mixed, "mcp").unwrap();
+        assert_eq!(
+            read.rows
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["brave-search"]
+        );
+        assert!(!read.rows[0].1.enabled);
+        assert!(read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+
+        // A malformed sibling beside the V2 `servers` map is an unrecognised
+        // finding, not a missing server.
+        let broken = r#"{"mcp":{"servers":{},"broken":"oops"}}"#;
+        let read = read_json(broken, "mcp").unwrap();
+        assert!(read.rows.is_empty(), "a malformed sibling is not a server");
+        assert_eq!(read.unrecognised.len(), 1, "{:?}", read.unrecognised);
+        assert!(
+            read.unrecognised[0].contains("broken"),
+            "{:?}",
+            read.unrecognised
+        );
+
+        // Both spawns can have entries during a gradual migration.
+        let both = r#"{"mcp":{"legacy":{"type":"local","command":["legacy"]},"servers":{"v2":{"type":"remote","url":"https://example.com/mcp"}}}}"#;
+        let read = read_json(both, "mcp").unwrap();
+        let mut names: Vec<&str> = read.rows.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["legacy", "v2"]);
     }
 
     /// A server legitimately named `servers` is not a wrapper: its own entry

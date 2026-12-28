@@ -163,14 +163,17 @@ pub fn plan_mcp_toggle(
     let after = match target.source.format {
         // Splice only the `enabled` member; the entry keeps its own line
         // breaks, ordering and indentation, so the diff is one line.
-        McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => jsonc::upsert_nested_member(
-            &target.before,
-            target.source.key,
-            name,
-            "enabled",
-            if enabled { "true" } else { "false" },
-        )
-        .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?,
+        McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => {
+            let key = crate::mcp::json_server_key(&target.before, target.source.key, name);
+            jsonc::upsert_nested_member(
+                &target.before,
+                &key,
+                name,
+                "enabled",
+                if enabled { "true" } else { "false" },
+            )
+            .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
+        }
         // Defence in depth: `server.writable` already refused the row, and a
         // future YAML writer must replace this arm deliberately.
         McpFormat::Yaml | McpFormat::YamlList => {
@@ -256,7 +259,8 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
 
     let after = match target.source.format {
         McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => {
-            jsonc::remove_nested_member(&target.before, target.source.key, name)
+            let key = crate::mcp::json_server_key(&target.before, target.source.key, name);
+            jsonc::remove_nested_member(&target.before, &key, name)
                 .map_err(|error| CoreError::Refused(format!("{}: {error}", target.file)))?
         }
         McpFormat::Yaml | McpFormat::YamlList => {
@@ -811,6 +815,72 @@ mod tests {
             assert!(after.contains(r#""enabled":true"#), "{after}");
             assert!(after.contains(r#""servers""#), "{after}");
             assert!(after.contains(r#""timeout""#), "{after}");
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// OpenCode V1 keeps servers directly under `mcp`; a mixed file may also
+    /// carry an empty V2 `servers` map. A toggle edits the V1 entry in place.
+    #[test]
+    fn an_opencode_v1_toggle_edits_the_flat_server() {
+        let home = scratch("opencode-v1");
+        std::fs::create_dir_all(home.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"brave-search":{"type":"local","command":["npx","brave"]},"servers":{},"timeout":{"catalog":30000}}}"#,
+        )
+        .expect("the V1 config");
+        crate::paths::with_home(&home, || {
+            let plan = plan_mcp_toggle(
+                "opencode",
+                "brave-search",
+                Some("~/.config/opencode/opencode.json"),
+                false,
+            )
+            .expect("the V1 entry is editable");
+            let crate::write::PlanBody::Text { after, .. } = &plan.body else {
+                panic!("a text plan");
+            };
+            assert!(
+                after.contains(
+                    r#""brave-search":{"type":"local","command":["npx","brave"],"enabled":false}"#
+                ),
+                "{after}"
+            );
+            assert!(after.contains(r#""servers":{}"#), "{after}");
+            assert!(after.contains(r#""timeout""#), "{after}");
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A server literally named `servers` is not a V2 wrapper: its toggle
+    /// edits the flat entry under `mcp`, not a path through that server.
+    #[test]
+    fn a_server_named_servers_toggles_under_the_flat_key() {
+        let home = scratch("opencode-server-named-servers");
+        std::fs::create_dir_all(home.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"servers":{"command":"run","args":["--mode","fast"]}}}"#,
+        )
+        .expect("the config");
+        crate::paths::with_home(&home, || {
+            let plan = plan_mcp_toggle(
+                "opencode",
+                "servers",
+                Some("~/.config/opencode/opencode.json"),
+                false,
+            )
+            .expect("the flat server is editable");
+            let crate::write::PlanBody::Text { after, .. } = &plan.body else {
+                panic!("a text plan");
+            };
+            let value: serde_json::Value = serde_json::from_str(after).expect("valid JSON");
+            assert_eq!(
+                value["mcp"]["servers"]["enabled"],
+                serde_json::json!(false),
+                "{after}"
+            );
         });
         let _ = std::fs::remove_dir_all(&home);
     }

@@ -1466,16 +1466,16 @@ mod tests {
         );
     }
 
-    /// OpenCode V2 nests its servers under `mcp.servers`, with `timeout` as a
-    /// sibling. The V1 shape (servers directly under `mcp`) is not read.
+    /// OpenCode declares the `mcp` container: V1 keeps servers directly under
+    /// it, V2 nests them under `mcp.servers` with `timeout` beside them.
     #[test]
-    fn opencode_declares_the_v2_server_shape() {
+    fn opencode_declares_the_mcp_container() {
         let source = builtin_tables()
             .mcp()
             .iter()
             .find(|source| source.path.raw == "~/.config/opencode/opencode.json")
             .expect("OpenCode declares its server file");
-        assert_eq!(source.key, "mcp.servers");
+        assert_eq!(source.key, "mcp");
     }
 
     /// Sourcegraph Cody reaches EOL on 31 January 2027. The row stays active

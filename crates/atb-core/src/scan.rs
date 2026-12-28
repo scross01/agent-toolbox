@@ -1776,6 +1776,52 @@ cody.mcpServers {
         assert!(!disabled.enabled, "`disabled` is the V2 switch");
     }
 
+    /// OpenCode V2 still reads V1 files, where servers sit directly under `mcp`,
+    /// and a file can mix V1 entries with V2's `servers` map and `timeout`.
+    #[test]
+    fn a_whole_scan_reads_opencode_v1_and_mixed_mcp() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-opencode-mcp-v1-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".config/opencode")).expect("opencode dir");
+        std::fs::write(
+            root.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"brave-search":{"type":"local","command":["npx","-y","@modelcontextprotocol/server-brave-search"],"enabled":false},"context7":{"type":"remote","url":"https://mcp.context7.com/mcp"},"servers":{},"timeout":{"catalog":30000}}}"#,
+        )
+        .expect("the V1 config");
+
+        let snap = scan_in(&root);
+        std::fs::remove_dir_all(&root).ok();
+
+        let mut names: Vec<&str> = snap
+            .mcp
+            .iter()
+            .filter(|row| row.agent == "opencode")
+            .map(|row| row.name.as_str())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["brave-search", "context7"]);
+
+        let disabled = snap
+            .mcp
+            .iter()
+            .find(|row| row.name == "brave-search")
+            .expect("the disabled V1 server");
+        assert!(!disabled.enabled, "`enabled: false` is the V1 switch");
+        assert!(
+            snap.mcp
+                .iter()
+                .all(|row| row.name != "servers" && row.name != "timeout"),
+            "the wrapper and timeout setting are not servers"
+        );
+    }
+
     #[test]
     fn assembling_a_scan_sets_counts_and_drops_absent_reads() {
         let agents = vec![

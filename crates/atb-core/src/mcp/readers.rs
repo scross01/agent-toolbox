@@ -418,18 +418,14 @@ fn server_shaped(value: &serde_json::Value) -> bool {
     })
 }
 
-/// Descend into a vendor's extra wrapper when it is the only plausible
-/// reading: the object has a `servers`/`mcpServers` member holding a map, that
-/// member is not itself a server declaration, and no sibling looks like one.
-///
-/// OpenCode V2 nests `mcp.servers`; AiderDesk's file is
-/// `{ "mcpServers": { … } }`; Jcode's historical key is `servers`. A normal
-/// server map is unchanged, including one whose only server is named
-/// `servers`.
-fn unwrap_server_map(value: &serde_json::Value) -> &serde_json::Value {
-    let Some(object) = value.as_object() else {
-        return value;
-    };
+/// A vendor's extra wrapper around the server map: the wrapper name and the
+/// map it holds. The object has a `servers`/`mcpServers` member holding a map
+/// that is not itself a server declaration. OpenCode V2 nests `mcp.servers`;
+/// AiderDesk's file is `{ "mcpServers": { … } }`; Jcode's historical key is
+/// `servers`. A normal server map has no such wrapper, including one whose
+/// only server is named `servers`.
+fn wrapped_server_map(value: &serde_json::Value) -> Option<(&str, &Map<String, Value>)> {
+    let object = value.as_object()?;
     for wrapper in ["servers", "mcpServers"] {
         let Some(inner) = object.get(wrapper) else {
             continue;
@@ -437,14 +433,9 @@ fn unwrap_server_map(value: &serde_json::Value) -> &serde_json::Value {
         if !inner.is_object() || server_shaped(inner) {
             continue;
         }
-        let sibling_server = object
-            .iter()
-            .any(|(name, entry)| name != wrapper && server_shaped(entry));
-        if !sibling_server {
-            return inner;
-        }
+        return Some((wrapper, inner.as_object()?));
     }
-    value
+    None
 }
 
 /// One declared file's read: the rows it yields and the parts whose shape this
@@ -553,6 +544,30 @@ pub(super) fn read_bundles(raw: &str) -> Result<Read, String> {
 pub(super) fn read_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
     read_json_value(&value, key)
+}
+
+/// The JSON key path that holds `name`: a V2 wrapper nests servers under
+/// `<key>.<wrapper>`, while V1 keeps them directly under `<key>`. Uses the
+/// same wrapper detection as the reader, so a server literally named `servers`
+/// stays under the flat key.
+pub(crate) fn json_server_key(raw: &str, key: &str, name: &str) -> String {
+    if key.is_empty() {
+        return key.to_string();
+    }
+    let Ok(value) = jsonc::parse_jsonc(raw) else {
+        return key.to_string();
+    };
+    let Some(found) = json_key(&value, key) else {
+        return key.to_string();
+    };
+    let Some((wrapper, inner)) = wrapped_server_map(found) else {
+        return key.to_string();
+    };
+    if inner.contains_key(name) {
+        format!("{key}.{wrapper}")
+    } else {
+        key.to_string()
+    }
 }
 
 pub(super) fn read_hocon(raw: &str, key: &str) -> Result<Read, String> {
@@ -842,7 +857,30 @@ fn read_json_value(value: &serde_json::Value, key: &str) -> Result<Read, String>
     };
     // A vendor file may wrap the server map one level deeper (`mcp.servers`, or
     // `mcpServers` at the root of a file declared with no key).
-    let found = unwrap_server_map(found);
+    if let Some((wrapper, inner)) = wrapped_server_map(found) {
+        let mut read = Read::default();
+        read_json_entries(inner, &mut read);
+        // OpenCode accepts mixed V1 and V2 members under `mcp`: V1 server
+        // entries sit beside `servers` and `timeout`. Read those siblings the
+        // same way a flat map is read, so a malformed one is an unrecognised
+        // finding rather than silently dropped. `timeout` is V2 metadata, not
+        // a server; a server-shaped entry named `timeout` is still a server.
+        if let Some(object) = found.as_object() {
+            for (name, entry) in object {
+                if name == wrapper {
+                    continue;
+                }
+                if name == "timeout" && !server_shaped(entry) {
+                    continue;
+                }
+                if read.rows.iter().any(|(seen, _)| seen == name) {
+                    continue;
+                }
+                push_json_entry(name, entry, &mut read);
+            }
+        }
+        return Ok(read);
+    }
     let Some(map) = found.as_object() else {
         if empty_shape(found) {
             return Ok(Read::absent());
@@ -857,16 +895,24 @@ fn read_json_value(value: &serde_json::Value, key: &str) -> Result<Read, String>
         )));
     };
     let mut read = Read::default();
-    for (name, entry) in map {
-        if !entry.is_object() {
-            read.unrecognised
-                .push(format!("`{name}` is not a mapping of server settings"));
-            continue;
-        }
-        read.rows.push((name.clone(), entry_from_json(entry)));
-        note_env_shape(&mut read, name, entry, &["env", "environment", "envs"]);
-    }
+    read_json_entries(map, &mut read);
     Ok(read)
+}
+
+fn read_json_entries(map: &Map<String, Value>, read: &mut Read) {
+    for (name, entry) in map {
+        push_json_entry(name, entry, read);
+    }
+}
+
+fn push_json_entry(name: &str, entry: &Value, read: &mut Read) {
+    if !entry.is_object() {
+        read.unrecognised
+            .push(format!("`{name}` is not a mapping of server settings"));
+        return;
+    }
+    read.rows.push((name.to_string(), entry_from_json(entry)));
+    note_env_shape(read, name, entry, &["env", "environment", "envs"]);
 }
 
 /// A YAML line and the byte offset it starts at. YAML is parsed into a value
