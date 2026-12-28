@@ -1651,6 +1651,17 @@ pub(super) fn normalise(
         .and_then(|span| jsonc::line_of(raw, span.start))
         .or_else(|| offset.and_then(|offset| jsonc::line_of(raw, offset)));
 
+    // Identity is computed from the raw fields, before redaction replaces a
+    // credential-shaped command or URL with the redaction marker.
+    let described = super::identity::describe(
+        transport,
+        entry.command.as_deref(),
+        &entry.args,
+        entry.url.as_deref(),
+        name,
+        display,
+    );
+
     // The display model is what the UI, `--json` and exports render, so a
     // credential-shaped command, argument or URL is replaced here, once.
     let command = entry.command.map(|command| {
@@ -1707,6 +1718,11 @@ pub(super) fn normalise(
 
     McpServer {
         name: name.to_string(),
+        id: described.id,
+        // Replaced by `assign_display_names`, which sees every declaration of
+        // the identity.
+        display_name: name.to_string(),
+        subtitle: described.subtitle,
         agent: owners
             .first()
             .or_else(|| readers.first())

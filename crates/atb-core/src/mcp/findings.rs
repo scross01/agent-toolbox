@@ -46,19 +46,16 @@ pub(super) fn unrecognised_shape(
 /// name, and the fields that differ for the row marker. One grouping and one
 /// comparison, so the two can never disagree.
 pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<String, Vec<String>>) {
-    let mut by_name: BTreeMap<&str, Vec<&McpServer>> = BTreeMap::new();
+    let mut by_id: BTreeMap<&str, Vec<&McpServer>> = BTreeMap::new();
     // A managed bundle is not a declaration: it has no command or endpoint to
     // compare, and its app owns the launch. Comparing it with a config entry
     // would report a difference that neither side can act on.
     for server in servers.iter().filter(|server| !server.managed) {
-        by_name
-            .entry(server.name.as_str())
-            .or_default()
-            .push(server);
+        by_id.entry(server.id.as_str()).or_default().push(server);
     }
     let mut findings = Vec::new();
     let mut labels = BTreeMap::new();
-    for (name, group) in by_name {
+    for (id, group) in by_id {
         if group.len() < 2 {
             continue;
         }
@@ -66,6 +63,7 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
         if differences.is_empty() {
             continue;
         }
+        let display = group[0].display_name.as_str();
         // One agent can declare the same server twice (two client files); name
         // it once in the finding.
         let mut agents: Vec<&str> = Vec::new();
@@ -82,7 +80,7 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
             Finding::new(
                 FindingCategory::Mcp,
                 FindingKind::McpDivergent,
-                format!("{name} is defined differently across agents"),
+                format!("{display} is defined differently across agents"),
                 format!(
                     "Defined by {}; differs in {}.",
                     agents.join(", "),
@@ -93,10 +91,11 @@ pub(super) fn divergence(servers: &[McpServer]) -> (Vec<Finding>, BTreeMap<Strin
             )
             .about(agents.iter().copied())
             .targeting(FindingTarget::McpServerOverview {
-                name: name.to_string(),
+                id: id.to_string(),
+                name: display.to_string(),
             }),
         );
-        labels.insert(name.to_string(), fields);
+        labels.insert(id.to_string(), fields);
     }
     (findings, labels)
 }

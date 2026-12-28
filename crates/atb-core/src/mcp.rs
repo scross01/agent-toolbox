@@ -8,6 +8,7 @@
 //! every registered source and publishes the rows.
 
 mod findings;
+mod identity;
 mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
@@ -37,8 +38,10 @@ pub struct McpReadout {
 }
 
 impl McpReadout {
-    /// The count of servers an agent declares itself, or `None` when a source
-    /// that could declare them could not be read.
+    /// The count of server declarations an agent makes itself, or `None` when
+    /// a source that could declare them could not be read. This counts
+    /// declarations, not unique identities: the global `Counters.mcp_servers`
+    /// is the unique count, and the agent panel shows this per-agent count.
     pub fn own_count(&self, agent: &str) -> Option<usize> {
         if self.unknown.iter().any(|id| id == agent) {
             return None;
@@ -335,20 +338,60 @@ fn read_with(
     // The comparison is a fact about the rows, so it is made once here, and
     // both the finding and the row marker come from that one pass. The panel
     // prints the names; it never compares two declarations itself.
+    assign_display_names(&mut out.servers);
     let (diverged, labels) = divergence(&out.servers);
     out.findings.extend(diverged);
     for server in &mut out.servers {
         // A managed bundle was not part of the comparison, so it takes no
         // marker from the declarations that were.
         if !server.managed
-            && let Some(fields) = labels.get(&server.name)
+            && let Some(fields) = labels.get(&server.id)
         {
             server.divergent = fields.clone();
         }
     }
-    out.servers
-        .sort_by(|a, b| a.name.cmp(&b.name).then(a.agent.cmp(&b.agent)));
+    out.servers.sort_by(|a, b| {
+        a.display_name
+            .cmp(&b.display_name)
+            .then(a.agent.cmp(&b.agent))
+            .then(a.name.cmp(&b.name))
+            .then(a.source.file.cmp(&b.source.file))
+    });
     out
+}
+
+/// Choose one canonical display name per identity group from the declared
+/// spellings. Each distinct declaration (by file and name) votes once, so a
+/// shared-reader clone cannot swing the count; the most frequent spelling wins
+/// after case folding, ties break lexically, and the result is lowercase.
+fn assign_display_names(servers: &mut [McpServer]) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut declarations: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+    for server in servers.iter() {
+        declarations
+            .entry(server.id.clone())
+            .or_default()
+            .insert((server.source.file.clone(), server.name.clone()));
+    }
+    let mut chosen: BTreeMap<String, String> = BTreeMap::new();
+    for (id, rows) in &declarations {
+        let mut votes: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, name) in rows {
+            *votes.entry(name.to_lowercase()).or_default() += 1;
+        }
+        let best = votes
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+            .map(|(name, _)| name.clone());
+        if let Some(best) = best {
+            chosen.insert(id.clone(), best);
+        }
+    }
+    for server in servers.iter_mut() {
+        if let Some(name) = chosen.get(&server.id) {
+            server.display_name = name.clone();
+        }
+    }
 }
 
 /// Apply each declared global MCP switch after every source is read. The
@@ -1727,9 +1770,10 @@ cody.mcpServers {
         other.agent = "y".into();
         servers.push(other);
 
+        let id = servers[0].id.clone();
         let (findings, labels) = divergence(&servers);
         assert_eq!(findings.len(), 1);
-        assert_eq!(labels["s"], vec!["env (MODE)".to_string()]);
+        assert_eq!(labels[&id], vec!["env (MODE)".to_string()]);
     }
 
     #[test]
@@ -2680,5 +2724,320 @@ disabled = true
         assert_eq!(entry.command.as_deref(), Some("npx"));
         assert_eq!(entry.args, vec!["-y", "pkg"]);
         assert!(!entry.enabled);
+    }
+
+    fn test_row(id: &str, name: &str, agent: &str, file: &str) -> McpServer {
+        let mut row = read_one_json(&format!(
+            r#"{{"mcpServers":{{"{name}":{{"command":"run"}}}}}}"#
+        ))
+        .servers
+        .remove(0);
+        row.id = id.to_string();
+        row.name = name.to_string();
+        row.display_name = name.to_string();
+        row.agent = agent.to_string();
+        row.source = Provenance::new(file, Some(1));
+        row
+    }
+
+    /// The display name is the most frequent declared spelling after case
+    /// folding, ties break lexically, and every row of the group gets it.
+    #[test]
+    fn assign_display_names_votes_by_declaration_and_folds_case() {
+        let mut rows = vec![
+            test_row("remote:a", "Zeta", "claude", "~/.a"),
+            test_row("remote:a", "Alpha", "codex", "~/.b"),
+            test_row("remote:a", "alpha", "cursor", "~/.c"),
+        ];
+        assign_display_names(&mut rows);
+        assert!(rows.iter().all(|row| row.display_name == "alpha"));
+
+        let mut tie = vec![
+            test_row("remote:b", "Beta", "claude", "~/.a"),
+            test_row("remote:b", "alpha", "codex", "~/.b"),
+        ];
+        assign_display_names(&mut tie);
+        assert!(tie.iter().all(|row| row.display_name == "alpha"));
+
+        let mut mixed = vec![test_row("remote:c", "Context7", "freemilk", "~/.a")];
+        assign_display_names(&mut mixed);
+        assert_eq!(mixed[0].display_name, "context7", "always lowercase");
+    }
+
+    /// Shared-reader clones of one declaration count once, so a file read by
+    /// four agents cannot outvote another agent's spelling.
+    #[test]
+    fn shared_reader_clones_count_once_in_the_vote() {
+        let mut rows = vec![
+            test_row("remote:a", "zeta", "claude", "~/.claude.json"),
+            test_row("remote:a", "zeta", "mimocode", "~/.claude.json"),
+            test_row("remote:a", "zeta", "warp", "~/.claude.json"),
+            test_row("remote:a", "zeta", "gptme", "~/.claude.json"),
+            test_row("remote:a", "alpha", "codex", "~/.codex/config.toml"),
+        ];
+        assign_display_names(&mut rows);
+        assert!(rows.iter().all(|row| row.display_name == "alpha"));
+    }
+
+    #[test]
+    fn different_identities_keep_independent_display_names() {
+        let mut rows = vec![
+            test_row("remote:a", "Context7", "freemilk", "~/.a"),
+            test_row("remote:b", "Context7", "codex", "~/.b"),
+        ];
+        assign_display_names(&mut rows);
+        assert!(rows.iter().all(|row| row.display_name == "context7"));
+        rows[0].display_name.clear();
+        assign_display_names(&mut rows);
+        assert_eq!(rows[0].display_name, "context7");
+        assert_eq!(rows[1].display_name, "context7");
+    }
+
+    /// Assign display names, compare, and stamp the rows as `read_with` does.
+    fn compare(mut rows: Vec<McpServer>) -> (Vec<Finding>, Vec<McpServer>) {
+        assign_display_names(&mut rows);
+        let (findings, labels) = divergence(&rows);
+        for row in &mut rows {
+            if !row.managed
+                && let Some(fields) = labels.get(&row.id)
+            {
+                row.divergent = fields.clone();
+            }
+        }
+        (findings, rows)
+    }
+
+    #[test]
+    fn aliases_with_the_same_endpoint_are_one_group_with_no_finding() {
+        let json = |name: &str| {
+            read_one_json(&format!(
+                r#"{{"mcpServers":{{"{name}":{{"url":"https://mcp.context7.com/mcp"}}}}}}"#
+            ))
+            .servers
+            .remove(0)
+        };
+        let mut free = json("Context7");
+        free.agent = "freemilk".into();
+        free.source = Provenance::new("~/.freemilk/integrations.json", Some(1));
+        let mut claude = json("context7");
+        claude.agent = "claude".into();
+        claude.source = Provenance::new("~/.claude.json", Some(1));
+
+        let (findings, rows) = compare(vec![free, claude]);
+        assert!(findings.is_empty(), "{findings:?}");
+        assert!(rows.iter().all(|row| row.display_name == "context7"));
+        assert!(rows.iter().all(|row| row.divergent.is_empty()));
+        assert_eq!(rows[0].id, rows[1].id);
+    }
+
+    #[test]
+    fn same_name_with_a_remote_and_a_launcher_identity_stays_two_groups() {
+        let remote =
+            read_one_json(r#"{"mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}"#)
+                .servers
+                .remove(0);
+        let stdio = read_one_json(
+            r#"{"mcpServers":{"context7":{"command":"npx","args":["-y","@upstash/context7-mcp"]}}}"#,
+        )
+        .servers
+        .remove(0);
+        let mut stdio = stdio;
+        stdio.agent = "mimocode".into();
+        let mut remote_row = remote;
+        remote_row.agent = "claude".into();
+
+        let (findings, rows) = compare(vec![remote_row, stdio]);
+        assert_ne!(rows[0].id, rows[1].id);
+        assert!(rows.iter().all(|row| row.display_name == "context7"));
+        assert!(findings.is_empty(), "{findings:?}");
+        assert!(rows.iter().all(|row| row.divergent.is_empty()));
+    }
+
+    #[test]
+    fn one_identity_with_different_launcher_args_is_a_divergent_group() {
+        let first =
+            read_one_json(r#"{"mcpServers":{"s":{"command":"npx","args":["-y","pkg","--a"]}}}"#)
+                .servers
+                .remove(0);
+        let second =
+            read_one_json(r#"{"mcpServers":{"s":{"command":"npx","args":["-y","pkg","--b"]}}}"#)
+                .servers
+                .remove(0);
+        let mut second = second;
+        second.agent = "y".into();
+
+        let (findings, rows) = compare(vec![first, second]);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].title, "s is defined differently across agents");
+        assert_eq!(
+            findings[0].target,
+            Some(FindingTarget::McpServerOverview {
+                id: rows[0].id.clone(),
+                name: "s".into(),
+            })
+        );
+        assert!(
+            rows.iter()
+                .all(|row| row.divergent == vec!["args".to_string()])
+        );
+    }
+
+    #[test]
+    fn sse_and_http_on_one_url_are_one_group_that_diverges_on_transport() {
+        let http = read_one_json(
+            r#"{"mcpServers":{"s":{"type":"http","url":"https://mcp.example.com/mcp"}}}"#,
+        )
+        .servers
+        .remove(0);
+        let sse = read_one_json(
+            r#"{"mcpServers":{"s":{"type":"sse","url":"https://mcp.example.com/mcp"}}}"#,
+        )
+        .servers
+        .remove(0);
+        let mut sse = sse;
+        sse.agent = "y".into();
+
+        let (findings, rows) = compare(vec![http, sse]);
+        assert_eq!(rows[0].id, rows[1].id);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(
+            findings[0].detail.contains("transport"),
+            "{}",
+            findings[0].detail
+        );
+        assert!(
+            rows.iter()
+                .all(|row| row.divergent == vec!["transport".to_string()])
+        );
+    }
+
+    #[test]
+    fn one_agent_with_two_aliases_diverges_only_on_a_compared_field() {
+        let personal = read_one_json(
+            r#"{"mcpServers":{"Notion Personal":{"url":"https://mcp.notion.com/mcp"}}}"#,
+        )
+        .servers
+        .remove(0);
+        let work =
+            read_one_json(r#"{"mcpServers":{"Notion Work":{"url":"https://mcp.notion.com/mcp"}}}"#)
+                .servers
+                .remove(0);
+        let mut personal = personal;
+        personal.source = Provenance::new("~/.a.json", Some(1));
+        let mut work = work;
+        work.source = Provenance::new("~/.b.json", Some(1));
+        personal.agent = "claude".into();
+        work.agent = "claude".into();
+
+        // Differing names alone are aliases, not a divergence.
+        let (findings, _) = compare(vec![personal.clone(), work.clone()]);
+        assert!(findings.is_empty(), "{findings:?}");
+
+        // A compared field makes the group divergent and raises one finding.
+        work.args = vec!["--tenant".into()];
+        let (findings, rows) = compare(vec![personal.clone(), work]);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(
+            rows.iter()
+                .all(|row| row.divergent == vec!["args".to_string()])
+        );
+        assert!(rows.iter().all(|row| row.display_name == "notion personal"));
+    }
+
+    /// The Freemilk alias, a Claude declaration and a same-named local stdio
+    /// server in one scratch home: aliases merge by endpoint, while the stdio
+    /// server with its own launch identity stays a separate row.
+    #[test]
+    fn a_whole_read_groups_aliases_by_identity_and_keeps_same_named_stdio_apart() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-identity-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        let config = crate::paths::with_home(&home, crate::config::dir);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("registry.toml"),
+            "[[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n",
+        )
+        .unwrap();
+        let integrations = home.join(".freemilk/integrations.json");
+        std::fs::create_dir_all(integrations.parent().unwrap()).unwrap();
+        std::fs::write(
+            &integrations,
+            r#"[
+  { "id": "1", "name": "Context7", "isOn": true,
+    "kind": { "mcp": { "server": { "url": "https://mcp.context7.com/mcp" } } } }
+]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".claude.json"),
+            r#"{"mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(home.join(".config/mimocode")).unwrap();
+        std::fs::write(
+            home.join(".config/mimocode/config.json"),
+            r#"{"mcp":{"context7":{"type":"local","command":["npx","-y","@upstash/context7-mcp"]}}}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let claude = out
+                .servers
+                .iter()
+                .find(|row| row.agent == "claude" && row.source.file == "~/.claude.json")
+                .expect("the Claude declaration");
+            let freemilk = out
+                .servers
+                .iter()
+                .find(|row| row.agent == "freemilk")
+                .expect("the FreeMilk declaration");
+            assert_eq!(claude.name, "context7");
+            assert_eq!(freemilk.name, "Context7");
+            assert_eq!(claude.id, freemilk.id);
+            assert_eq!(claude.display_name, "context7");
+            assert_eq!(freemilk.display_name, "context7");
+            assert!(
+                !out.findings.iter().any(|finding| {
+                    finding.kind == FindingKind::McpDivergent
+                        && finding.target
+                            == Some(FindingTarget::McpServerOverview {
+                                id: claude.id.clone(),
+                                name: "context7".into(),
+                            })
+                }),
+                "{:?}",
+                out.findings
+            );
+
+            let mimo = out
+                .servers
+                .iter()
+                .find(|row| row.agent == "mimocode" && row.source.file.ends_with("config.json"))
+                .expect("the MiMoCode stdio declaration");
+            assert_eq!(mimo.display_name, "context7");
+            assert_ne!(mimo.id, claude.id);
+            assert_ne!(mimo.subtitle, claude.subtitle);
+            assert!(
+                !out.findings.iter().any(|finding| {
+                    finding.kind == FindingKind::McpDivergent
+                        && finding.target
+                            == Some(FindingTarget::McpServerOverview {
+                                id: mimo.id.clone(),
+                                name: "context7".into(),
+                            })
+                }),
+                "{:?}",
+                out.findings
+            );
+        });
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

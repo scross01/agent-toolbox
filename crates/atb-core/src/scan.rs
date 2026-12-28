@@ -473,14 +473,10 @@ fn assemble(
             })
             .count(),
         mcp_servers: {
-            let mut names: Vec<&str> = mcp_readout
-                .servers
-                .iter()
-                .map(|s| s.name.as_str())
-                .collect();
-            names.sort_unstable();
-            names.dedup();
-            names.len()
+            let mut ids: Vec<&str> = mcp_readout.servers.iter().map(|s| s.id.as_str()).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids.len()
         },
         mcp_declarations: mcp_readout.servers.len(),
         model_providers: provider_readout.providers.len(),
@@ -586,6 +582,9 @@ mod tests {
     fn server(agent: &str, shared: bool) -> McpServer {
         McpServer {
             name: "shared-server".into(),
+            id: "stdio:test-shared-server".into(),
+            display_name: "shared-server".into(),
+            subtitle: "shared-server".into(),
             agent: agent.into(),
             shared,
             transport: Transport::Stdio,
@@ -1906,6 +1905,77 @@ cody.mcpServers {
         assert_eq!(snap.counters.findings, 1);
         assert_eq!(snap.counters.blockers, 1);
         assert_eq!(snap.generated_at.len(), 20);
+    }
+
+    /// Two aliases of one endpoint are one server in the counter and two
+    /// declarations; `Agent.mcp_servers` still counts declarations.
+    #[test]
+    fn the_mcp_server_counter_counts_unique_identities_not_names() {
+        let mut first = server("a", false);
+        first.name = "Context7".into();
+        second_alias(&mut first);
+        let mut second = server("a", false);
+        second.name = "context7".into();
+        second_alias(&mut second);
+        let agents = vec![agent("a", InstallState::Installed)];
+        let mcp = McpReadout {
+            servers: vec![first, second],
+            findings: Vec::new(),
+            probes: Vec::new(),
+            unknown: Vec::new(),
+        };
+        let snap = assemble(
+            agents,
+            Readouts {
+                mcp,
+                skills: SkillsReadout {
+                    skills: Vec::new(),
+                    findings: Vec::new(),
+                    probes: Vec::new(),
+                },
+                builtin: skills::BuiltInReadout {
+                    skills: Vec::new(),
+                    findings: Vec::new(),
+                    probes: Vec::new(),
+                },
+                providers: ProviderReadout {
+                    providers: Vec::new(),
+                    declarations: Vec::new(),
+                    findings: Vec::new(),
+                    probes: Vec::new(),
+                    unknown: Vec::new(),
+                },
+                extensions: ExtensionReadout {
+                    plugins: PluginReadout {
+                        plugins: Vec::new(),
+                        findings: Vec::new(),
+                        probes: Vec::new(),
+                        unknown: Vec::new(),
+                    },
+                    hooks: HookReadout {
+                        hooks: Vec::new(),
+                        findings: Vec::new(),
+                        probes: Vec::new(),
+                        unknown: Vec::new(),
+                    },
+                },
+            },
+            Ignores {
+                entries: Vec::new(),
+                problem: None,
+            },
+            Vec::new(),
+            None,
+            Instant::now(),
+        );
+        assert_eq!(snap.counters.mcp_servers, 1);
+        assert_eq!(snap.counters.mcp_declarations, 2);
+        assert_eq!(snap.agents[0].mcp_servers, Some(2));
+    }
+
+    /// Give a test row one shared identity, so two spellings name one server.
+    fn second_alias(row: &mut McpServer) {
+        row.id = "remote:alias".into();
     }
 
     #[test]

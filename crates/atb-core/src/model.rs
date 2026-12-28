@@ -282,6 +282,15 @@ pub struct Agent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpServer {
     pub name: String,
+    /// Stable server identity computed by the core; groups aliases and is the
+    /// key for an overview row. Never contains a credential or raw URL.
+    pub id: String,
+    /// Canonical label for the identity group, chosen by the core from the
+    /// declared spellings; `name` stays this declaration's own label.
+    pub display_name: String,
+    /// Compact redaction-safe endpoint/command label for disambiguating rows
+    /// that share a display name. The UI never parses commands or URLs.
+    pub subtitle: String,
     pub agent: String,
     /// This row exists because `agent` reads someone else's file, not because
     /// the server is configured in that agent's own configuration.
@@ -730,8 +739,10 @@ pub enum FindingTarget {
         name: String,
         file: String,
     },
-    /// A server by name across agents, for a divergence.
+    /// A server by identity across agents, for a divergence. `id` is the key;
+    /// `name` is the group's display name, used in copy.
     McpServerOverview {
+        id: String,
         name: String,
     },
     /// One installed copy (directory or link).
@@ -817,7 +828,8 @@ pub struct Counters {
     /// `agents_installed` counts the union, so a vendor shipping both counts once.
     pub agents_cli: usize,
     pub agents_desktop: usize,
-    /// Distinct server names, not one row per reading agent.
+    /// Distinct server identities, not distinct names or one row per reading
+    /// agent: two aliases of one endpoint count once.
     pub mcp_servers: usize,
     /// Every agent/file row behind those names, own and shared.
     pub mcp_declarations: usize,

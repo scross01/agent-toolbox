@@ -65,6 +65,9 @@
   "mcp": [
     {
       "name": "contract-server",
+      "id": "remote:contract",
+      "display_name": "contract-server",
+      "subtitle": "example.invalid/mcp",
       "agent": "contract-agent",
       "shared": false,
       "transport": "http",

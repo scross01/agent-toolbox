@@ -927,6 +927,9 @@ mod tests {
     fn server(name: &str, agent: &str, file: &str) -> McpServer {
         McpServer {
             name: name.into(),
+            id: format!("stdio:test-{name}"),
+            display_name: name.into(),
+            subtitle: name.into(),
             agent: agent.into(),
             shared: false,
             transport: crate::model::Transport::Stdio,

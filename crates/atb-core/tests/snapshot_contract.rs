@@ -73,6 +73,9 @@ fn shape() -> Snapshot {
         }],
         mcp: vec![McpServer {
             name: "contract-server".into(),
+            id: "remote:contract".into(),
+            display_name: "contract-server".into(),
+            subtitle: "example.invalid/mcp".into(),
             agent: "contract-agent".into(),
             shared: false,
             transport: Transport::Http,
