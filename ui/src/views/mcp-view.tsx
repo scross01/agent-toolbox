@@ -14,6 +14,7 @@ import {
   portTarget,
   rowShown,
   serverRows,
+  withoutConfigOnly,
   TRANSPORT_ORDER,
   type PortState,
 } from "../mcp-parts";
@@ -55,6 +56,15 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
   /// snapshot gets a toggle, in the matrix's fixed order.
   const [transportOn, setTransportOn] = useState(allTransportsOn);
   const [hideEmpty, setHideEmpty] = useState(false);
+  const [hideConfigOnly, setHideConfigOnly] = useState(false);
+  const configOnly = useMemo(
+    () => agents.filter((agent) => agent.state === "config_only"),
+    [agents],
+  );
+  const shownAgents = useMemo(
+    () => (hideConfigOnly ? withoutConfigOnly(agents) : agents),
+    [hideConfigOnly, agents],
+  );
   const presentTransports = useMemo(
     () =>
       TRANSPORT_ORDER.filter((kind) =>
@@ -63,13 +73,26 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
     [matrixRows],
   );
   const filtered = presentTransports.some((kind) => !transportOn[kind]);
-  const visibleRows = useMemo(
+  const transportRows = useMemo(
     () => (filtered ? matrixRows.filter((row) => rowShown(row, transportOn)) : matrixRows),
     [filtered, matrixRows, transportOn],
   );
+  /// The columns are filtered first: a row declared only by a hidden
+  /// config-only agent has no visible port, so it leaves the table too.
+  const visibleRows = useMemo(
+    () =>
+      hideConfigOnly
+        ? transportRows.filter((row) =>
+            shownAgents.some(
+              (agent) => (index.get(`${row.id}:${agent.id}`)?.length ?? 0) > 0,
+            ),
+          )
+        : transportRows,
+    [hideConfigOnly, transportRows, shownAgents, index],
+  );
   const visibleAgents = useMemo(
-    () => (hideEmpty ? agentsWithRows(agents, visibleRows, index) : agents),
-    [hideEmpty, agents, visibleRows, index],
+    () => (hideEmpty ? agentsWithRows(shownAgents, visibleRows, index) : shownAgents),
+    [hideEmpty, shownAgents, visibleRows, index],
   );
   const toggleTransport = (kind: (typeof TRANSPORT_ORDER)[number]) =>
     setTransportOn((current) => ({ ...current, [kind]: !current[kind] }));
@@ -213,7 +236,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
       </div>
 
       <div className="section stack-4">
-        {presentTransports.length > 1 || filtered || agents.length > 1 ? (
+        {presentTransports.length > 1 ||
+        filtered ||
+        agents.length > 1 ||
+        configOnly.length > 0 ||
+        hideConfigOnly ? (
           <div className="mcp-filter" role="group" aria-label="Filter MCP table">
             {presentTransports.length > 1 || filtered ? (
               <>
@@ -231,9 +258,28 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                 ))}
               </>
             ) : null}
-            {agents.length > 1 ? (
+            {configOnly.length > 0 || hideConfigOnly ? (
               <>
                 {presentTransports.length > 1 || filtered ? (
+                  <span className="chip-sep" aria-hidden="true" />
+                ) : null}
+                <button
+                  type="button"
+                  className="chip"
+                  aria-pressed={hideConfigOnly}
+                  title="Hide agent columns that have config only and are not installed"
+                  onClick={() => setHideConfigOnly((current) => !current)}
+                >
+                  Hide config-only columns
+                </button>
+              </>
+            ) : null}
+            {agents.length > 1 ? (
+              <>
+                {presentTransports.length > 1 ||
+                filtered ||
+                configOnly.length > 0 ||
+                hideConfigOnly ? (
                   <span className="chip-sep" aria-hidden="true" />
                 ) : null}
                 <button
@@ -295,7 +341,9 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
               {visibleRows.length === 0 ? (
                 <tr>
                   <td className="matrix-empty" colSpan={visibleAgents.length + 2}>
-                    No servers use the selected transports.
+                    {filtered
+                      ? "No servers use the selected transports."
+                      : "No servers are declared by the installed agents."}
                   </td>
                 </tr>
               ) : null}

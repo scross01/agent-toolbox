@@ -199,6 +199,12 @@ export function mcpColumnAgents(agents: Agent[], servers: McpServer[]): Agent[] 
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/// The columns without the config-only agents: a column filter that leaves
+/// only agents installed on this machine.
+export function withoutConfigOnly(agents: Agent[]): Agent[] {
+  return agents.filter((agent) => agent.state !== "config_only");
+}
+
 /// The columns, in the same order, that still declare at least one of `rows`.
 export function agentsWithRows(
   agents: Agent[],

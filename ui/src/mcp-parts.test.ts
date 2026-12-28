@@ -10,6 +10,7 @@ import {
   portTarget,
   rowShown,
   serverRows,
+  withoutConfigOnly,
 } from "./mcp-parts";
 import type { Agent, McpServer, Selection } from "./types";
 
@@ -159,6 +160,16 @@ describe("matrix columns", () => {
     expect(mcpColumnAgents([id, installed, configOnly, missing], servers).map((a) => a.id)).toEqual([
       "claude",
       "poolside",
+    ]);
+  });
+
+  it("drops config-only agents when the column filter is on", () => {
+    const id = agent("idle");
+    const installed = agent("claude");
+    const configOnly = agent("poolside", "config_only");
+    expect(withoutConfigOnly([id, installed, configOnly]).map((a) => a.id)).toEqual([
+      "idle",
+      "claude",
     ]);
   });
 
