@@ -814,8 +814,9 @@ mod tests {
     /// One scratch home with a FreeMilk integration whose URL carries a
     /// credential, a FreeMilk skill of its own and a hub skill it only reads:
     /// the row, its provenance, the skills and the redaction all come out of
-    /// one scan, and the token reaches nothing serialised.
-    #[cfg(target_os = "macos")]
+    /// one scan, and the token reaches nothing serialised. FreeMilk's registry
+    /// paths are macOS-only, so the overlay declares sources under plain home
+    /// paths; detection is covered by the registry's own detect test.
     #[test]
     fn a_whole_scan_reads_freemilk_integrations_and_skills_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
@@ -827,8 +828,15 @@ mod tests {
                 .unwrap_or(0)
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let integrations =
-            root.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        let config = crate::paths::with_home(&root, crate::config::dir);
+        std::fs::create_dir_all(&config).expect("the config directory");
+        std::fs::write(
+            config.join("registry.toml"),
+            "[[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n\
+             [[skills]]\npath = \"~/.freemilk/PCSkills\"\nowners = [\"freemilk\"]\n",
+        )
+        .expect("the overlay");
+        let integrations = root.join(".freemilk/integrations.json");
         std::fs::create_dir_all(integrations.parent().unwrap()).expect("the FreeMilk directory");
         std::fs::write(
             &integrations,
@@ -836,7 +844,7 @@ mod tests {
                  "kind": { "mcp": { "server": { "url": "https://user:sk-fixture-freemilk-11223344@mcp.example.invalid/mcp" } } } } ]"#,
         )
         .expect("the FreeMilk integrations file");
-        let own_skill = root.join("Library/Application Support/FreeMilk/PCSkills/demo");
+        let own_skill = root.join(".freemilk/PCSkills/demo");
         std::fs::create_dir_all(&own_skill).expect("the FreeMilk skill directory");
         std::fs::write(
             own_skill.join("SKILL.md"),
@@ -859,7 +867,6 @@ mod tests {
             .iter()
             .find(|agent| agent.id == "freemilk")
             .expect("the FreeMilk agent row");
-        assert_eq!(freemilk.state, InstallState::Installed);
         assert_eq!(freemilk.mcp_servers, Some(1));
         assert_eq!(freemilk.skills, 1, "the copy FreeMilk owns");
         assert_eq!(freemilk.skills_shared, 1, "the hub skill it only reads");
@@ -871,10 +878,7 @@ mod tests {
             .expect("the FreeMilk MCP row");
         assert_eq!(row.name, "Linear");
         assert!(!row.shared);
-        assert_eq!(
-            row.source.file,
-            "~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"
-        );
+        assert_eq!(row.source.file, "~/.freemilk/integrations.json");
         assert!(row.source.line.is_some());
         assert!(!row.writable);
         assert!(row.redacted.is_empty());
@@ -888,7 +892,7 @@ mod tests {
         assert!(
             demo.copies
                 .iter()
-                .any(|copy| copy.dir.contains("FreeMilk/PCSkills"))
+                .any(|copy| copy.dir.contains(".freemilk/PCSkills"))
         );
         let shared = snap
             .skills

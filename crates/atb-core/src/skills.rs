@@ -228,15 +228,22 @@ fn removable_copy(
 /// settings file that switches an installed copy off also switches off a skill
 /// the vendor ships, so a built-in needs the same answer.
 fn read_toggles(findings: &mut Vec<Finding>) -> BTreeMap<&'static str, ToggleSet> {
+    read_toggles_in(registry::SKILL_TOGGLE_SOURCES, findings)
+}
+
+/// The same read against a given source list: the registry's here, and a test's
+/// own, so a switch file whose registry path is scoped to another platform can
+/// still be read where the test runs.
+fn read_toggles_in(
+    sources: &[registry::SkillToggleSource],
+    findings: &mut Vec<Finding>,
+) -> BTreeMap<&'static str, ToggleSet> {
     // Settings files that switch a skill off for one app. An entry in that file
     // leaves the skill installed: only that app skips it, so the skill is marked
     // rather than dropped from the inventory. An app can name a shared skill it
     // does not own, so the setting follows the app, not the copy.
     let mut toggles: BTreeMap<&'static str, ToggleSet> = BTreeMap::new();
-    for source in registry::SKILL_TOGGLE_SOURCES
-        .iter()
-        .filter(|source| source.path.applies_here())
-    {
+    for source in sources.iter().filter(|source| source.path.applies_here()) {
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };

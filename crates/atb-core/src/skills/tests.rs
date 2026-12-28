@@ -171,14 +171,90 @@ fn builtin_children_read_a_category_folder_flat() {
     let _ = fs::remove_dir_all(&home);
 }
 
-/// FreeMilk's own switch file names one copy by its hub and path: the skill it
-/// switches off is marked for FreeMilk alone, Codex's copy stays installed, and
-/// the skill FreeMilk added for itself is its own switched-on copy.
-#[cfg(target_os = "macos")]
+/// FreeMilk keeps the skills the user added in its own directory, and reads the
+/// shared hub behind its switch: the first is its copy, the second only reaches
+/// it. FreeMilk's registry paths are macOS-only, so the overlay declares a
+/// source under a plain home path: the ownership and reader rules are the same
+/// code on every platform.
 #[test]
-fn a_freemilk_switch_off_marks_the_shared_skill_and_not_codex_s_copy() {
+fn a_freemilk_skill_is_owned_and_a_hub_skill_is_only_read() {
+    let home = std::env::temp_dir().join(format!("atb-skills-freemilk-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let config = crate::paths::with_home(&home, crate::config::dir);
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("registry.toml"),
+        "[[skills]]\npath = \"~/.freemilk/PCSkills\"\nowners = [\"freemilk\"]\n",
+    )
+    .unwrap();
+    write_skill(&home.join(".freemilk/PCSkills/demo"), "demo");
+    write_skill(&home.join(".agents/skills/shared-demo"), "shared-demo");
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        assert!(tables.problems().is_empty(), "{:?}", tables.problems());
+        let readout = read_all(&tables);
+        let demo = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "demo")
+            .expect("the FreeMilk skill");
+        assert_eq!(demo.owners, ["freemilk"]);
+        let copy = demo
+            .copies
+            .iter()
+            .find(|copy| copy.dir.contains(".freemilk/PCSkills"))
+            .expect("the PCSkills copy");
+        assert!(copy.dir.starts_with("~/"), "{}", copy.dir);
+
+        let shared = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "shared-demo")
+            .expect("the shared hub skill");
+        assert!(shared.agents.iter().any(|agent| agent == "freemilk"));
+        assert!(!shared.owners.iter().any(|agent| agent == "freemilk"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
+/// The two switch sources FreeMilk declares, under plain home paths so a test
+/// can read the same formats where its registry paths do not apply.
+fn freemilk_switch_sources() -> [registry::SkillToggleSource; 2] {
+    [
+        registry::SkillToggleSource {
+            path: crate::platform::common("~/.fixture/skills.json"),
+            agent: "freemilk",
+            key: "off",
+            format: registry::SkillToggleFormat::JsonOffPaths,
+            ignore_case: false,
+            label: "FreeMilk",
+        },
+        registry::SkillToggleSource {
+            path: crate::platform::common("~/.fixture/ai.milq.mobile.plist"),
+            agent: "freemilk",
+            key: "freemilk.skills.",
+            format: registry::SkillToggleFormat::PlistSwitches,
+            ignore_case: false,
+            label: "FreeMilk",
+        },
+    ]
+}
+
+/// FreeMilk's own switch file names one copy by its hub and path: the skill it
+/// switches off is marked for FreeMilk alone, Codex keeps its copy, another
+/// hub's copy of the same skill stays on, and a file in a shape this build
+/// cannot read is a finding rather than "all on".
+#[test]
+fn a_freemilk_off_id_marks_the_shared_skill_for_freemilk_only() {
     let home = std::env::temp_dir().join(format!("atb-skills-freemilk-off-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
+    let config = crate::paths::with_home(&home, crate::config::dir);
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("registry.toml"),
+        "[[skills]]\npath = \"~/.freemilk/PCSkills\"\nowners = [\"freemilk\"]\n",
+    )
+    .unwrap();
     write_skill(
         &home.join(".codex/skills/todoseq-tutorial"),
         "todoseq-tutorial",
@@ -187,76 +263,77 @@ fn a_freemilk_switch_off_marks_the_shared_skill_and_not_codex_s_copy() {
         &home.join(".agents/skills/todoseq-tutorial"),
         "todoseq-tutorial",
     );
-    write_skill(
-        &home.join("Library/Application Support/FreeMilk/PCSkills/tabletop"),
-        "tabletop",
-    );
-    let switches = home.join("Library/Application Support/FreeMilk/PCSkills/skills.json");
+    write_skill(&home.join(".freemilk/PCSkills/tabletop"), "tabletop");
+    fs::create_dir_all(home.join(".fixture")).unwrap();
+    let switches = home.join(".fixture/skills.json");
     fs::write(
         &switches,
         r#"{ "off" : [ "codex\/.codex\/skills\/todoseq-tutorial" ] }"#,
     )
     .unwrap();
 
-    crate::paths::with_home(&home, || {
-        let tables = registry::tables_in(&crate::config::dir());
-        let out = read_all(&tables);
-        let row = out
-            .skills
-            .iter()
-            .find(|skill| skill.name == "todoseq-tutorial")
-            .expect("the shared skill");
-        assert!(row.disabled_in.iter().any(|agent| agent == "freemilk"));
-        assert!(
-            !row.disabled_in.iter().any(|agent| agent == "codex"),
-            "the switch is FreeMilk's, not the owner's: {:?}",
-            row.disabled_in
-        );
-        let codex_copy = row
-            .copies
-            .iter()
-            .find(|copy| copy.dir == "~/.codex/skills/todoseq-tutorial")
-            .expect("the codex copy");
-        assert!(!codex_copy.disabled, "Codex still loads its own copy");
+    let read = |home: &Path| {
+        crate::paths::with_home(home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let mut findings = Vec::new();
+            let toggles = read_toggles_in(&freemilk_switch_sources(), &mut findings);
+            (read_scoped(&tables, None, &toggles, findings), toggles)
+        })
+    };
+    let (out, _) = read(&home);
+    let row = out
+        .skills
+        .iter()
+        .find(|skill| skill.name == "todoseq-tutorial")
+        .expect("the shared skill");
+    assert_eq!(row.disabled_in, ["freemilk"]);
+    let codex_copy = row
+        .copies
+        .iter()
+        .find(|copy| copy.dir == "~/.codex/skills/todoseq-tutorial")
+        .expect("the codex copy");
+    assert!(!codex_copy.disabled, "Codex still loads its own copy");
+    let hub_copy = row
+        .copies
+        .iter()
+        .find(|copy| copy.dir == "~/.agents/skills/todoseq-tutorial")
+        .expect("the hub copy");
+    assert!(
+        !hub_copy.disabled,
+        "the switch is FreeMilk's, not the owner's"
+    );
 
-        let added = out
-            .skills
-            .iter()
-            .find(|skill| skill.name == "tabletop")
-            .expect("the skill FreeMilk added");
-        assert_eq!(added.owners, ["freemilk"]);
-        assert!(added.disabled_in.is_empty());
-    });
+    let added = out
+        .skills
+        .iter()
+        .find(|skill| skill.name == "tabletop")
+        .expect("the skill FreeMilk added");
+    assert_eq!(added.owners, ["freemilk"]);
+    assert!(added.disabled_in.is_empty());
 
-    // A file in a shape this build cannot read is unknown, not "all on".
     fs::write(&switches, r#"{ "off" : "todoseq-tutorial" }"#).unwrap();
-    crate::paths::with_home(&home, || {
-        let tables = registry::tables_in(&crate::config::dir());
-        let out = read_all(&tables);
-        assert!(
-            out.findings.iter().any(|finding| {
-                finding.kind == FindingKind::ConfigUnrecognised
-                    && finding.detail.contains("skills.json")
-            }),
-            "{:?}",
-            out.findings
-        );
-        let row = out
-            .skills
-            .iter()
-            .find(|skill| skill.name == "todoseq-tutorial")
-            .expect("the shared skill");
-        assert!(row.disabled_in.is_empty());
-    });
+    let (out, _) = read(&home);
+    assert!(
+        out.findings.iter().any(|finding| {
+            finding.kind == FindingKind::ConfigUnrecognised
+                && finding.detail.contains("skills.json")
+        }),
+        "{:?}",
+        out.findings
+    );
+    let row = out
+        .skills
+        .iter()
+        .find(|skill| skill.name == "todoseq-tutorial")
+        .expect("the shared skill");
+    assert!(row.disabled_in.is_empty());
     let _ = fs::remove_dir_all(&home);
 }
 
-/// FreeMilk's whole-hub switch removes the directories it names: skills loaded
-/// only from `~/.codex/skills` or `~/.agents/skills` are off for FreeMilk, a
-/// skill `~/.claude/skills` also holds stays on, and an agent that does not
-/// read the Claude hub keeps its own copy loaded. Its sources and switches are
-/// macOS-only paths, so the test runs where they apply.
-#[cfg(target_os = "macos")]
+/// FreeMilk's whole-hub switch removes the directories it names: a skill only
+/// `~/.codex/skills` or `~/.agents/skills` holds is off for FreeMilk, a skill
+/// `~/.claude/skills` also holds stays on, and the owner's copy is never
+/// stamped.
 #[test]
 fn a_freemilk_hub_switch_removes_only_that_hub() {
     let home = std::env::temp_dir().join(format!("atb-skills-freemilk-hub-{}", std::process::id()));
@@ -266,10 +343,9 @@ fn a_freemilk_hub_switch_removes_only_that_hub() {
     write_skill(&home.join(".agents/skills/hub-only"), "hub-only");
     write_skill(&home.join(".agents/skills/both"), "both");
     write_skill(&home.join(".claude/skills/both"), "both");
-    let preferences = home.join("Library/Preferences");
-    fs::create_dir_all(&preferences).unwrap();
+    fs::create_dir_all(home.join(".fixture")).unwrap();
     fs::write(
-        preferences.join("ai.milq.mobile.plist"),
+        home.join(".fixture/ai.milq.mobile.plist"),
         crate::plist::test_plist(&[
             (
                 "freemilk.skills.usesCodexSkills",
@@ -285,7 +361,9 @@ fn a_freemilk_hub_switch_removes_only_that_hub() {
 
     crate::paths::with_home(&home, || {
         let tables = registry::tables_in(&crate::config::dir());
-        let out = read_all(&tables);
+        let mut findings = Vec::new();
+        let toggles = read_toggles_in(&freemilk_switch_sources(), &mut findings);
+        let out = read_scoped(&tables, None, &toggles, findings);
         let row = |name: &str| {
             out.skills
                 .iter()
@@ -323,46 +401,6 @@ fn a_freemilk_hub_switch_removes_only_that_hub() {
             !hub_copy.disabled,
             "the switch is FreeMilk's, not the owner's"
         );
-    });
-    let _ = fs::remove_dir_all(&home);
-}
-
-/// FreeMilk keeps the skills the user added in its own directory, and reads
-/// the shared hub behind its switch: the first is its copy, the second only
-/// reaches it.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_freemilk_skill_is_owned_and_a_hub_skill_is_only_read() {
-    let home = std::env::temp_dir().join(format!("atb-skills-freemilk-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&home);
-    write_skill(
-        &home.join("Library/Application Support/FreeMilk/PCSkills/demo"),
-        "demo",
-    );
-    write_skill(&home.join(".agents/skills/shared-demo"), "shared-demo");
-    crate::paths::with_home(&home, || {
-        let tables = registry::tables_in(&crate::config::dir());
-        let readout = read_all(&tables);
-        let demo = readout
-            .skills
-            .iter()
-            .find(|skill| skill.name == "demo")
-            .expect("the FreeMilk skill");
-        assert!(demo.owners.iter().any(|agent| agent == "freemilk"));
-        let copy = demo
-            .copies
-            .iter()
-            .find(|copy| copy.dir.contains("FreeMilk/PCSkills"))
-            .expect("the PCSkills copy");
-        assert!(copy.dir.starts_with("~/"), "{}", copy.dir);
-
-        let shared = readout
-            .skills
-            .iter()
-            .find(|skill| skill.name == "shared-demo")
-            .expect("the shared hub skill");
-        assert!(shared.agents.iter().any(|agent| agent == "freemilk"));
-        assert!(!shared.owners.iter().any(|agent| agent == "freemilk"));
     });
     let _ = fs::remove_dir_all(&home);
 }

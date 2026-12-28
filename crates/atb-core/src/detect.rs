@@ -269,6 +269,77 @@ pub fn detect_all(tables: &registry::Merged, usage: Option<&UsageState>) -> Vec<
 mod tests {
     use super::*;
 
+    /// FreeMilk is a Mac Catalyst app with no CLI: its bundle and its data
+    /// directory are the macOS signals, and neither installs it on Linux or
+    /// Windows, where its paths do not apply. The same scratch home is used for
+    /// every platform, so the scoping is what the test measures.
+    #[test]
+    fn freemilk_is_a_macos_desktop_install_and_absent_elsewhere() {
+        let home = std::env::temp_dir().join(format!("atb-detect-freemilk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let data = home.join("Library/Application Support/FreeMilk");
+        std::fs::create_dir_all(&data).unwrap();
+        let apps = home.join("apps");
+        let bundle = apps.join("FreeMilk.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>FreeMilk</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/FreeMilk"), "").unwrap();
+
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let def = registry::agent("freemilk").expect("freemilk is a registry agent");
+        crate::paths::with_home(&home, || {
+            let surface = |agent: &Agent| {
+                agent
+                    .surfaces
+                    .iter()
+                    .find(|surface| surface.surface == Surface::Desktop)
+                    .cloned()
+                    .expect("a desktop surface")
+            };
+
+            let mac = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(mac.state, InstallState::Installed);
+            let mac_surface = surface(&mac);
+            assert!(
+                mac_surface
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("FreeMilk.app"))
+            );
+            assert!(
+                mac_surface
+                    .binary
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("MacOS/FreeMilk"))
+            );
+
+            // The same bundle and data directory on another platform: the row
+            // declares macOS only, so neither signal applies there.
+            for os in [Os::Linux, Os::Windows] {
+                let other = detect_in(&def, None, &catalog, &apps, os);
+                assert_eq!(
+                    other.state,
+                    InstallState::NotFound,
+                    "freemilk installs nothing on {}",
+                    os.label()
+                );
+                assert_eq!(surface(&other).state, InstallState::NotFound);
+            }
+        });
+
+        // The data directory alone is the config-only state on macOS.
+        std::fs::remove_dir_all(&bundle).unwrap();
+        crate::paths::with_home(&home, || {
+            let mac = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(mac.state, InstallState::ConfigOnly);
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// A desktop entry is the Linux install signal: one verified entry makes the
     /// desktop surface installed even though no `.app` bundle exists.
     #[test]

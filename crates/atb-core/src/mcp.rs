@@ -1197,15 +1197,21 @@ cody.mcpServers {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// A scan reads only the running platform's path, so the FreeMilk test runs
-    /// where its source does.
-    #[cfg(target_os = "macos")]
+    /// FreeMilk's registry path is macOS-only, so the overlay declares a source
+    /// in the FreeMilk format under a plain home path: the read, the row and its
+    /// provenance are the same code on every platform.
     #[test]
-    fn freemilk_integrations_are_read_from_pc_integrations() {
+    fn freemilk_integrations_are_read_from_the_declared_source() {
         let home = std::env::temp_dir().join(format!("atb-mcp-freemilk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        let path =
-            home.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        let config = crate::paths::with_home(&home, crate::config::dir);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("registry.toml"),
+            "[[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n",
+        )
+        .unwrap();
+        let path = home.join(".freemilk/integrations.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             &path,
@@ -1219,6 +1225,7 @@ cody.mcpServers {
         .unwrap();
         crate::paths::with_home(&home, || {
             let tables = registry::tables_in(&crate::config::dir());
+            assert!(tables.problems().is_empty(), "{:?}", tables.problems());
             let out = read_all(&tables);
             assert_eq!(out.own_count("freemilk"), Some(1));
             let row = out
@@ -1228,10 +1235,7 @@ cody.mcpServers {
                 .expect("the FreeMilk server");
             assert_eq!(row.name, "Linear");
             assert_eq!(row.url.as_deref(), Some("https://mcp.linear.app/mcp"));
-            assert_eq!(
-                row.source.file,
-                "~/Library/Application Support/FreeMilk/PCIntegrations/integrations.json"
-            );
+            assert_eq!(row.source.file, "~/.freemilk/integrations.json");
             assert!(row.source.line.is_some());
             assert!(!row.writable, "the integrations list is read-only");
             assert!(row.redacted.is_empty());
@@ -1241,14 +1245,19 @@ cody.mcpServers {
 
     /// A file that is not the list FreeMilk writes is unknown, not empty, and
     /// names the path the user can open.
-    #[cfg(target_os = "macos")]
     #[test]
     fn freemilk_wrong_shape_is_unrecognised_and_unknown() {
         let home =
             std::env::temp_dir().join(format!("atb-mcp-freemilk-shape-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        let path =
-            home.join("Library/Application Support/FreeMilk/PCIntegrations/integrations.json");
+        let config = crate::paths::with_home(&home, crate::config::dir);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("registry.toml"),
+            "[[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n",
+        )
+        .unwrap();
+        let path = home.join(".freemilk/integrations.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{ "not": "a list" }"#).unwrap();
         crate::paths::with_home(&home, || {
