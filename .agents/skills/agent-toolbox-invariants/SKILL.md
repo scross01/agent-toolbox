@@ -2,7 +2,7 @@
 name: agent-toolbox-invariants
 description: "Use when implementing or changing Agent Toolbox (the `atb` CLI and Tauri desktop app): the scanner, agent registry, MCP matrix, skills matrix, severity findings, config writes, or the Agents View usage panel. Encodes the project's binding invariants from PRODUCT.md decisions D1/D2 and the DESIGN.md vocabulary, so new code cannot quietly reopen a settled decision, leak a secret, or write a config file it does not own."
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # Agent Toolbox invariants
@@ -38,24 +38,33 @@ stop and ask. Never edit a decision to make code fit.
 
 ### 2. Never open the Agents View database
 
-- Use its HTTP API (`/api/v1/agents`, `/api/v1/analytics/*`) or
-  `agentsview … --json`. Never `~/.agentsview/sessions.db`.
-- Keep the reason in view while coding: 1.8 GB, a live WAL, a writable daemon that
-  already owns it, and an internal schema with no compatibility promise (its usage
-  cache has shipped v1 → v24).
+- Use its HTTP API (`/api/ping`, `/api/v1/agents?include_one_shot=1`,
+  `/api/v1/usage/summary`, with `/api/v1/analytics/summary` as the older
+  fallback) or `agentsview … --json`. Never `~/.agentsview/sessions.db`.
+- Keep the reason in view while coding: a large live WAL-backed database, a
+  writable daemon that already owns it, and an internal schema with no
+  compatibility promise (the on-disk usage cache has revised its schema
+  repeatedly).
 - Probing is passive: `/api/ping` only. Starting its daemon is an explicit user
   action (`--start-daemon`, or the panel's `Start Agents View`) — never on scan,
   never on page load, never to make a panel look complete.
 - Read its `auth_token` at call time into memory, use it for that request, drop it.
   It must not reach app state, logs, exports, error reports or the undo journal.
-- Four causes, four messages: not installed / daemon not running / token rejected /
-  API version not understood. Never collapse them into one.
+- Four causes, four messages (the `UsageCause` enum): not installed / daemon not
+  running / token rejected / API version not understood. Never collapse them
+  into one.
 
 ### 3. Unknown is not zero
 
 Render `—` and "unknown", never `0`. This applies to Usage counts, unreadable
-configs, and any agent whose sources could not be parsed. An unparsed config is a
-`blocker` finding with a path and a parse error — never an empty server list.
+configs, and any agent whose sources could not be parsed. A vendor config that
+cannot be parsed or read is a `blocker` finding (`ConfigUnparseable`,
+`ConfigUnreadable`, `ConfigUnrecognised`) with a path and an error — never an
+empty server list. The user's own `registry.toml` overlay is the exception:
+`RegistryUnparseable` / `RegistryEntryRefused` are `attention`, because the
+built-in tables still stand. An encrypted or opaque store is kept unknown with a
+probe naming it; it is never opened, never given a zero count, and (unlike a
+malformed plaintext file) raises no parse finding.
 
 ### 4. The vendor's file is the only truth
 
@@ -102,9 +111,10 @@ and do not silently edit it.
 
 ## Delegation table
 
-Prefer the vendor. Confirm each command against `<tool> --help` when you wire it:
-this table is a hypothesis until then, and a wrong command is worse than no
-delegation.
+Prefer the vendor. The registry's `vendor_mcp_cli` field (read via
+`registry::vendor_mcp_cli(id)`) names the binary that owns an MCP verb when one
+exists. Confirm each command against `<tool> --help` when you wire it: this table
+is a hypothesis until then, and a wrong command is worse than no delegation.
 
 | Verb | Owner | Notes |
 |---|---|---|
