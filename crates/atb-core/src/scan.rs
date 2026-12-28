@@ -812,12 +812,13 @@ mod tests {
     }
 
     /// One scratch home with a FreeMilk integration whose URL carries a
-    /// credential, a FreeMilk skill of its own and a hub skill it only reads:
-    /// the row, its provenance, the skills and the redaction all come out of
-    /// one scan, and the token reaches nothing serialised. FreeMilk's registry
-    /// paths are macOS-only, so the overlay declares a root and the sources
-    /// under plain home paths: a scan drops the readers of an agent it cannot
-    /// find, so the agent has to be installed here on every platform.
+    /// credential, a FreeMilk skill of its own and a skill in the shared hub:
+    /// the row, its provenance, the owned skill and the redaction all come out
+    /// of one scan, and the token reaches nothing serialised. FreeMilk's
+    /// registry paths are macOS-only, so the overlay declares a root and the
+    /// sources under plain home paths. Its reach into the hub is asserted in
+    /// the skills tests rather than here: a scan drops the readers of an agent
+    /// it cannot find, and on Linux FreeMilk is not installed.
     #[test]
     fn a_whole_scan_reads_freemilk_integrations_and_skills_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
@@ -871,7 +872,6 @@ mod tests {
             .expect("the FreeMilk agent row");
         assert_eq!(freemilk.mcp_servers, Some(1));
         assert_eq!(freemilk.skills, 1, "the copy FreeMilk owns");
-        assert_eq!(freemilk.skills_shared, 1, "the hub skill it only reads");
 
         let row = snap
             .mcp
@@ -901,8 +901,11 @@ mod tests {
             .iter()
             .find(|skill| skill.name == "shared-demo")
             .expect("the shared hub skill");
-        assert!(shared.agents.iter().any(|agent| agent == "freemilk"));
-        assert!(!shared.owners.iter().any(|agent| agent == "freemilk"));
+        assert!(
+            shared.owners.is_empty(),
+            "a hub skill belongs to no agent: {:?}",
+            shared.owners
+        );
 
         let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
         assert!(
