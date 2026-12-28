@@ -815,8 +815,9 @@ mod tests {
     /// credential, a FreeMilk skill of its own and a hub skill it only reads:
     /// the row, its provenance, the skills and the redaction all come out of
     /// one scan, and the token reaches nothing serialised. FreeMilk's registry
-    /// paths are macOS-only, so the overlay declares sources under plain home
-    /// paths; detection is covered by the registry's own detect test.
+    /// paths are macOS-only, so the overlay declares a root and the sources
+    /// under plain home paths: a scan drops the readers of an agent it cannot
+    /// find, so the agent has to be installed here on every platform.
     #[test]
     fn a_whole_scan_reads_freemilk_integrations_and_skills_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
@@ -832,7 +833,8 @@ mod tests {
         std::fs::create_dir_all(&config).expect("the config directory");
         std::fs::write(
             config.join("registry.toml"),
-            "[[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n\
+            "[[agents]]\nid = \"freemilk\"\nname = \"FreeMilk\"\nroots = [\"~/.freemilk\"]\n\
+             [[mcp]]\npath = \"~/.freemilk/integrations.json\"\nformat = \"freemilk_json\"\nkey = \"\"\nowners = [\"freemilk\"]\n\
              [[skills]]\npath = \"~/.freemilk/PCSkills\"\nowners = [\"freemilk\"]\n",
         )
         .expect("the overlay");
