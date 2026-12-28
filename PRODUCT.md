@@ -115,6 +115,10 @@ state of *installed*, *config only*, or *not found*.
 
 **MCP.** A matrix of servers by agent over a unified shape: `command`/`args`/
 `env`, `url`/`headers`, and transport, normalised from each vendor's format.
+Rows are grouped by server identity — the normalised endpoint for a remote
+server, or the launch command and package for a stdio server. Declared names
+are per-agent labels, shown as aliases, and same-named servers with different
+identities stay separate rows.
 Secrets are detected and redacted by default, and the finding says which file
 holds the plaintext. Most vendors declare servers in a config file; Cherry
 Studio and Nod keep them in an application database, so those rows are read-only.
