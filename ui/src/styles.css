@@ -1706,6 +1706,25 @@ table.jack tbody tr.rowsel:hover th.name {
   color: var(--ink);
 }
 
+/* The entry name and mark carry the agent's install state, as on the MCP
+   matrix: installed is green, config only is amber. The residual dim stays
+   below these, because a residual has no usable config to act on. */
+.provideragent.state-installed .agentmark,
+.provideragent.state-installed > span {
+  color: var(--lamp-ok);
+}
+
+.provideragent.state-config_only .agentmark,
+.provideragent.state-config_only > span {
+  color: var(--lamp-attention);
+}
+
+.provideragent.residual,
+.provideragent.residual .agentmark,
+.provideragent.residual > span {
+  color: var(--ink-faint);
+}
+
 .chiprow {
   display: flex;
   align-items: center;

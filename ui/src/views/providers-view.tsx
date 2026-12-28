@@ -87,6 +87,10 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
     () => new Map(snapshot.agents.map((agent) => [agent.id, agent.name])),
     [snapshot.agents],
   );
+  const states = useMemo(
+    () => new Map(snapshot.agents.map((agent) => [agent.id, agent.state])),
+    [snapshot.agents],
+  );
   const agentName = useCallback((id: string) => names.get(id) ?? id, [names]);
 
   const rows = useMemo(() => {
@@ -235,10 +239,11 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                             })
                             .map((id) => {
                               const residual = isResidual(provider, id);
+                              const state = states.get(id);
                               return (
                                 <span
                                   key={id}
-                                  className={`provideragent${residual ? " residual" : ""}`}
+                                  className={`provideragent${state ? ` state-${state}` : ""}${residual ? " residual" : ""}`}
                                 >
                                   <button
                                     type="button"
