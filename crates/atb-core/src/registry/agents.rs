@@ -673,7 +673,13 @@ pub const HARNESSES: &[Harness] = &[
         desktop_roots: &[],
         vendor_mcp_cli: None,
         usage_aliases: &[],
-        mcp_owned: &[],
+        mcp_owned: &[McpSource {
+            path: unix("~/.config/poolside/settings.yaml"),
+            format: McpFormat::Yaml,
+            key: "mcp_servers",
+            owners: &["poolside"],
+            label: "Poolside",
+        }],
         skill_owned: &[SkillSource {
             path: unix("~/.config/poolside/skills"),
             owners: &["poolside"],

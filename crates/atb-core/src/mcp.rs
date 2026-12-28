@@ -880,6 +880,147 @@ cody.mcpServers {
     }
 
     #[test]
+    fn poolside_settings_reads_stdio_and_transport_servers_and_redacts_a_secret() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-poolside-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".config/poolside")).unwrap();
+        std::fs::write(
+            home.join(".config/poolside/settings.yaml"),
+            r#"mcp_servers:
+  filesystem:
+    command: node
+    args:
+      - server.js
+    env:
+      NODE_ENV: production
+  remote:
+    transport:
+      type: http
+      url: https://mcp.example.com/mcp
+      headers:
+        - "Authorization: Bearer ctx7sk-fixture-poolside-token-99887766"
+        - "X-Workspace: docs"
+  off:
+    command: npx
+    disabled: true
+"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            assert_eq!(out.own_count("poolside"), Some(3));
+            let rows: Vec<&McpServer> = out
+                .servers
+                .iter()
+                .filter(|server| server.agent == "poolside")
+                .collect();
+            assert_eq!(rows.len(), 3, "{:?}", out.servers);
+            assert!(
+                rows.iter()
+                    .all(|row| row.source.file == "~/.config/poolside/settings.yaml")
+            );
+            let filesystem = rows
+                .iter()
+                .find(|row| row.name == "filesystem")
+                .expect("the filesystem row");
+            assert_eq!(filesystem.command.as_deref(), Some("node"));
+            assert_eq!(filesystem.args, ["server.js"]);
+            assert_eq!(
+                filesystem.env.get("NODE_ENV").map(String::as_str),
+                Some("production")
+            );
+            assert_eq!(filesystem.transport, Transport::Stdio);
+            let remote = rows
+                .iter()
+                .find(|row| row.name == "remote")
+                .expect("the remote row");
+            assert_eq!(remote.transport, Transport::Http);
+            assert_eq!(remote.url.as_deref(), Some("https://mcp.example.com/mcp"));
+            assert_eq!(
+                remote.headers.get("X-Workspace").map(String::as_str),
+                Some("docs")
+            );
+            assert_eq!(
+                remote.headers.get("Authorization").map(String::as_str),
+                Some(secrets::REDACTED)
+            );
+            let off = rows
+                .iter()
+                .find(|row| row.name == "off")
+                .expect("the disabled row");
+            assert!(!off.enabled);
+            let secret_findings: Vec<&Finding> = out
+                .findings
+                .iter()
+                .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+                .collect();
+            assert_eq!(secret_findings.len(), 1, "{:?}", out.findings);
+            assert_eq!(secret_findings[0].severity, crate::model::Severity::Blocker);
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("ctx7sk-fixture-poolside-token-99887766"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn poolside_malformed_transport_is_unrecognised_and_unknown() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-poolside-bad-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".config/poolside")).unwrap();
+        std::fs::write(
+            home.join(".config/poolside/settings.yaml"),
+            r#"mcp_servers:
+  broken:
+    transport:
+      type: http
+  leaky:
+    transport:
+      type: http
+      url: https://mcp.example.com/mcp
+      headers: "Authorization: Bearer ctx7sk-fixture-poolside-bad-99887766"
+"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let finding = out
+                .findings
+                .iter()
+                .find(|finding| finding.kind == FindingKind::ConfigUnrecognised)
+                .unwrap_or_else(|| panic!("an unrecognised-shape finding: {:?}", out.findings));
+            assert!(finding.detail.contains("broken"), "{}", finding.detail);
+            assert!(
+                finding.detail.contains("`transport.headers`"),
+                "{}",
+                finding.detail
+            );
+            assert!(out.unknown.iter().any(|id| id == "poolside"));
+            assert_eq!(out.own_count("poolside"), None);
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("ctx7sk-fixture-poolside-bad-99887766"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn t3_settings_reads_transport_and_flat_servers_and_redacts_a_secret() {
         let home = std::env::temp_dir().join(format!("atb-mcp-t3-stdio-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);

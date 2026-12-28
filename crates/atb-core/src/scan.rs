@@ -1328,6 +1328,9 @@ cody.mcpServers {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".copilot")).expect("copilot dir");
+        // Canonicalise so a symlinked temp root (`/var` → `/private/var` on
+        // macOS) matches the canonical paths real skill copies carry.
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
         std::fs::write(
             root.join(".copilot/mcp-config.json"),
             r#"{"mcpServers":{"context7":{"url":"https://context7.example.invalid/mcp","headers":{"Authorization":"Bearer sk-test-copilot-mcp"}}}}"#,

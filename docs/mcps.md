@@ -103,6 +103,7 @@ syntax only for a HIGH row.
 | Kimi Code | `~/.kimi-code/mcp.json`, `~/.kimi/mcp.json` | `env`/`headers` values; OAuth via `/mcp-config login` | LOW (no reference syntax documented) |
 | OpenCode / Kilo / MiMoCode | main JSON config `mcp` (V1) / `mcp.servers` (V2) | `{env:NAME}` substitution; `auth.json` is the separate credential store | HIGH |
 | Hermes Agent | `~/.hermes/config.yaml` | `${VAR}` from env/`.env`; `hermes mcp add` writes the bearer value to `~/.hermes/.env` and a reference in config | HIGH |
+| Poolside | `~/.config/poolside/settings.yaml` `mcp_servers` env/headers | env/header values; no reference syntax documented | LOW |
 | Pi | `~/.pi/agent/mcp.json` | `${VAR}` in env/header values; OAuth | HIGH |
 | Oh-My-Pi | `~/.omp/agent/mcp.json` | env/header references inferred from the schema; OAuth | LOW |
 | Jan | `<Jan data>/mcp_config.json` | OAuth tokens in `mcp_oauth.json`, 0600, beside it | HIGH |
@@ -190,7 +191,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |
 | paseo | none: Paseo hosts other agents (their own MCP files keep their owners) and `daemon.mcpServer` makes Paseo an MCP server for outside clients | — | none documented | [docs](https://paseo.sh/docs/mcp) |
 | pi | `~/.pi/agent/mcp.json` → `mcpServers` | same | match | [docs](https://docs.pi.dev/latest/mcp) |
-| poolside | `~/.config/poolside/settings.yaml` → `mcp_servers` | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
+| poolside | `~/.config/poolside/settings.yaml` → `mcp_servers`; stdio fields at the entry level, remote `transport: {type, url, headers}` (headers are a `Name: value` list) | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
 | qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |
 | qwen | `~/.qwen/settings.json` → `mcpServers` | same | match | [docs](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) |
 | raycast | none readable: MCP servers live in Raycast's encrypted `main.db` (`mcp_servers` table) | the store path is probed; nothing is read | missing: the app store is encrypted and not read, so the count is unknown, never zero | [docs](https://manual.raycast.com/ai/model-context-protocol) |

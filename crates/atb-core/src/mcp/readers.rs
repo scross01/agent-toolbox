@@ -1093,12 +1093,111 @@ pub(super) fn read_yaml(raw: &str, key: &str) -> Result<Read, String> {
                 .push(format!("`{name}` is not a mapping of server settings"));
             continue;
         }
-        let mut entry = entry_from_json(settings);
+        let Some(mut entry) = entry_from_yaml(settings, name, &mut read.unrecognised) else {
+            continue;
+        };
         entry.span = yaml_entry_span(&located, key, name);
         read.rows.push((name.clone(), entry));
         note_env_shape(&mut read, name, settings, &["env", "environment", "envs"]);
     }
     Ok(read)
+}
+
+/// A YAML server entry. Poolside keeps stdio fields at the entry level and
+/// remote connections under `transport: {type: http|sse, url, headers}`, where
+/// `headers` is a list of `"Name: value"` strings rather than a mapping.
+/// Hermes spells the transport as a scalar name (`transport: sse`) instead.
+fn entry_from_yaml(
+    value: &serde_json::Value,
+    name: &str,
+    unrecognised: &mut Vec<String>,
+) -> Option<Entry> {
+    let mut entry = entry_from_json(value);
+    let Some(transport) = value.get("transport") else {
+        return Some(entry);
+    };
+    if let Some(kind) = transport.as_str() {
+        let parsed = match kind {
+            "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
+            "sse" => Some(Transport::Sse),
+            "stdio" | "local" => Some(Transport::Stdio),
+            _ => None,
+        };
+        let Some(parsed) = parsed else {
+            unrecognised.push(format!(
+                "`{name}`: transport type `{kind}` is not http, sse or stdio"
+            ));
+            return None;
+        };
+        entry.transport = Some(parsed);
+        return Some(entry);
+    }
+    let Some(transport) = transport.as_object() else {
+        unrecognised.push(format!(
+            "`{name}`: `transport` is neither a transport name nor a mapping"
+        ));
+        return None;
+    };
+    let Some(kind) = transport.get("type").and_then(Value::as_str) else {
+        unrecognised.push(format!("`{name}`: `transport` has no `type`"));
+        return None;
+    };
+    entry.transport = match kind {
+        "http" | "streamable-http" | "streamable_http" => Some(Transport::Http),
+        "sse" => Some(Transport::Sse),
+        _ => {
+            unrecognised.push(format!(
+                "`{name}`: transport type `{kind}` is not http or sse"
+            ));
+            return None;
+        }
+    };
+    match transport.get("url") {
+        Some(Value::String(url)) if !url.is_empty() => entry.url = Some(url.clone()),
+        _ => {
+            unrecognised.push(format!("`{name}`: `transport` has no `url` string"));
+            return None;
+        }
+    }
+    if let Some(headers) = transport.get("headers") {
+        match headers {
+            Value::Object(map) => {
+                for (header, value) in map {
+                    entry.headers.insert(header.clone(), json_scalar(value));
+                }
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    let Some(line) = item.as_str() else {
+                        unrecognised.push(format!(
+                            "`{name}`: `transport.headers[{index}]` is not a `Name: value` string"
+                        ));
+                        continue;
+                    };
+                    let Some((header, value)) = line.split_once(':') else {
+                        unrecognised.push(format!(
+                            "`{name}`: `transport.headers[{index}]` is not a `Name: value` string"
+                        ));
+                        continue;
+                    };
+                    let header = header.trim();
+                    if header.is_empty() {
+                        unrecognised.push(format!(
+                            "`{name}`: `transport.headers[{index}]` names no header"
+                        ));
+                        continue;
+                    }
+                    entry
+                        .headers
+                        .insert(header.to_string(), value.trim().to_string());
+                }
+            }
+            _ => unrecognised.push(format!(
+                "`{name}`: `transport.headers` is not a list of headers"
+            )),
+        }
+    }
+    Some(entry)
 }
 
 /// Some vendors declare servers as a sequence whose entries name themselves
@@ -1873,6 +1972,136 @@ mod tests {
                 .any(|message| message.contains("not a list of integrations"))
         );
         assert!(read_freemilk_json("[", "").is_err());
+    }
+
+    #[test]
+    fn read_yaml_reads_poolside_transport_and_header_list() {
+        let raw = r#"mcp_servers:
+  filesystem:
+    command: node
+    args:
+      - /path/to/filesystem-server.js
+    env:
+      NODE_ENV: production
+    disabled: true
+  notion:
+    transport:
+      type: http
+      url: https://mcp.notion.com/mcp
+      headers:
+        - "Authorization: Bearer ${NOTION_TOKEN}"
+        - "X-Workspace: docs"
+  events:
+    transport:
+      type: sse
+      url: https://events.example.com/sse
+      headers:
+        X-Trace: trace
+  legacy-sse:
+    transport: sse
+    url: https://legacy.example.com/sse
+    headers:
+      Authorization: Bearer ${LEGACY_TOKEN}
+"#;
+        let read = read_yaml(raw, "mcp_servers").expect("valid YAML");
+        assert!(read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+        assert_eq!(read.rows.len(), 4);
+        let by_name = |name: &str| {
+            read.rows
+                .iter()
+                .find(|(row, _)| row == name)
+                .map(|(_, entry)| entry)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let filesystem = by_name("filesystem");
+        assert_eq!(filesystem.command.as_deref(), Some("node"));
+        assert_eq!(filesystem.args, ["/path/to/filesystem-server.js"]);
+        assert_eq!(
+            filesystem.env.get("NODE_ENV").map(String::as_str),
+            Some("production")
+        );
+        assert!(!filesystem.enabled);
+        let notion = by_name("notion");
+        assert_eq!(notion.url.as_deref(), Some("https://mcp.notion.com/mcp"));
+        assert_eq!(notion.transport, Some(Transport::Http));
+        assert_eq!(
+            notion.headers.get("Authorization").map(String::as_str),
+            Some("Bearer ${NOTION_TOKEN}")
+        );
+        assert_eq!(
+            notion.headers.get("X-Workspace").map(String::as_str),
+            Some("docs")
+        );
+        let events = by_name("events");
+        assert_eq!(events.transport, Some(Transport::Sse));
+        assert_eq!(
+            events.url.as_deref(),
+            Some("https://events.example.com/sse")
+        );
+        assert_eq!(
+            events.headers.get("X-Trace").map(String::as_str),
+            Some("trace")
+        );
+        let legacy = by_name("legacy-sse");
+        assert_eq!(legacy.transport, Some(Transport::Sse));
+        assert_eq!(
+            legacy.url.as_deref(),
+            Some("https://legacy.example.com/sse")
+        );
+        assert_eq!(
+            legacy.headers.get("Authorization").map(String::as_str),
+            Some("Bearer ${LEGACY_TOKEN}")
+        );
+
+        let wrong = "mcp_servers:
+  bad-transport:
+    transport: 42
+  bad-scalar:
+    transport: websocket
+    url: https://example.com
+  bad-type:
+    transport:
+      type: websocket
+      url: https://example.com
+  bad-url:
+    transport:
+      type: http
+  bad-header:
+    transport:
+      type: http
+      url: https://example.com
+      headers:
+        - no-colon
+";
+        let read = read_yaml(wrong, "mcp_servers").expect("valid YAML");
+        assert_eq!(read.unrecognised.len(), 5, "{:?}", read.unrecognised);
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("bad-transport")
+                    && message.contains("`transport`"))
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("bad-scalar") && message.contains("websocket"))
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("bad-type") && message.contains("websocket"))
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("bad-url") && message.contains("`url`"))
+        );
+        assert!(
+            read.unrecognised
+                .iter()
+                .any(|message| message.contains("bad-header")
+                    && message.contains("`transport.headers[0]`"))
+        );
     }
 
     #[test]

@@ -298,6 +298,7 @@ fn samples_agree_with_the_named_sources() {
     assert_eq!(opaque.cells[7], "read-only");
     assert!(mcps_doc.contains("main.db"));
 
-    let unknown = by_id.get("poolside").expect("poolside row");
-    assert_eq!(unknown.cells[2], "unknown");
+    let poolside = by_id.get("poolside").expect("poolside row");
+    assert_eq!(poolside.cells[2], "supported");
+    assert_eq!(poolside.cells[7], "read-only");
 }
