@@ -12,7 +12,11 @@ use crate::platform::{common, linux, macos, unix, windows};
 ///
 /// A catalog walk may descend into a vendor's hidden `.system` folder; those
 /// skills are read as built-in and never counted as installed copies (see
-/// `BUILTIN_SKILL_SOURCES`).
+/// `BUILTIN_SKILL_SOURCES`). Every other hidden folder in a catalog is
+/// skipped, and flat sources are not filtered: Hermes keeps archived skill
+/// versions under `.archive/` (including its macOS, Linux and Windows
+/// variants) beside `.curator_backups/`, `.hub/` and `.locks/`, none of which
+/// are active skills.
 pub(super) const CATALOG_SKILL_SOURCES: &[&str] = &[
     "~/.augure/skills",
     "~/.augure-desktop/skills",

@@ -440,6 +440,71 @@ fn a_vendors_system_folder_is_builtin_not_installed() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// Hermes archives old skill versions under `.archive/` inside its catalog,
+/// one folder per archived name, including the cross-OS variants
+/// (`macos-system-diagnostics`, `windows-system-diagnostics`). An archived
+/// copy is not active and must not be counted as an installed copy.
+///
+/// Hermes is a Unix-only source, so the scan cannot see it on Windows.
+#[cfg(unix)]
+#[test]
+fn a_catalogs_hidden_archive_is_not_an_installed_copy() {
+    let home = std::env::temp_dir().join(format!("atb-skills-archive-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(
+        &home.join(".hermes/skills/macos-system-diagnostics"),
+        "macos-system-diagnostics",
+    );
+    write_skill(
+        &home.join(".hermes/skills/.archive/macos-system-diagnostics"),
+        "macos-system-diagnostics",
+    );
+    write_skill(
+        &home.join(".hermes/skills/.archive/windows-system-diagnostics"),
+        "windows-system-diagnostics",
+    );
+    write_skill(
+        &home.join(".hermes/skills/.curator_backups/old-copy"),
+        "old-copy",
+    );
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        let installed = read_all(&tables);
+        let active = installed
+            .skills
+            .iter()
+            .find(|skill| skill.name == "macos-system-diagnostics")
+            .expect("the active copy is reported");
+        assert_eq!(
+            active.copies.len(),
+            1,
+            "the archived copy is not a second copy"
+        );
+        assert!(
+            Path::new(&active.copies[0].dir).ends_with("skills/macos-system-diagnostics"),
+            "the active copy sits at the top level, not in a hidden folder"
+        );
+        for archived in ["windows-system-diagnostics", "old-copy"] {
+            assert!(
+                !installed.skills.iter().any(|skill| skill.name == archived),
+                "{archived} is archived, not installed"
+            );
+        }
+        assert!(
+            !installed
+                .skills
+                .iter()
+                .any(|skill| skill.copies.iter().any(|copy| {
+                    Path::new(&copy.dir).components().any(|part| {
+                        part.as_os_str() == ".archive" || part.as_os_str() == ".curator_backups"
+                    })
+                })),
+            "no copy comes from a hidden metadata folder"
+        );
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// Augure's libraries are category folders, not one directory per skill.
 #[test]
 fn a_catalog_reads_category_folders_but_not_skill_resources() {
@@ -472,6 +537,14 @@ fn a_catalog_reads_category_folders_but_not_skill_resources() {
     let mut flat = names(skill_dirs(&root, false).unwrap());
     flat.sort();
     assert_eq!(flat, [".system", "group", "mlops", "solo"]);
+
+    // Hidden metadata folders other than `.system` are never walked.
+    write_skill(&root.join(".archive").join("old"), "old");
+    write_skill(&root.join(".hub").join("nested").join("old"), "old");
+    assert_eq!(
+        names(skill_dirs(&root, true).unwrap()),
+        ["builtin", "first", "deep", "solo"]
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

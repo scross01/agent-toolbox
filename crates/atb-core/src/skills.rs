@@ -1164,6 +1164,20 @@ fn skill_dirs(root: &Path, catalog: bool) -> std::io::Result<Vec<PathBuf>> {
         at_root = false;
         for entry in entries.flatten() {
             let path = entry.path();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            // A hidden folder inside a catalog is vendor metadata, not an
+            // installed skill. Hermes keeps archived skill versions under
+            // `.archive/` (one folder per archived name, including its macOS,
+            // Linux and Windows variants) beside `.curator_backups/`, `.hub/`
+            // and `.locks/`. Augure's `.system/` is the one hidden folder that
+            // holds skills; `read_all` reads those as built-in. Flat sources
+            // are not filtered by this walk.
+            if name.starts_with('.') && name != ".system" {
+                continue;
+            }
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };

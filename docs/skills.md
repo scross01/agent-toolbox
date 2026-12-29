@@ -20,8 +20,9 @@ Three rules frame every row:
   is not addable without first correcting the registry.
 - A skill is a directory containing `SKILL.md`. A **flat** source lists
   immediate children; a **catalog** source (Augure CLI, Augure Desktop,
-  MiMoCode) descends through category folders until it finds a `SKILL.md`, but
-  never into a skill's own resources.
+  MiMoCode, Hermes) descends through category folders until it finds a
+  `SKILL.md`, but never into a skill's own resources. A catalog walk skips
+  hidden folders except `.system`.
 - A vendor's bundled library is read separately as a **built-in**: it has no
   install record, no copy count and no drift, and never adds to the installed
   total.
@@ -76,7 +77,7 @@ switches a skill off for one app leaves the copy installed and marks it
 | skills | poolside | `~/.config/poolside/skills` | flat directory |
 | skills | augure-cli | `~/.augure/skills` | catalog |
 | skills | augure-desktop | `~/.augure-desktop/skills` | catalog |
-| skills | hermes | `~/.hermes/skills` | flat directory |
+| skills | hermes | `~/.hermes/skills` | catalog |
 | skills | openhands | `~/.openhands/skills` | flat directory |
 | skills | openworker | `~/.config/coworker/skills` | flat directory |
 | skills | smallcode | `~/.smallcode/skills`, `~/.config/smallcode/skills` | flat directories |
@@ -210,7 +211,7 @@ vendor only documents project-level skills.
 | goose | `~/.agents/skills/`, `~/.claude/skills/`, `.goose/skills/`, platform config skills | all four | match | [docs](https://goose-docs.ai/docs/guides/context-engineering/using-skills/) |
 | grok | `~/.grok/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.cursor/skills/` | own dir, with the hub and Claude recorded as shared readers | partial: the Cursor-compat reader is not recorded | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
 | hanzo | `~/.agents/skills/`, `$CODE_HOME/skills/` (`~/.code/skills`), `~/.hanzo/dev/skills`, legacy `~/.codex/skills` | hub, `~/.code/skills`, `~/.hanzo/dev/skills` | partial: the legacy Codex directory is not declared | [docs](https://docs.hanzo.ai/docs/dev/usage/skills/) |
-| hermes | `~/.hermes/skills/` (category folders), `skills.external_dirs` | `~/.hermes/skills` as a catalog | match; external dirs are user-chosen and not read | [docs](https://hermesagent.com/docs/user-guide/features/skills) |
+| hermes | `~/.hermes/skills/` (category folders), `skills.external_dirs` | `~/.hermes/skills` as a catalog | match; external dirs are user-chosen and not read; hidden metadata folders such as `.archive/` (archived versions, all OS variants), `.curator_backups/`, `.hub/` and `.locks/` are ignored | [docs](https://hermesagent.com/docs/user-guide/features/skills) |
 | iflow | `~/.iflow/skills/` | same | match | [docs](https://platform.iflow.cn/en/cli/examples/skill) |
 | jan | `~/.jan/skills/`; project `~/.jan/projects/<slug>/skills`; Cowork store `<data>/agent-workspace/skills` | `~/.jan/skills` and the Cowork store | match for the user and Cowork scopes; project skills are out of scope | [docs](https://docs.jan.ai/agent/skills) |
 | jcode | `~/.jcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://jcode.sh/docs) |
