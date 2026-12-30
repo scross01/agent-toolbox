@@ -1399,6 +1399,62 @@ mod tests {
         assert!(!listed(&agent_with(true, false)));
     }
 
+    /// The ChatGPT app is the Codex desktop app: its macOS data root proves a
+    /// config-only install when the bundle is missing, and the bundle makes it
+    /// installed with the root attached to the desktop surface.
+    #[test]
+    fn chatgpt_desktop_root_is_detected_on_macos() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-chatgpt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("Library/Application Support/Codex/Default")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let def = registry::agent("chatgpt").expect("chatgpt is a registry agent");
+
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the ChatGPT desktop surface");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| { root.path.ends_with("Library/Application Support/Codex") })
+            );
+
+            let bundle = apps.join("ChatGPT.app");
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                "<dict><key>CFBundleExecutable</key><string>ChatGPT</string></dict>",
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS/ChatGPT"), "").unwrap();
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::Installed);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the ChatGPT desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("ChatGPT.app"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [

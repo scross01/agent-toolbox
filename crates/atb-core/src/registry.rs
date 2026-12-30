@@ -2324,6 +2324,7 @@ mod tests {
                 "antigravity",
                 "antigravity-cli",
                 "bionic",
+                "chatgpt",
                 "cherry",
                 "claude",
                 "commandcode",

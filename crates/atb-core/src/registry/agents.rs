@@ -2889,7 +2889,11 @@ pub const HARNESSES: &[Harness] = &[
         app: "ChatGPT",
         linux_app: "",
         discontinued: false,
-        desktop_roots: &[],
+        // The macOS app is the Codex desktop app (bundle id com.openai.codex):
+        // this is its Chromium profile and executor state, not a config file.
+        // Its bundled Contents/Resources/skills and plugins are outside $HOME
+        // and out of scope; the shared ~/.codex files stay Codex CLI's.
+        desktop_roots: &[macos("Library/Application Support/Codex")],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[],
