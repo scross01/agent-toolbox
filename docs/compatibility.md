@@ -100,6 +100,10 @@ Editability is about the built-in MCP sources: `writable` means a JSON, JSONC or
 | bionic | macOS, Linux, Windows | experimental | experimental | experimental | unsupported | unsupported | writable | [mcps](mcps.md) [skills](skills.md) [providers](model-providers.md) [plugins/hooks](plugins-hooks.md) [registry](../crates/atb-core/src/registry/agents.rs) |
 <!-- agents:end -->
 
+## Documented gaps
+
+- **JetBrains IDEs (no row yet).** No row represents the JetBrains IDE host itself (IntelliJ IDEA, PyCharm, WebStorm and the others). `junie` covers Junie CLI and its JetBrains plugin from `~/.junie`, and JetBrains AI Assistant has no vendor-documented user-level MCP or config path, so a host row would only report that an IDE is installed. The verified application-support directories are macOS `~/Library/Application Support/JetBrains/<product>`, Linux `~/.config/JetBrains/<product>` and Windows `%APPDATA%\JetBrains\<product>`. The community-reported `~/Library/Application Support/JetBrains/AIAssistant/mcp.json` is unverified and is not declared. Revisit when JetBrains documents a user-level agent configuration path; then prefer one row per product (`intellij`, `pycharm`, …) over one host row, because `app` names only one bundle. Sources: [JetBrains settings directories](https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html), [JetBrains AI Assistant](https://www.jetbrains.com/help/ai-assistant/).
+
 ## Platform exceptions
 
 Platforms list where the registry row declares roots or install signals; source-only paths are noted as exceptions below. Notable exceptions:

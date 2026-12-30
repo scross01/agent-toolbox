@@ -1723,6 +1723,10 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Junie is JetBrains' agent, not a JetBrains IDE host row. No row covers
+    // IntelliJ IDEA, PyCharm, WebStorm and the other IDEs: AI Assistant has no
+    // vendor-documented user-level config path, and `app` names one bundle only.
+    // The decision and verified directories are in docs/compatibility.md.
     Harness {
         id: "junie",
         name: "Junie",
