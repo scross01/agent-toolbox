@@ -30,6 +30,7 @@ and is not writable from here.
 | HOCON | a JSON superset parsed by Typesafe Config (`~/.sourcegraph/cody_settings.json`); read-only |
 | FreeMilk integrations list | a JSON array of integrations; `kind` is an object of one member (`mcp`, `http` or `device`), only `mcp` entries are servers, addressed by `kind.mcp.server.url`, with `isOn` as the Enabled switch; read-only |
 | Zero defaults plus JSON map | two compiled-in defaults (`exa` enabled, `aimlapi` disabled) merged field-by-field with the `mcp.servers` map in `~/.config/zero/config.json`; the file may be absent; read-only |
+| Bionic `servers` array | `~/.lmstudio/apps/bionic/.internal/ng-mcp.json` holds a `servers` array of `{id, name, enabled, connection}` entries; `connection` is streamableHttp/http/sse (`url`, `headers`) or stdio (`command`, `args`, `env`), with `enabled` as the switch; read-only |
 
 The readers accept the field spellings vendors use: `command`/`args`/`env`,
 `environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
@@ -120,6 +121,7 @@ syntax only for a HIGH row.
 | OpenClaw | `~/.openclaw/openclaw.json` | "supported secret mechanisms" (exact syntax unverified) | LOW |
 | ZCode | `~/.zcode/cli/config.json` | headers/env (expansion unverified) | LOW |
 | Zero | `~/.config/zero/config.json` `mcp.servers` `env`/`headers` (and provider `authHeaderValue`) | values are literal; OAuth for remote servers or the OS credential store for provider keys; no env-reference expansion documented | LOW |
+| LM Studio / LM Studio Bionic | root `~/.lmstudio/mcp.json` and Bionic's `ng-mcp.json` `env`/`headers` are literal; OAuth tokens live under `credentials/ng-mcp-oauth/` and are never read | OAuth or env references (not verified for Bionic) | LOW |
 | Cline / Roo Code / AiderDesk / Qoder / Kiro / Trae / Zencoder / iFlow / Jcode / Smallcode / Augure / Forge | their JSON/TOML env maps | env maps; per-vendor expansion unverified | LOW |
 | Cherry Studio / Nod / Unsloth | application database | the app's own store; not a file to edit | n/a |
 
@@ -212,6 +214,8 @@ configuration; `out of scope` means the vendor only documents a project file.
 | zed | `~/.config/zed/settings.json` → `context_servers` (Windows `%APPDATA%\Zed`) | both | match | [docs](https://zed.dev/docs/ai/mcp.html) |
 | zencoder | `~/.zencoder/mcp.json` | same | match | [docs](https://docs.zencoder.ai/features/mcp-deep-dive) |
 | zero | `~/.config/zero/config.json` → `mcp.servers` plus compiled-in defaults `exa` (on) and `aimlapi` (off) | the defaults merged field-by-field with `mcp.servers` overrides; read-only | unverified: README documents `zero mcp` but not the defaults; observed from installed 0.15.1 (2026-12-30) | [site](https://zero.twigpine.com) |
+| lmstudio | root `~/.lmstudio/mcp.json` → `mcpServers`, shared with Bionic | same, as an owner of the shared file | unverified: observed from installed 0.4.32 (2026-12-30) | [docs](https://lmstudio.ai/docs/app/plugins/mcp) |
+| bionic | `~/.lmstudio/apps/bionic/.internal/ng-mcp.json` → `servers` array plus the shared root `mcp.json` | both; `ng-mcp.json` is read-only | unverified: observed from installed 1.2.9 (2026-12-30); no separate vendor page | [site](https://lmstudio.ai/docs/app/plugins/mcp) |
 | zot | `$ZOT_HOME/mcp.json` → `mcpServers` | all three platform paths | match | [docs](https://www.zot.sh/docs/mcp) |
 | nod | profile PostgreSQL `discovered_connections` | same, read-only while the app runs | match | [docs](https://docs.n8n.io/) |
 | muse | Muse Code: `~/.config/muse/settings.json` → `mcpServers` (legacy `mcp_servers` accepted) | same | match | [docs](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/) |
@@ -258,6 +262,8 @@ sidecar is never read as servers.
 | `~/.codex/config.toml` | chatgpt, warp, gptme |
 | `~/.cursor/mcp.json` | gptme |
 | `~/.gemini/config/mcp_config.json` | antigravity |
+| `~/.lmstudio/mcp.json` | lmstudio, bionic (owners of the shared file) |
+| `~/.lmstudio/skills` | bionic (Bionic's user-global skill folder is the shared LM Studio home skills/; see [skills](skills.md)) |
 
 Documented readers are deliberately left out of the table when attributing
 would overstate this build. Oh-My-Pi imports only project-level Claude, Codex
@@ -300,6 +306,8 @@ while Claude Code keeps `${VAR}` advice.
 **Paseo's configuration declares plugins, not MCP servers.** `~/.paseo/config.json` holds Paseo's own settings, including its `plugins` map; the agents Paseo launches keep their own MCP files, which stay attributed to those rows. Paseo's `daemon.mcpServer` makes Paseo an MCP server for outside clients. Its daemon state `~/.paseo/paseo.db` and E2EE keypairs are not configuration and are not read.
 
 **Zero has built-in MCP defaults.** Zero's MCP list includes two servers compiled into the 0.15.1 binary (`internal/config.DefaultMCPServers`): `exa` (enabled, `https://mcp.exa.ai/mcp`) and `aimlapi` (disabled, `https://mcp.aimlapi.com/mcp`). `~/.config/zero/config.json` is an override layer: a full or partial entry in `mcp.servers` merges field-by-field onto the default, so `{"exa":{"disabled":true}}` keeps the default URL, and `zero mcp remove exa` deletes the override and restores the default. A fresh install with no config file still reports both defaults. The source is read-only in Agent Toolbox; Windows paths are not declared yet.
+
+**LM Studio and Bionic share one home but not one primary MCP file.** Both apps use the LM Studio home (default `~/.lmstudio`; `~/.lmstudio-home-pointer` is not expanded here, and on the audit host it relocates the home to `~/.cache/lm-studio`). Both initialise and sync the root `mcp.json` (`mcpServers`, declared shared between `lmstudio` and `bionic`); Bionic records its sync state in `<home>/.internal/last-synced-mcp-state.json`, which is internal state and is never scanned. Bionic's real connections live in `apps/bionic/.internal/ng-mcp.json` (`servers` array, read-only), so both files are read. `~/.lmstudio/hub/skills` is the hub artifact store, not an installed-skill folder, and is not counted. OAuth token files under `credentials/ng-mcp-oauth/` and `credentials/mcp-oauth/` are never read.
 
 **Remaining vendor files with no source.** Unsloth keeps servers in
 `studio.db`, and its table was not present in the audit machine's database, so
@@ -371,6 +379,7 @@ Raycast's custom model providers and skills live in plain files and are read
 | T3 transport or flat JSON | T3 Code | `read_t3_json` |
 | FreeMilk integrations list | FreeMilk | `read_freemilk_json`, an array whose `kind` is an object of one member; read-only |
 | Zero defaults + JSON map | Zero | `read_zero_json`, compiled-in `exa`/`aimlapi` defaults merged with `mcp.servers` overrides; read-only |
+| Bionic `servers` array | LM Studio Bionic | `read_bionic_json`, `servers` array of `connection` entries, `enabled` read as the switch, read-only |
 
 Still absent:
 
@@ -412,6 +421,11 @@ copied out:
   (0 bytes: a parse finding, unknown count).
 - Present but not declared: `~/.gemini/mcp-server-enablement.json`,
   `~/.hanzo/mcp/*.json`, a VS Code profile `mcp.json`.
+- LM Studio home (relocated via `~/.lmstudio-home-pointer` to `~/.cache/lm-studio`
+  on the audit host): root `mcp.json` (empty), `apps/bionic/.internal/ng-mcp.json`
+  (`servers`: one enabled Exa server), and
+  `apps/bionic/external-api-models.json` (three disabled example entries). No
+  token or key value was copied out.
 
 No MCP configuration was modified to produce this audit.
 

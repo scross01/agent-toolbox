@@ -51,6 +51,10 @@ pub enum McpFormat {
     /// config entry merges onto the default. Read-only: the file is an
     /// override layer and the editor cannot address built-in defaults.
     ZeroJson,
+    /// LM Studio Bionic `ng-mcp.json`: a JSON object with a `servers` array of
+    /// `{id, name, enabled, connection: {type, url, headers, command, args,
+    /// env, auth}}` entries; read-only.
+    BionicJson,
 }
 
 impl McpFormat {
@@ -72,7 +76,8 @@ impl McpFormat {
             | McpFormat::YamlList
             | McpFormat::Hocon
             | McpFormat::FreeMilkJson
-            | McpFormat::ZeroJson => false,
+            | McpFormat::ZeroJson
+            | McpFormat::BionicJson => false,
         }
     }
 }
@@ -490,6 +495,9 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "codebuff",
         ],
     ),
+    // Bionic's user-global skill folder is the shared LM Studio home skills/;
+    // LM Studio owns the directory and Bionic reads and installs into it too.
+    ("~/.lmstudio/skills", &["bionic"]),
 ];
 
 pub fn shared_readers(path: &str) -> &'static [&'static str] {
@@ -1374,6 +1382,7 @@ mod tests {
             super::shared_readers("~/.agents/mcp.json"),
             ["freebuff", "freebuff-cli", "zcode", "codebuff"]
         );
+        assert!(super::shared_readers("~/.lmstudio/skills").contains(&"bionic"));
     }
 
     /// A provider source naming no registry agent would drop every provider
@@ -1446,6 +1455,7 @@ mod tests {
             "rovodev",
             "muse",
             "gemini",
+            "bionic",
         ] {
             assert!(super::queryable(id), "{id} is queryable for providers");
         }
@@ -1471,6 +1481,10 @@ mod tests {
         assert!(
             !super::queryable("antigravity"),
             "antigravity IDE models are cloud-side"
+        );
+        assert!(
+            !super::queryable("lmstudio"),
+            "LM Studio is the local provider, not a provider consumer"
         );
     }
 
@@ -2005,6 +2019,7 @@ mod tests {
                     | super::McpFormat::YamlList
                     | super::McpFormat::Hocon
                     | super::McpFormat::ZeroJson
+                    | super::McpFormat::BionicJson
             );
             let toml_path = source.format == super::McpFormat::Toml && source.key.contains('.');
             let writable = !yaml && !toml_path && !source.key.is_empty();
@@ -2281,6 +2296,7 @@ mod tests {
             [
                 "antigravity",
                 "antigravity-cli",
+                "bionic",
                 "cherry",
                 "claude",
                 "commandcode",
@@ -2291,6 +2307,7 @@ mod tests {
                 "gptme",
                 "jan",
                 "kilo",
+                "lmstudio",
                 "mimocode",
                 "t3code",
                 "unsloth",
@@ -2890,6 +2907,122 @@ mod tests {
         assert!(found.usage_aliases.is_empty());
         assert!(agent_in("claude", &tables).is_some(), "built-ins stay");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// LM Studio and LM Studio Bionic share one home but keep separate built-in
+    /// skill bundles, settings and primary MCP files; the root mcp.json is shared.
+    #[test]
+    fn lmstudio_and_bionic_rows_declare_shared_home_and_separate_sources() {
+        let rows: Vec<&super::Harness> = HARNESSES
+            .iter()
+            .filter(|h| h.id == "lmstudio" || h.id == "bionic")
+            .collect();
+        assert_eq!(rows.len(), 2);
+        let lmstudio = rows.iter().find(|h| h.id == "lmstudio").unwrap();
+        let bionic = rows.iter().find(|h| h.id == "bionic").unwrap();
+
+        assert_eq!(lmstudio.name, "LM Studio");
+        assert_eq!(lmstudio.kind, crate::model::AgentKind::Desktop);
+        assert!(lmstudio.bins.is_empty());
+        assert_eq!(lmstudio.roots.len(), 1);
+        assert_eq!(lmstudio.roots[0].raw, ".lmstudio");
+        assert!(lmstudio.roots[0].applies_to(Os::Macos));
+        assert!(lmstudio.roots[0].applies_to(Os::Linux));
+        assert!(lmstudio.roots[0].applies_to(Os::Windows));
+        assert_eq!(lmstudio.app, "LM Studio");
+        assert_eq!(lmstudio.linux_app, "LM-Studio");
+        assert!(!lmstudio.discontinued);
+        assert_eq!(lmstudio.desktop_roots.len(), 1);
+        assert_eq!(
+            lmstudio.desktop_roots[0].raw,
+            "Library/Application Support/LM Studio"
+        );
+        assert_eq!(lmstudio.desktop_roots[0].os, &[Os::Macos]);
+        assert!(lmstudio.vendor_mcp_cli.is_none());
+        assert!(lmstudio.usage_aliases.is_empty());
+        assert!(lmstudio.mcp_owned.is_empty());
+        assert_eq!(lmstudio.skill_owned.len(), 1);
+        let skills = &lmstudio.skill_owned[0];
+        assert_eq!(skills.path.raw, "~/.lmstudio/skills");
+        assert_eq!(skills.owners, ["lmstudio"]);
+        assert!(lmstudio.provider_owned.is_empty());
+        assert!(lmstudio.plugin_owned.is_empty());
+        assert!(lmstudio.hook_owned.is_empty());
+
+        assert_eq!(bionic.name, "LM Studio Bionic");
+        assert_eq!(bionic.kind, crate::model::AgentKind::Desktop);
+        assert!(bionic.bins.is_empty());
+        assert_eq!(bionic.roots.len(), 1);
+        assert_eq!(bionic.roots[0].raw, ".lmstudio/apps/bionic");
+        assert!(bionic.roots[0].applies_to(Os::Macos));
+        assert!(bionic.roots[0].applies_to(Os::Linux));
+        assert!(bionic.roots[0].applies_to(Os::Windows));
+        assert_eq!(bionic.app, "Bionic");
+        assert_eq!(bionic.linux_app, "Bionic");
+        assert!(!bionic.discontinued);
+        assert_eq!(bionic.desktop_roots.len(), 1);
+        assert_eq!(
+            bionic.desktop_roots[0].raw,
+            "Library/Application Support/Bionic"
+        );
+        assert_eq!(bionic.desktop_roots[0].os, &[Os::Macos]);
+        assert!(bionic.vendor_mcp_cli.is_none());
+        assert!(bionic.usage_aliases.is_empty());
+        assert_eq!(bionic.mcp_owned.len(), 1);
+        let ng = &bionic.mcp_owned[0];
+        assert_eq!(ng.path.raw, "~/.lmstudio/apps/bionic/.internal/ng-mcp.json");
+        assert_eq!(ng.format, super::McpFormat::BionicJson);
+        assert_eq!(ng.key, "servers");
+        assert_eq!(ng.owners, ["bionic"]);
+        assert!(!ng.format.writable_under(ng.key));
+        assert!(bionic.skill_owned.is_empty());
+        assert_eq!(bionic.provider_owned.len(), 1);
+        let provider = &bionic.provider_owned[0];
+        assert_eq!(
+            provider.path.raw,
+            "~/.lmstudio/apps/bionic/external-api-models.json"
+        );
+        assert_eq!(provider.format, crate::registry::ProviderFormat::BionicJson);
+        assert_eq!(provider.agent, "bionic");
+        assert!(provider.auth_path.is_none());
+        assert!(bionic.plugin_owned.is_empty());
+        assert!(bionic.hook_owned.is_empty());
+
+        let shared = builtin_tables()
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.lmstudio/mcp.json")
+            .expect("the shared LM Studio mcp.json");
+        assert_eq!(shared.format, super::McpFormat::Json);
+        assert_eq!(shared.key, "mcpServers");
+        assert_eq!(shared.owners, ["lmstudio", "bionic"]);
+        assert!(super::shared_readers("~/.lmstudio/skills").contains(&"bionic"));
+
+        for path in [
+            "~/.lmstudio/.internal/skills",
+            "~/.lmstudio/apps/bionic/.internal/skills",
+        ] {
+            assert!(
+                BUILTIN_SKILL_SOURCES
+                    .iter()
+                    .any(|source| source.path.raw == path),
+                "built-in skill source {path}"
+            );
+        }
+        for owner in ["lmstudio", "bionic"] {
+            assert!(
+                !builtin_tables()
+                    .plugins()
+                    .iter()
+                    .any(|source| source.owners.contains(&owner))
+            );
+            assert!(
+                !builtin_tables()
+                    .hooks()
+                    .iter()
+                    .any(|source| source.owners.contains(&owner))
+            );
+        }
     }
 
     #[test]

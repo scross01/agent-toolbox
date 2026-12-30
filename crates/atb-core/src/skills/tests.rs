@@ -1283,3 +1283,47 @@ fn a_credential_in_a_skill_description_is_redacted_in_the_row() {
     });
     let _ = fs::remove_dir_all(&home);
 }
+
+/// Bionic's bundled skill copy is reported as a built-in, apart from a user
+/// skill installed in the shared `~/.lmstudio/skills` folder.
+#[test]
+fn a_bionic_builtin_and_the_shared_lmstudio_skill_are_reported_apart() {
+    let home = std::env::temp_dir().join(format!("atb-skills-bionic-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(
+        &home.join(".lmstudio/apps/bionic/.internal/skills/bionic-builtin"),
+        "bionic-builtin",
+    );
+    write_skill(&home.join(".lmstudio/skills/user-skill"), "user-skill");
+    crate::paths::with_home(&home, || {
+        let builtin = read_builtin();
+        let row = builtin
+            .skills
+            .iter()
+            .find(|skill| skill.name == "bionic-builtin")
+            .expect("the Bionic built-in is reported");
+        assert_eq!(row.agent, "bionic");
+        assert_eq!(
+            row.dir,
+            "~/.lmstudio/apps/bionic/.internal/skills/bionic-builtin"
+        );
+
+        let tables = registry::tables_in(&crate::config::dir());
+        let installed = read_all(&tables);
+        assert!(
+            !installed
+                .skills
+                .iter()
+                .any(|skill| skill.name == "bionic-builtin"),
+            "the built-in is not an installed copy"
+        );
+        let user = installed
+            .skills
+            .iter()
+            .find(|skill| skill.name == "user-skill")
+            .expect("the shared user skill");
+        assert_eq!(user.owners, ["lmstudio"]);
+        assert!(user.agents.iter().any(|agent| agent == "bionic"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}

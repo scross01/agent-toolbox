@@ -42,6 +42,15 @@ pub const SHARED_MCP: &[McpSource] = &[
         owners: &["devin", "windsurf"],
         label: "Devin · Windsurf",
     },
+    // Both LM Studio and LM Studio Bionic initialise and sync this bridge file.
+    // Bionic's own MCP connections live in apps/bionic/.internal/ng-mcp.json.
+    McpSource {
+        path: common("~/.lmstudio/mcp.json"),
+        format: McpFormat::Json,
+        key: "mcpServers",
+        owners: &["lmstudio", "bionic"],
+        label: "LM Studio · Bionic",
+    },
 ];
 
 pub const SHARED_SKILLS: &[SkillSource] = &[

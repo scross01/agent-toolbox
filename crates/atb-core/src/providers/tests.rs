@@ -67,6 +67,7 @@ fn provider_names_read_consistently() {
         ("hyper", "Charm Hyper"),
         ("cherry-gateway", "Cherry Gateway"),
         ("ossington", "Ossington"),
+        ("lmstudio", "LM Studio"),
     ] {
         assert_eq!(display_name(declared, None), expected, "{declared}");
     }
@@ -2722,6 +2723,7 @@ fn text_readers_cover_every_non_db_format() {
         ProviderFormat::MuseJson,
         ProviderFormat::CrushJson,
         ProviderFormat::ZeroJson,
+        ProviderFormat::BionicJson,
     ];
     let mut db = 0;
     for format in variants {
@@ -2740,7 +2742,7 @@ fn text_readers_cover_every_non_db_format() {
         }
     }
     assert_eq!(db, 10);
-    assert_eq!(TEXT_READERS.len(), 41);
+    assert_eq!(TEXT_READERS.len(), 42);
 }
 
 /// `read_source` resolves the reader from the registration table, rather than
@@ -2776,4 +2778,133 @@ fn read_source_dispatches_through_the_registration_table() {
         ),
         Err(ReadErr::Schema(_))
     ));
+}
+
+#[test]
+fn bionic_external_model_reads_endpoint_and_enabled() {
+    let raw = r#"{
+        "models": {
+            "Example: Local": { "baseUrl": "http://localhost:1234/v1", "apiKey": "", "apiStyle": "openai", "model": "qwen", "enabled": false, "comments": "Example local server" },
+            "Example: OpenAI": { "baseUrl": "https://api.openai.com/v1", "apiKey": "YOUR_OPENAI_API_KEY", "apiStyle": "openai", "model": "gpt-4o", "enabled": false, "comments": "Example OpenAI server" },
+            "OpenAI": { "baseUrl": "https://api.openai.com/v1", "apiKey": "YOUR_OPENAI_API_KEY", "apiStyle": "openai", "model": "gpt-4o", "enabled": true },
+            "Local": { "baseUrl": "http://localhost:1234/v1", "apiKey": "lm-studio", "apiStyle": "openai", "model": "qwen2.5", "enabled": true },
+            "DisabledReal": { "baseUrl": "https://disabled.example/v1", "apiKey": "sk-fixture-bionic-literal-99887766", "apiStyle": "anthropic", "model": "claude", "enabled": false }
+        }
+    }"#;
+    let doc = jsonc::parse_jsonc(raw).expect("fixture parses");
+    let decls = read_bionic(
+        "bionic",
+        &doc,
+        raw,
+        std::path::Path::new("/home/u/.lmstudio/apps/bionic/external-api-models.json"),
+        "~/.lmstudio/apps/bionic/external-api-models.json",
+    )
+    .expect("bionic reads");
+    assert_eq!(decls.len(), 3, "the two shipped examples are skipped");
+    assert!(
+        decls
+            .iter()
+            .all(|raw| !raw.decl.snippet.contains("sk-fixture")),
+        "the literal key is redacted from snippets"
+    );
+
+    let openai = decls
+        .iter()
+        .find(|raw| raw.decl.endpoint.as_deref() == Some("https://api.openai.com"))
+        .expect("the enabled OpenAI entry");
+    assert!(openai.decl.active);
+    assert_eq!(openai.decl.enabled, Some(true));
+    assert_eq!(openai.decl.auth, ProviderAuth::Unknown);
+    assert!(!openai.decl.redacted.iter().any(|field| field == "apiKey"));
+
+    let local = decls
+        .iter()
+        .find(|raw| raw.decl.endpoint.as_deref() == Some("http://localhost:1234"))
+        .expect("the enabled local entry");
+    assert_eq!(local.decl.name, "LM Studio");
+    assert!(local.decl.active);
+    assert_eq!(local.decl.enabled, Some(true));
+
+    let disabled = decls
+        .iter()
+        .find(|raw| raw.decl.endpoint.as_deref() == Some("https://disabled.example"))
+        .expect("the disabled real entry");
+    assert!(!disabled.decl.active);
+    assert_eq!(disabled.decl.enabled, Some(false));
+    assert_eq!(disabled.decl.auth, ProviderAuth::ApiKey);
+    assert!(disabled.decl.redacted.iter().any(|field| field == "apiKey"));
+    assert_eq!(disabled.inline_secret.as_deref(), Some("apiKey"));
+
+    let serialized = serde_json::to_string(&decls.iter().map(|raw| &raw.decl).collect::<Vec<_>>())
+        .expect("the declarations serialise");
+    assert!(
+        !serialized.contains("sk-fixture-bionic-literal-99887766"),
+        "{serialized}"
+    );
+}
+
+#[test]
+fn bionic_placeholder_key_is_not_a_secret_and_a_literal_key_is_redacted() {
+    let placeholder_raw = r#"{
+        "models": {
+            "Lab": { "baseUrl": "https://lab.example/v1", "apiKey": "YOUR_OPENAI_API_KEY", "apiStyle": "openai", "model": "m", "enabled": true }
+        }
+    }"#;
+    let doc = jsonc::parse_jsonc(placeholder_raw).expect("fixture parses");
+    let decls = read_bionic(
+        "bionic",
+        &doc,
+        placeholder_raw,
+        std::path::Path::new("/home/u/external-api-models.json"),
+        "~/.lmstudio/apps/bionic/external-api-models.json",
+    )
+    .expect("bionic reads");
+    assert_eq!(decls.len(), 1);
+    let placeholder = &decls[0];
+    assert_eq!(placeholder.decl.auth, ProviderAuth::Unknown);
+    assert_eq!(placeholder.inline_secret, None);
+    assert!(
+        placeholder.decl.redacted.is_empty(),
+        "{:?}",
+        placeholder.decl.redacted
+    );
+    let mut findings = Vec::new();
+    dedupe(decls, &mut findings);
+    assert!(findings.is_empty(), "{:?}", findings);
+
+    let literal_raw = r#"{
+        "models": {
+            "Lab": { "baseUrl": "https://lab.example/v1", "apiKey": "sk-fixture-bionic-literal-11223344", "apiStyle": "openai", "model": "m", "enabled": true }
+        }
+    }"#;
+    let doc = jsonc::parse_jsonc(literal_raw).expect("fixture parses");
+    let decls = read_bionic(
+        "bionic",
+        &doc,
+        literal_raw,
+        std::path::Path::new("/home/u/external-api-models.json"),
+        "~/.lmstudio/apps/bionic/external-api-models.json",
+    )
+    .expect("bionic reads");
+    assert_eq!(decls.len(), 1);
+    assert_eq!(decls[0].decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(decls[0].inline_secret.as_deref(), Some("apiKey"));
+    assert!(decls[0].decl.redacted.iter().any(|field| field == "apiKey"));
+    let mut findings = Vec::new();
+    let declarations = dedupe(decls, &mut findings);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+            .count(),
+        1,
+        "{:?}",
+        findings
+    );
+    let serialized = serde_json::to_string(&declarations).expect("the declarations serialise")
+        + &serde_json::to_string(&findings).expect("the findings serialise");
+    assert!(
+        !serialized.contains("sk-fixture-bionic-literal-11223344"),
+        "{serialized}"
+    );
 }

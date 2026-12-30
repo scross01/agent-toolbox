@@ -835,6 +835,83 @@ pub(super) fn read_zero_json(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
+/// LM Studio Bionic `apps/bionic/.internal/ng-mcp.json`: an object with a
+/// `servers` array. Each entry is `{id, name, enabled, connection}` where
+/// `connection` is `{type, url, headers, auth}` for streamableHttp/http/sse,
+/// or `{type, command, args, env}` for a local command. `auth` is a kind
+/// (oauth/bearerToken) and holds no token value. Read-only here.
+pub(super) fn read_bionic_json(raw: &str, key: &str) -> Result<Read, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    let Some(found) = json_key(&value, key) else {
+        return Ok(Read::absent());
+    };
+    let Some(items) = found.as_array() else {
+        if empty_shape(found) {
+            return Ok(Read::absent());
+        }
+        return Ok(Read::wrong(format!(
+            "`{key}` is present but not a list of servers"
+        )));
+    };
+    let mut read = Read::default();
+    for (index, item) in items.iter().enumerate() {
+        let Some(obj) = item.as_object() else {
+            read.unrecognised.push(format!(
+                "`servers[{index}]` is not a mapping of server settings"
+            ));
+            continue;
+        };
+        let Some(name) = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+        else {
+            read.unrecognised
+                .push(format!("`servers[{index}]` names no server"));
+            continue;
+        };
+        let Some(connection) = obj.get("connection").and_then(Value::as_object) else {
+            read.unrecognised
+                .push(format!("`{name}` has no connection"));
+            continue;
+        };
+        let mut merged = Map::new();
+        for (field, value) in obj {
+            if field != "id" && field != "connection" {
+                merged.insert(field.clone(), value.clone());
+            }
+        }
+        for (field, value) in connection {
+            if field != "auth" {
+                merged.insert(field.clone(), value.clone());
+            }
+        }
+        if let Some(kind) = connection.get("type").and_then(Value::as_str) {
+            let mapped = match kind {
+                "streamableHttp" | "http" => Some("http"),
+                "sse" => Some("sse"),
+                "stdio" | "local" => Some("stdio"),
+                _ => None,
+            };
+            match mapped {
+                Some(mapped) => {
+                    merged.insert("type".into(), Value::String(mapped.into()));
+                }
+                None => {
+                    merged.remove("type");
+                }
+            }
+        }
+        if obj.get("enabled").and_then(Value::as_bool) == Some(false) {
+            merged.insert("disabled".into(), Value::Bool(true));
+        }
+        let merged = Value::Object(merged);
+        note_env_shape(&mut read, name, &merged, &["env", "environment", "envs"]);
+        read.rows.push((name.to_string(), entry_from_json(&merged)));
+    }
+    Ok(read)
+}
+
 /// The single member of an enum payload object: `("mcp", value)` for
 /// `{"mcp": …}`. An object with none or several members is not a shape this
 /// build knows.

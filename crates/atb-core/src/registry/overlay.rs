@@ -29,7 +29,7 @@
 //!
 //! [[mcp]]
 //! path = "~/.my-agent/mcp.json"
-//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json | freemilk_json | zero_json
+//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json | freemilk_json | zero_json | bionic_json
 //! key = "mcpServers"      # empty for a bare server map
 //! owners = ["my-agent"]   # every id must name a registry row
 //! label = "My Agent"      # optional; the first owner's name by default
@@ -990,6 +990,7 @@ fn format_of(raw: &str) -> Option<McpFormat> {
         "t3_json" => Some(McpFormat::T3Json),
         "freemilk_json" => Some(McpFormat::FreeMilkJson),
         "zero_json" => Some(McpFormat::ZeroJson),
+        "bionic_json" => Some(McpFormat::BionicJson),
         _ => None,
     }
 }
@@ -1174,7 +1175,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 105);
+        assert_eq!(mcp.len(), 107);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1185,7 +1186,7 @@ mod tests {
                 .chain(SHARED_SKILLS.iter().map(skill_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(skills.len(), 85);
+        assert_eq!(skills.len(), 86);
 
         let providers = assemble_providers();
         assert_eq!(
@@ -1195,7 +1196,7 @@ mod tests {
                 .flat_map(|h| h.provider_owned.iter().map(provider_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(providers.len(), 107);
+        assert_eq!(providers.len(), 108);
 
         let plugins = assemble_plugins();
         assert_eq!(
@@ -1644,6 +1645,22 @@ name = "Demo Again"
             .find(|source| source.path.raw == "~/.demo/plugins")
             .expect("the overlay zero_directory source");
         assert_eq!(source.format, PluginFormat::ZeroDirectory);
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_bionic_json_source() {
+        let merged = with_overlay(
+            "bionicjson",
+            "[[mcp]]\npath = \"~/.demo/ng-mcp.json\"\nformat = \"bionic_json\"\nkey = \"servers\"\nowners = [\"bionic\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/ng-mcp.json")
+            .expect("the overlay bionic_json source");
+        assert_eq!(source.format, McpFormat::BionicJson);
+        assert!(!source.format.writable_under(source.key));
     }
 
     #[test]

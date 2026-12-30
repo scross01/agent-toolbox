@@ -4577,4 +4577,60 @@ pub const HARNESSES: &[Harness] = &[
             label: "Zero",
         }],
     },
+    // LM Studio (`LM Studio.app`, ai.elementlabs.lmstudio) and LM Studio Bionic
+    // (`Bionic.app`, ai.elementlabs.bionic) share one LM Studio home. Both keep
+    // their own subtree and primary configs; see docs/mcps.md. The default home is
+    // ~/.lmstudio; the app's ~/.lmstudio-home-pointer relocation is not expanded.
+    Harness {
+        id: "lmstudio",
+        name: "LM Studio",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".lmstudio")],
+        app: "LM Studio",
+        linux_app: "LM-Studio", // published .desktop Name= (hyphenated)
+        discontinued: false,
+        desktop_roots: &[macos("Library/Application Support/LM Studio")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[],
+        skill_owned: &[SkillSource {
+            path: common("~/.lmstudio/skills"),
+            owners: &["lmstudio"],
+            label: "LM Studio",
+        }],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
+    Harness {
+        id: "bionic",
+        name: "LM Studio Bionic",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".lmstudio/apps/bionic")],
+        app: "Bionic",
+        linux_app: "Bionic",
+        discontinued: false,
+        desktop_roots: &[macos("Library/Application Support/Bionic")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[McpSource {
+            path: common("~/.lmstudio/apps/bionic/.internal/ng-mcp.json"),
+            format: McpFormat::BionicJson,
+            key: "servers",
+            owners: &["bionic"],
+            label: "LM Studio Bionic",
+        }],
+        skill_owned: &[],
+        provider_owned: &[ProviderSource {
+            path: common("~/.lmstudio/apps/bionic/external-api-models.json"),
+            format: ProviderFormat::BionicJson,
+            agent: "bionic",
+            auth_path: None,
+            label: "LM Studio Bionic",
+        }],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
 ];

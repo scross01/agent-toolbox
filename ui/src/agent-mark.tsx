@@ -85,6 +85,8 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   paseo: "paseo",
   freemilk: "freemilk",
   zero: "zero",
+  lmstudio: "lmstudio",
+  bionic: "bionic",
 };
 
 function hash(text: string): number {

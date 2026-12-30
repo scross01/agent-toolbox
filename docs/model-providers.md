@@ -42,6 +42,9 @@ inference base URL documented), or Devin (two unverified candidates), so
 those stay endpoint-less rather than guessed; unknown is shown as `—`,
 never invented.
 
+Endpoints on loopback port 1234 (or provider id `lmstudio`) group under
+**LM Studio**; this mapping is unchanged.
+
 Display names are canonicalised in the core once, so every surface agrees:
 known providers read `OpenAI`, `Anthropic`, `Ollama`, `Poolside`,
 `llama.cpp`, `Z.ai`, `Google Gemini`, `AIHubMix`, and so on, whatever
@@ -54,7 +57,7 @@ entry *type* is configuration and is kept; an inline key is classified,
 redacted in every snippet, and raised as a plaintext-secret finding.
 Auth stores are read for presence and type only.
 
-## Queryable agents (68)
+## Queryable agents (69)
 
 These declare providers in a global ($HOME) file this build reads. The
 reader for each lives in `crates/atb-core/src/providers/`; the file list
@@ -64,6 +67,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 |---|---|---|
 | aider | `~/.aider.conf.yml` | one `model` + `openai-api-base` + key |
 | aider-desk | `~/.aider-desk/settings.json` | `providers[]` profiles |
+| bionic | `~/.lmstudio/apps/bionic/external-api-models.json` | `models` map with `baseUrl`, `apiKey` (placeholder/reference or literal redacted), `apiStyle`, `model`, `enabled` |
 | antigravity-cli | `~/.gemini/antigravity-cli/settings.json` | `modelProvider`, custom models embedding `gemini-api://<base>/models/<id>` |
 | gemini | `~/.gemini/settings.json` | Gemini-family settings: `security.auth.selectedType`, `model.name`, `modelProviders` |
 | augure-cli | `~/.augure/config.toml` | Codex `[model_providers.*]`, command auth |
@@ -156,7 +160,7 @@ login writes `~/.config/gptme/auth/gptme-cloud-<hash>.json`. That directory of
 hashed files is not a provider source, so a signed-in user shows unknown auth
 for the `gptme` provider unless `GPTME_CLOUD_API_KEY` is set in `[env]`.
 
-## Not queryable, and why (6)
+## Not queryable, and why (8)
 
 An agent here reports its provider count as unknown (`—`), never zero.
 
@@ -169,6 +173,7 @@ An agent here reports its provider count as unknown (`—`), never zero.
 | antigravity | Antigravity IDE models are Google-plan cloud; the local state holds only base64-protobuf model-preference blobs (empty here), and the desktop app's BYOK keychain does not apply to the IDE. |
 | windsurf | BYOK keys are entered only on the vendor's web account page; the selected-model choice persists in an unpublished protobuf (`user_settings.pb`), so there is no readable local provider record. |
 | freemilk | The FreeMilk account (and the optional OpenAI sign-in) keep their tokens in the macOS Keychain and the model choice is a UserDefaults pick; there is no local provider list. |
+| lmstudio | LM Studio is the local inference server (OpenAI-compatible at `http://localhost:1234`, canonical provider `lmstudio` → `LM Studio`); it keeps no local provider declaration list, so its own count is unknown. |
 
 ## Databases
 

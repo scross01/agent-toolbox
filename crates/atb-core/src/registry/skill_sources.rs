@@ -127,6 +127,18 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
         owners: &["freemilk"],
         label: "FreeMilk",
     },
+    // LM Studio copies its 9 bundled skills into its home's .internal/skills;
+    // Bionic keeps its own, separate 14-skill bundle under apps/bionic.
+    SkillSource {
+        path: common("~/.lmstudio/.internal/skills"),
+        owners: &["lmstudio"],
+        label: "LM Studio",
+    },
+    SkillSource {
+        path: common("~/.lmstudio/apps/bionic/.internal/skills"),
+        owners: &["bionic"],
+        label: "LM Studio Bionic",
+    },
 ];
 
 pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[

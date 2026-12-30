@@ -2255,4 +2255,138 @@ cody.mcpServers {
         assert_eq!(refused[0].evidence.line, Some(1));
         std::fs::remove_dir_all(&home).ok();
     }
+
+    /// Both LM Studio apps share one home: the root mcp.json is attributed to
+    /// both rows, Bionic's ng-mcp.json and provider file to Bionic alone, the
+    /// user skill folder to LM Studio with Bionic as a reader, and the two
+    /// built-in skill bundles are reported apart from installed skills.
+    #[test]
+    fn a_whole_scan_attributes_lmstudio_and_bionic_configs() {
+        let home = scratch_home("lmstudio");
+        std::fs::create_dir_all(home.join(".lmstudio/apps/bionic/.internal/skills/bionic-builtin"))
+            .expect("bionic builtin dir");
+        std::fs::create_dir_all(home.join(".lmstudio/.internal/skills/lm-builtin"))
+            .expect("lmstudio builtin dir");
+        std::fs::create_dir_all(home.join(".lmstudio/skills/user-skill")).expect("user skill dir");
+        std::fs::write(
+            home.join(".lmstudio/mcp.json"),
+            r#"{"mcpServers":{"shared-lm":{"command":"npx","args":["shared-mcp"]}}}"#,
+        )
+        .expect("shared mcp.json");
+        std::fs::write(
+            home.join(".lmstudio/apps/bionic/.internal/ng-mcp.json"),
+            r#"{"servers":[{"id":"1","name":"Exa","enabled":true,"connection":{"type":"streamableHttp","url":"https://mcp.exa.ai/mcp","headers":{"Authorization":"Bearer sk-fixture-bionic-99887766"}}}]}"#,
+        )
+        .expect("bionic ng-mcp.json");
+        std::fs::write(
+            home.join(".lmstudio/apps/bionic/external-api-models.json"),
+            r#"{"models":{"Lab Local":{"baseUrl":"http://localhost:1234/v1","apiKey":"YOUR_LOCAL_KEY","apiStyle":"openai","model":"qwen","enabled":true}}}"#,
+        )
+        .expect("bionic provider file");
+        for (dir, name) in [
+            (
+                ".lmstudio/apps/bionic/.internal/skills/bionic-builtin",
+                "bionic-builtin",
+            ),
+            (".lmstudio/.internal/skills/lm-builtin", "lm-builtin"),
+            (".lmstudio/skills/user-skill", "user-skill"),
+        ] {
+            std::fs::write(
+                home.join(dir).join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: fixture\n---\n"),
+            )
+            .expect("skill manifest");
+        }
+
+        let snap = scan_in(&home);
+        std::fs::remove_dir_all(&home).ok();
+
+        for id in ["lmstudio", "bionic"] {
+            let row = snap
+                .agents
+                .iter()
+                .find(|agent| agent.id == id)
+                .unwrap_or_else(|| panic!("{id} row"));
+            assert!(row.mcp_servers.is_some(), "{id} count known");
+        }
+        let shared: Vec<&McpServer> = snap
+            .mcp
+            .iter()
+            .filter(|row| row.name == "shared-lm")
+            .collect();
+        assert!(
+            shared
+                .iter()
+                .any(|row| row.agent == "lmstudio" && !row.shared),
+            "lmstudio owns the shared mcp.json: {:?}",
+            snap.mcp
+        );
+        assert!(
+            shared
+                .iter()
+                .any(|row| row.agent == "bionic" && !row.shared),
+            "bionic also owns the shared mcp.json: {:?}",
+            snap.mcp
+        );
+        let exa = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "bionic" && row.name == "Exa")
+            .expect("Bionic's own ng-mcp server");
+        assert_eq!(
+            exa.source.file,
+            "~/.lmstudio/apps/bionic/.internal/ng-mcp.json"
+        );
+        assert!(
+            !snap
+                .mcp
+                .iter()
+                .any(|row| row.agent == "lmstudio" && row.name == "Exa"),
+            "Exa belongs to Bionic alone"
+        );
+
+        let user_skill = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "user-skill")
+            .expect("the shared user skill");
+        assert_eq!(user_skill.owners, ["lmstudio"]);
+        assert!(user_skill.agents.iter().any(|agent| agent == "bionic"));
+        for builtin in ["lm-builtin", "bionic-builtin"] {
+            let row = snap
+                .built_in_skills
+                .iter()
+                .find(|skill| skill.name == builtin)
+                .unwrap_or_else(|| panic!("the built-in {builtin}"));
+            let expected = if builtin == "lm-builtin" {
+                "lmstudio"
+            } else {
+                "bionic"
+            };
+            assert_eq!(row.agent, expected);
+            assert!(!snap.skills.iter().any(|skill| skill.name == builtin));
+        }
+
+        let provider = snap
+            .providers
+            .iter()
+            .find(|provider| provider.agents.iter().any(|agent| agent == "bionic"))
+            .expect("Bionic's external provider");
+        assert_eq!(provider.endpoint.as_deref(), Some("http://localhost:1234"));
+        let bionic = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "bionic")
+            .expect("bionic row");
+        assert_eq!(bionic.model_providers, Some(1));
+        let lmstudio = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "lmstudio")
+            .expect("lmstudio row");
+        assert_eq!(lmstudio.model_providers, None);
+
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(!serialized.contains("sk-fixture-bionic-99887766"));
+    }
 }

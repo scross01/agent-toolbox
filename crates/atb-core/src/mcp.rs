@@ -13,8 +13,8 @@ mod readers;
 
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
-    Entry, normalise, read_db, read_freemilk_json, read_hocon, read_json, read_nod, read_t3_json,
-    read_toml, read_yaml, read_yaml_list, read_zero_json, toml_bool,
+    Entry, normalise, read_bionic_json, read_db, read_freemilk_json, read_hocon, read_json,
+    read_nod, read_t3_json, read_toml, read_yaml, read_yaml_list, read_zero_json, toml_bool,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
@@ -171,6 +171,7 @@ fn read_with(
             McpFormat::T3Json => read_t3_json(&raw, source.key),
             McpFormat::FreeMilkJson => read_freemilk_json(&raw, source.key),
             McpFormat::ZeroJson => read_zero_json(&raw, source.key),
+            McpFormat::BionicJson => read_bionic_json(&raw, source.key),
         };
 
         match parsed {
@@ -624,6 +625,155 @@ mod tests {
             let readout = read_all(&tables);
             assert_eq!(readout.own_count("raycast"), None);
             assert!(readout.unknown.iter().any(|id| id == "raycast"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn bionic_ng_mcp_reads_streamable_http_server() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-bionic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".lmstudio/apps/bionic/.internal")).unwrap();
+        std::fs::write(
+            home.join(".lmstudio/apps/bionic/.internal/ng-mcp.json"),
+            r#"{
+  "servers": [
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "name": "Exa",
+      "enabled": true,
+      "iconOrigin": "builtin",
+      "connection": {
+        "type": "streamableHttp",
+        "url": "https://mcp.exa.ai/mcp",
+        "headers": {},
+        "auth": { "type": "oauth" }
+      }
+    },
+    {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "name": "Off",
+      "enabled": false,
+      "connection": {
+        "type": "http",
+        "url": "https://off.example.invalid/mcp"
+      }
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let exa = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "bionic" && server.name == "Exa")
+                .expect("the Exa server");
+            assert!(exa.enabled);
+            assert_eq!(exa.transport, Transport::Http);
+            assert_eq!(exa.url.as_deref(), Some("https://mcp.exa.ai/mcp"));
+            assert_eq!(
+                exa.source.file,
+                "~/.lmstudio/apps/bionic/.internal/ng-mcp.json"
+            );
+            assert!(!exa.writable);
+            let off = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "bionic" && server.name == "Off")
+                .expect("the disabled server");
+            assert!(!off.enabled);
+            assert_eq!(out.own_count("bionic"), Some(2));
+            assert!(
+                out.findings
+                    .iter()
+                    .all(|finding| finding.kind != FindingKind::ConfigUnrecognised),
+                "{:?}",
+                out.findings
+            );
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn bionic_ng_mcp_wrong_servers_shape_is_unrecognised() {
+        let read = super::readers::read_bionic_json(
+            r#"{ "servers": { "Exa": { "url": "https://mcp.exa.ai/mcp" } } }"#,
+            "servers",
+        )
+        .expect("the file parses");
+        assert!(read.rows.is_empty());
+        assert!(!read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+        let read = super::readers::read_bionic_json(
+            r#"{ "servers": [ { "enabled": true } ] }"#,
+            "servers",
+        )
+        .expect("the file parses");
+        assert!(read.rows.is_empty());
+        assert!(!read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+    }
+
+    #[test]
+    fn bionic_ng_mcp_redacts_header_secret() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-bionic-secret-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".lmstudio/apps/bionic/.internal")).unwrap();
+        std::fs::write(
+            home.join(".lmstudio/apps/bionic/.internal/ng-mcp.json"),
+            r#"{
+  "servers": [
+    {
+      "id": "33333333-3333-3333-3333-333333333333",
+      "name": "Leaky",
+      "enabled": true,
+      "connection": {
+        "type": "streamableHttp",
+        "url": "https://leaky.example.invalid/mcp",
+        "headers": { "Authorization": "Bearer sk-fixture-bionic-ng-99887766" }
+      }
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let row = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "bionic" && server.name == "Leaky")
+                .expect("the leaky server");
+            assert_eq!(
+                row.headers.get("Authorization").map(String::as_str),
+                Some(secrets::REDACTED)
+            );
+            assert!(
+                out.findings
+                    .iter()
+                    .any(|finding| finding.kind == FindingKind::SecretInPlaintext),
+                "{:?}",
+                out.findings
+            );
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("sk-fixture-bionic-ng-99887766"));
         });
         let _ = std::fs::remove_dir_all(&home);
     }
