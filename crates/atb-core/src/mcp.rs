@@ -778,6 +778,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[test]
+    fn bionic_ng_mcp_redacts_auth_token_and_oauth_client_secret() {
+        let home = std::env::temp_dir().join(format!(
+            "atb-mcp-bionic-auth-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".lmstudio/apps/bionic/.internal")).unwrap();
+        std::fs::write(
+            home.join(".lmstudio/apps/bionic/.internal/ng-mcp.json"),
+            r#"{
+  "servers": [
+    {
+      "id": "44444444-4444-4444-4444-444444444444",
+      "name": "Bearer",
+      "enabled": true,
+      "connection": {
+        "type": "streamableHttp",
+        "url": "https://bearer.example.invalid/mcp",
+        "headers": {},
+        "auth": { "type": "bearerToken", "token": "sk-fixture-bionic-auth-token-123456789" }
+      }
+    },
+    {
+      "id": "55555555-5555-5555-5555-555555555555",
+      "name": "OAuth",
+      "enabled": true,
+      "connection": {
+        "type": "streamableHttp",
+        "url": "https://oauth.example.invalid/mcp",
+        "headers": {},
+        "auth": {
+          "type": "oauth",
+          "client": { "clientId": "client-id", "clientSecret": "sk-fixture-bionic-client-secret-987654321" }
+        }
+      }
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+        crate::paths::with_home(&home, || {
+            let tables = registry::tables_in(&crate::config::dir());
+            let out = read_all(&tables);
+            let bearer = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "bionic" && server.name == "Bearer")
+                .expect("the bearer server");
+            assert!(
+                bearer
+                    .redacted
+                    .iter()
+                    .any(|label| label.starts_with("auth.token")),
+                "{:?}",
+                bearer.redacted
+            );
+            let oauth = out
+                .servers
+                .iter()
+                .find(|server| server.agent == "bionic" && server.name == "OAuth")
+                .expect("the oauth server");
+            assert!(
+                oauth
+                    .redacted
+                    .iter()
+                    .any(|label| label.starts_with("auth.client.clientSecret")),
+                "{:?}",
+                oauth.redacted
+            );
+            assert_eq!(
+                out.findings
+                    .iter()
+                    .filter(|finding| finding.kind == FindingKind::SecretInPlaintext)
+                    .count(),
+                2,
+                "{:?}",
+                out.findings
+            );
+            let serialized = serde_json::to_string(&out.servers).unwrap()
+                + &serde_json::to_string(&out.findings).unwrap();
+            assert!(!serialized.contains("sk-fixture-bionic-auth-token-123456789"));
+            assert!(!serialized.contains("sk-fixture-bionic-client-secret-987654321"));
+        });
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     /// A missing leaf under a mapping is absent; only a hop through a scalar
     /// is an unrecognised shape.
     #[test]

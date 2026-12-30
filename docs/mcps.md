@@ -30,7 +30,7 @@ and is not writable from here.
 | HOCON | a JSON superset parsed by Typesafe Config (`~/.sourcegraph/cody_settings.json`); read-only |
 | FreeMilk integrations list | a JSON array of integrations; `kind` is an object of one member (`mcp`, `http` or `device`), only `mcp` entries are servers, addressed by `kind.mcp.server.url`, with `isOn` as the Enabled switch; read-only |
 | Zero defaults plus JSON map | two compiled-in defaults (`exa` enabled, `aimlapi` disabled) merged field-by-field with the `mcp.servers` map in `~/.config/zero/config.json`; the file may be absent; read-only |
-| Bionic `servers` array | `~/.lmstudio/apps/bionic/.internal/ng-mcp.json` holds a `servers` array of `{id, name, enabled, connection}` entries; `connection` is streamableHttp/http/sse (`url`, `headers`) or stdio (`command`, `args`, `env`), with `enabled` as the switch; read-only |
+| Bionic `servers` array | `~/.lmstudio/apps/bionic/.internal/ng-mcp.json` holds a `servers` array of `{id, name, enabled, connection}` entries; `connection` is streamableHttp (`url`, `headers`, `auth`) or stdio (`command`, `args`, `env`), where `auth` is `none`, `bearerToken` (`token`) or `oauth` (`client.clientSecret`), with `enabled` as the switch; read-only |
 
 The readers accept the field spellings vendors use: `command`/`args`/`env`,
 `environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
@@ -121,7 +121,7 @@ syntax only for a HIGH row.
 | OpenClaw | `~/.openclaw/openclaw.json` | "supported secret mechanisms" (exact syntax unverified) | LOW |
 | ZCode | `~/.zcode/cli/config.json` | headers/env (expansion unverified) | LOW |
 | Zero | `~/.config/zero/config.json` `mcp.servers` `env`/`headers` (and provider `authHeaderValue`) | values are literal; OAuth for remote servers or the OS credential store for provider keys; no env-reference expansion documented | LOW |
-| LM Studio / Bionic | root `~/.lmstudio/mcp.json` and Bionic's `ng-mcp.json` `env`/`headers` are literal; OAuth tokens live under `credentials/ng-mcp-oauth/` and are never read | OAuth or env references (not verified for Bionic) | LOW |
+| LM Studio / Bionic | root `~/.lmstudio/mcp.json` and Bionic's `ng-mcp.json` `env`/`headers` and `connection.auth` (`bearerToken.token`, OAuth `client.clientSecret`) are literal; OAuth token files live under `credentials/ng-mcp-oauth/` and are never read | OAuth or env references (not verified for Bionic) | LOW |
 | Cline / Roo Code / AiderDesk / Qoder / Kiro / Trae / Zencoder / iFlow / Jcode / Smallcode / Augure / Forge | their JSON/TOML env maps | env maps; per-vendor expansion unverified | LOW |
 | Cherry Studio / Nod / Unsloth | application database | the app's own store; not a file to edit | n/a |
 

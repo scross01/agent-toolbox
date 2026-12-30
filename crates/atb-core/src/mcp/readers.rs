@@ -837,9 +837,10 @@ pub(super) fn read_zero_json(raw: &str, key: &str) -> Result<Read, String> {
 
 /// Bionic `apps/bionic/.internal/ng-mcp.json`: an object with a
 /// `servers` array. Each entry is `{id, name, enabled, connection}` where
-/// `connection` is `{type, url, headers, auth}` for streamableHttp/http/sse,
-/// or `{type, command, args, env}` for a local command. `auth` is a kind
-/// (oauth/bearerToken) and holds no token value. Read-only here.
+/// `connection` is `{type, url, headers, auth}` for streamableHttp, or
+/// `{type, command, args, env}` for stdio. `auth` is `none`, `bearerToken`
+/// (`token`) or `oauth` (`client.clientSecret`); its credential values are
+/// redacted like headers. Read-only here.
 pub(super) fn read_bionic_json(raw: &str, key: &str) -> Result<Read, String> {
     let value = jsonc::parse_jsonc(raw)?;
     let Some(found) = json_key(&value, key) else {
@@ -886,6 +887,30 @@ pub(super) fn read_bionic_json(raw: &str, key: &str) -> Result<Read, String> {
                 merged.insert(field.clone(), value.clone());
             }
         }
+        let mut auth_secrets = BTreeMap::new();
+        if let Some(auth) = connection.get("auth").and_then(Value::as_object) {
+            for (label, value) in [
+                ("auth.token", auth.get("token")),
+                (
+                    "auth.bearerToken.token",
+                    auth.get("bearerToken").and_then(|value| value.get("token")),
+                ),
+                (
+                    "auth.client.clientSecret",
+                    auth.get("client")
+                        .and_then(|value| value.get("clientSecret")),
+                ),
+                ("auth.clientSecret", auth.get("clientSecret")),
+            ] {
+                if let Some(value) = value
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    auth_secrets.insert(label.to_string(), value.to_string());
+                }
+            }
+        }
         if let Some(kind) = connection.get("type").and_then(Value::as_str) {
             let mapped = match kind {
                 "streamableHttp" | "http" => Some("http"),
@@ -907,7 +932,9 @@ pub(super) fn read_bionic_json(raw: &str, key: &str) -> Result<Read, String> {
         }
         let merged = Value::Object(merged);
         note_env_shape(&mut read, name, &merged, &["env", "environment", "envs"]);
-        read.rows.push((name.to_string(), entry_from_json(&merged)));
+        let mut entry = entry_from_json(&merged);
+        entry.auth_secrets = auth_secrets;
+        read.rows.push((name.to_string(), entry));
     }
     Ok(read)
 }
@@ -1497,6 +1524,9 @@ pub(crate) struct Entry {
     /// see [`Mark`].
     pub(super) env_marks: BTreeMap<String, Mark>,
     pub(super) header_marks: BTreeMap<String, Mark>,
+    /// Credential fields outside `env`/`headers` (Bionic's `connection.auth`),
+    /// labelled by their config path. Redacted and never carried in the row.
+    pub(super) auth_secrets: BTreeMap<String, String>,
     /// The entry's own extent in the source text, when the format reports a
     /// position: from its first character to just past its last. JSON carries
     /// no positions, so its readers leave this empty and `normalise` finds the
@@ -1732,6 +1762,18 @@ pub(super) fn normalise(
         }
     }
 
+    for (k, v) in entry.auth_secrets {
+        let label = if secrets::is_reference(&v) {
+            k
+        } else {
+            format!("{k} ({})", secrets::classify(&v))
+        };
+        redacted.push(label);
+        if !secrets::is_reference(&v) {
+            secret_values.push(v);
+        }
+    }
+
     let transport = entry.transport.unwrap_or(if entry.url.is_some() {
         Transport::Http
     } else {
@@ -1780,7 +1822,7 @@ pub(super) fn normalise(
         }
     });
     let (args, arg_redactions) = scrub_argv(&entry.args);
-    // `redacted` reads env, then headers, then argv.
+    // `redacted` reads env, then headers, then auth, then argv.
     redacted.extend(arg_redactions);
     let url = entry.url.map(|url| secrets::redact_url(&url));
 

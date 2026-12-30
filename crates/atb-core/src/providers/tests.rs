@@ -2824,6 +2824,12 @@ fn bionic_external_model_reads_endpoint_and_enabled() {
     assert_eq!(local.decl.name, "LM Studio");
     assert!(local.decl.active);
     assert_eq!(local.decl.enabled, Some(true));
+    assert_eq!(local.decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(
+        local.inline_secret, None,
+        "the dummy local key is not a secret"
+    );
+    assert!(!local.decl.redacted.iter().any(|field| field == "apiKey"));
 
     let disabled = decls
         .iter()
@@ -2872,6 +2878,27 @@ fn bionic_placeholder_key_is_not_a_secret_and_a_literal_key_is_redacted() {
     dedupe(decls, &mut findings);
     assert!(findings.is_empty(), "{:?}", findings);
 
+    let reference_raw = r#"{
+        "models": {
+            "Lab": { "baseUrl": "https://lab.example/v1", "apiKey": "${LAB_API_KEY}", "apiStyle": "openai", "model": "m", "enabled": true }
+        }
+    }"#;
+    let doc = jsonc::parse_jsonc(reference_raw).expect("fixture parses");
+    let decls = read_bionic(
+        "bionic",
+        &doc,
+        reference_raw,
+        std::path::Path::new("/home/u/external-api-models.json"),
+        "~/.lmstudio/apps/bionic/external-api-models.json",
+    )
+    .expect("bionic reads");
+    assert_eq!(decls[0].decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(decls[0].decl.auth_ref.as_deref(), Some("LAB_API_KEY"));
+    assert_eq!(decls[0].inline_secret, None);
+    let mut findings = Vec::new();
+    dedupe(decls, &mut findings);
+    assert!(findings.is_empty(), "{:?}", findings);
+
     let literal_raw = r#"{
         "models": {
             "Lab": { "baseUrl": "https://lab.example/v1", "apiKey": "sk-fixture-bionic-literal-11223344", "apiStyle": "openai", "model": "m", "enabled": true }
@@ -2907,4 +2934,22 @@ fn bionic_placeholder_key_is_not_a_secret_and_a_literal_key_is_redacted() {
         !serialized.contains("sk-fixture-bionic-literal-11223344"),
         "{serialized}"
     );
+}
+
+#[test]
+fn bionic_non_object_document_is_an_unrecognised_shape() {
+    for raw in ["[]", "\"text\"", "3", r#"{"models":{"Broken":3}}"#] {
+        let doc = jsonc::parse_jsonc(raw).expect("fixture parses");
+        let result = read_bionic(
+            "bionic",
+            &doc,
+            raw,
+            std::path::Path::new("/home/u/external-api-models.json"),
+            "~/.lmstudio/apps/bionic/external-api-models.json",
+        );
+        assert!(
+            matches!(result, Err(ReadErr::Shape(_))),
+            "{raw}: {result:?}"
+        );
+    }
 }
