@@ -14,7 +14,7 @@ mod readers;
 use findings::{divergence, secret_finding, unrecognised_shape};
 use readers::{
     Entry, normalise, read_db, read_freemilk_json, read_hocon, read_json, read_nod, read_t3_json,
-    read_toml, read_yaml, read_yaml_list, toml_bool,
+    read_toml, read_yaml, read_yaml_list, read_zero_json, toml_bool,
 };
 
 /// Nod's local-profile Postgres connection and its outcome type, shared
@@ -135,10 +135,28 @@ fn read_with(
         {
             continue;
         }
-        let Some((raw, display, probe_at)) =
-            read_file(&mut out, source.label, &path, source.owners, files)
-        else {
-            continue;
+        let (raw, display, probe_at) = if source.format == McpFormat::ZeroJson
+            && !crate::paths::exists(&path)
+        {
+            // Zero's defaults belong to an installed Zero; its config
+            // directory existing is the detection signal a missing file
+            // leaves. A home with neither shows nothing for Zero.
+            if !path.parent().is_some_and(crate::paths::exists) {
+                continue;
+            }
+            let display = crate::paths::display(&path);
+            out.probes.push(Probe {
+                path: display.clone(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: Some("built-in defaults; no override file".to_string()),
+            });
+            (String::new(), display, out.probes.len() - 1)
+        } else {
+            let Some(read) = read_file(&mut out, source.label, &path, source.owners, files) else {
+                continue;
+            };
+            read
         };
         if let Some(canonical) = canonical {
             seen_files.push((canonical, source.format, source.key, source.owners));
@@ -152,6 +170,7 @@ fn read_with(
             McpFormat::Hocon => read_hocon(&raw, source.key),
             McpFormat::T3Json => read_t3_json(&raw, source.key),
             McpFormat::FreeMilkJson => read_freemilk_json(&raw, source.key),
+            McpFormat::ZeroJson => read_zero_json(&raw, source.key),
         };
 
         match parsed {

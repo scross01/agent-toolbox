@@ -158,6 +158,7 @@ configuration, so an empty count is correct.
 | vibe | `~/.vibe/plugins/<name>/`; `enabled_plugins` / `disabled_plugins` | directory and both lists | match | [docs](https://docs.mistral.ai/vibe/code/cli/plugins) |
 | vscode | VS Code-managed `~/.vscode/agent-plugins/installed.json` (`installed[]` entries), plus CLI-discovered plugins through the Copilot harness | `~/.vscode/agent-plugins/installed.json`; CLI-discovered plugins via the `copilot` source, not a second source | partial: VS Code enablement (`agentPlugins.enablement` in application storage and `chat.plugins.enabledPlugins`), local plugin folders (`chat.pluginLocations`), workspace overrides and Local harness plugin behavior are not read | [docs](https://code.visualstudio.com/docs/agent-customization/agent-plugins) |
 | zcode | `~/.zcode/cli/plugins/` (marketplace/cache/data); runtime config `plugins` block (`enabled`, `dirs`) | `data/` directories | partial: the runtime config block is not read | [docs](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/10-plugins.md) |
+| zero | `~/.config/zero/plugins/<id>/plugin.json` | same; `enabled` read from the manifest (default true), lockfiles ignored | unverified: observed from installed 0.15.1 (2026-12-30) | [site](https://zero.twigpine.com) |
 | zot | `$ZOT_HOME/extensions/<name>/extension.json` | — | missing | [docs](https://github.com/patriceckhart/zot/blob/main/docs/extensions.md) |
 
 No documented user-level plugin surface (a missing row is correct): aider,
@@ -224,6 +225,7 @@ zencoder.
 | vscode | Copilot harness personal hooks in `~/.copilot/hooks/*.json` and `~/.copilot/settings.json` → `hooks` | via the `copilot` sources; owned by `copilot`, not attributed to `vscode`; Local harness hooks are deprecated and not read | match for the Copilot harness; Local harness hooks are deprecated and not read | [docs](https://code.visualstudio.com/docs/agent-customization/hooks) |
 | windsurf | legacy `~/.codeium/windsurf/hooks.json`; the vendor docs now redirect to Devin Local | — | missing; legacy path, no current vendor page | [docs](https://docs.windsurf.com/windsurf/cascade/hooks) |
 | zcode | plugin-carried hooks only; no global hook file documented | — | none documented | [docs](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/10-plugins.md) |
+| zero | `~/.config/zero/hooks.json` → top-level `enabled` and `hooks[]` with `event`/`enabled` | same | unverified: observed from installed 0.15.1 (2026-12-30) | [site](https://zero.twigpine.com) |
 | zot | none: extension JSON-RPC `subscribe` events | — | none documented | [docs](https://github.com/patriceckhart/zot/blob/main/docs/extensions.md) |
 
 No documented user-level hook surface (a missing row is correct): aider,

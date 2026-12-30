@@ -217,6 +217,41 @@ fn a_freemilk_skill_is_owned_and_a_hub_skill_is_only_read() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// Zero owns its data-directory skills and reads the shared hub as a reader.
+#[test]
+fn zero_skill_is_owned_and_a_hub_skill_is_only_read() {
+    let home = std::env::temp_dir().join(format!("atb-skills-zero-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    write_skill(&home.join(".local/share/zero/skills/own"), "own");
+    write_skill(&home.join(".agents/skills/hub"), "hub");
+    crate::paths::with_home(&home, || {
+        let tables = registry::tables_in(&crate::config::dir());
+        assert!(tables.problems().is_empty(), "{:?}", tables.problems());
+        let readout = read_all(&tables);
+        let own = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "own")
+            .expect("the Zero skill");
+        assert_eq!(own.owners, ["zero"]);
+        let copy = own
+            .copies
+            .iter()
+            .find(|copy| copy.dir == "~/.local/share/zero/skills/own")
+            .expect("the Zero copy");
+        assert!(copy.dir.starts_with("~/"), "{}", copy.dir);
+
+        let shared = readout
+            .skills
+            .iter()
+            .find(|skill| skill.name == "hub")
+            .expect("the shared hub skill");
+        assert!(shared.agents.iter().any(|agent| agent == "zero"));
+        assert!(!shared.owners.iter().any(|agent| agent == "zero"));
+    });
+    let _ = fs::remove_dir_all(&home);
+}
+
 /// The two switch sources FreeMilk declares, under plain home paths so a test
 /// can read the same formats where its registry paths do not apply.
 fn freemilk_switch_sources() -> [registry::SkillToggleSource; 2] {

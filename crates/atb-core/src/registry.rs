@@ -46,6 +46,11 @@ pub enum McpFormat {
     /// read-only: the editor's member-by-name writer cannot address an element
     /// of a mixed list.
     FreeMilkJson,
+    /// Zero `config.json` `mcp.servers`: a server map merged over two
+    /// compiled-in defaults (`exa` enabled, `aimlapi` disabled). A partial
+    /// config entry merges onto the default. Read-only: the file is an
+    /// override layer and the editor cannot address built-in defaults.
+    ZeroJson,
 }
 
 impl McpFormat {
@@ -63,9 +68,11 @@ impl McpFormat {
         match self {
             McpFormat::Json | McpFormat::Jsonc | McpFormat::T3Json => true,
             McpFormat::Toml => !key.contains('.'),
-            McpFormat::Yaml | McpFormat::YamlList | McpFormat::Hocon | McpFormat::FreeMilkJson => {
-                false
-            }
+            McpFormat::Yaml
+            | McpFormat::YamlList
+            | McpFormat::Hocon
+            | McpFormat::FreeMilkJson
+            | McpFormat::ZeroJson => false,
         }
     }
 }
@@ -150,6 +157,10 @@ pub enum PluginFormat {
     /// while the root `pluginsEnabled` switch is true and the entry's own
     /// `enabled` is not `false`.
     PaseoJson,
+    /// Zero `~/.config/zero/plugins/<id>/plugin.json`: each directory with a
+    /// manifest is one plugin, and the manifest's `enabled` bool (default
+    /// true) is its state. Lockfiles are ignored.
+    ZeroDirectory,
 }
 
 #[derive(Clone)]
@@ -200,6 +211,9 @@ pub enum HookFormat {
     /// A directory of `<name>/HOOK.yaml` manifests whose `keys` array names
     /// the events (Hermes gateway hooks). The handler is code, not a command.
     YamlEventDirectory,
+    /// Zero `hooks.json`: a top-level `enabled` master switch and a `hooks`
+    /// array whose entries name an `event` and their own `enabled` bool.
+    ZeroJson,
 }
 
 #[derive(Clone)]
@@ -391,6 +405,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             // FreeMilk reads the shared hub and Codex's skills behind its own
             // switch (freemilk.skills.usesCodexSkills) in its Integrations tab.
             "freemilk",
+            // Zero's `zero skills list` searches the shared hub read-only.
+            "zero",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -1328,7 +1344,7 @@ mod tests {
     fn shared_hubs_keep_their_documented_readers() {
         for reader in [
             "copilot", "warp", "cherry", "junie", "hanzo", "minimax", "tabnine", "rovodev", "zed",
-            "gptme", "jcode", "trae", "grok", "codebuff", "freemilk",
+            "gptme", "jcode", "trae", "grok", "codebuff", "freemilk", "zero",
         ] {
             assert!(
                 super::shared_readers("~/.agents/skills").contains(&reader),
@@ -1714,6 +1730,68 @@ mod tests {
         }
     }
 
+    /// Zero: a Unix CLI with split config/data roots, a read-only config.json
+    /// for MCP and providers, a data-directory skill source plus the shared
+    /// hub, a plugin directory with manifest enablement, and one hook file.
+    #[test]
+    fn zero_row_declares_defaults_sources_and_readers() {
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "zero").collect();
+        assert_eq!(rows.len(), 1, "exactly one zero row");
+        let def = rows[0];
+        assert_eq!(def.name, "Zero");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.bins, ["zero"]);
+        let roots: Vec<&str> = def.roots.iter().map(|root| root.raw).collect();
+        assert_eq!(roots, [".config/zero", ".local/share/zero"]);
+        for root in def.roots {
+            assert_eq!(root.os, &[Os::Macos, Os::Linux]);
+        }
+        assert_eq!(def.app, "");
+        assert_eq!(def.linux_app, "");
+        assert!(!def.discontinued);
+        assert!(def.desktop_roots.is_empty());
+        assert!(def.vendor_mcp_cli.is_none());
+        assert!(def.usage_aliases.is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let mcp = &def.mcp_owned[0];
+        assert_eq!(mcp.path.raw, "~/.config/zero/config.json");
+        assert_eq!(mcp.path.os, &[Os::Macos, Os::Linux]);
+        assert_eq!(mcp.format, super::McpFormat::ZeroJson);
+        assert_eq!(mcp.key, "mcp.servers");
+        assert_eq!(mcp.owners, ["zero"]);
+        assert!(!mcp.format.writable_under(mcp.key));
+
+        assert_eq!(def.skill_owned.len(), 1);
+        let skill = &def.skill_owned[0];
+        assert_eq!(skill.path.raw, "~/.local/share/zero/skills");
+        assert_eq!(skill.owners, ["zero"]);
+
+        assert_eq!(def.provider_owned.len(), 1);
+        let provider = &def.provider_owned[0];
+        assert_eq!(provider.path.raw, "~/.config/zero/config.json");
+        assert_eq!(provider.format, crate::registry::ProviderFormat::ZeroJson);
+        assert_eq!(provider.agent, "zero");
+        assert!(provider.auth_path.is_none());
+
+        assert_eq!(def.plugin_owned.len(), 1);
+        let plugin = &def.plugin_owned[0];
+        assert_eq!(plugin.path.raw, "~/.config/zero/plugins");
+        assert_eq!(plugin.format, super::PluginFormat::ZeroDirectory);
+        assert_eq!(plugin.manifest, Some("plugin.json"));
+        assert_eq!(plugin.ignore, ["plugins.lock", ".zero-install.lock"]);
+        assert_eq!(plugin.owners, ["zero"]);
+
+        assert_eq!(def.hook_owned.len(), 1);
+        let hook = &def.hook_owned[0];
+        assert_eq!(hook.path.raw, "~/.config/zero/hooks.json");
+        assert_eq!(hook.format, super::HookFormat::ZeroJson);
+        assert_eq!(hook.keys, ["hooks"]);
+        assert_eq!(hook.owners, ["zero"]);
+
+        assert!(super::shared_readers("~/.agents/skills").contains(&"zero"));
+    }
+
     #[test]
     fn paseo_row_declares_config_plugins_and_no_shared_skill_readers() {
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "paseo").collect();
@@ -1923,7 +2001,10 @@ mod tests {
         for source in builtin_tables().mcp() {
             let yaml = matches!(
                 source.format,
-                super::McpFormat::Yaml | super::McpFormat::YamlList | super::McpFormat::Hocon
+                super::McpFormat::Yaml
+                    | super::McpFormat::YamlList
+                    | super::McpFormat::Hocon
+                    | super::McpFormat::ZeroJson
             );
             let toml_path = source.format == super::McpFormat::Toml && source.key.contains('.');
             let writable = !yaml && !toml_path && !source.key.is_empty();

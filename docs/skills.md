@@ -159,7 +159,7 @@ never *owned*.
 
 | Hub | Recorded readers |
 |---|---|
-| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, freemilk |
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, freemilk, zero |
 | `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast, freemilk |
 | `~/.codex/skills` | cursor, kimi, minimax, freemilk |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
@@ -248,6 +248,7 @@ vendor only documents project-level skills.
 | zcode | `~/.zcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://www.zcode.network/en/docs/skill/) |
 | zed | `~/.agents/skills/` | same, as a shared reader | match | [docs](https://zed.dev/docs/ai/skills.html) |
 | zencoder | `~/.agents/skills/`, `~/.claude/skills/`, legacy `~/.zencoder/skills/` | all three | match | [docs](https://docs.zencoder.ai/features/skills) |
+| zero | `~/.local/share/zero/skills/`, `~/.agents/skills/` | both | match for the shared hub; unverified for the own directory (observed from `zero skills add`/`list` in 0.15.1); no skill off-switch found | [site](https://zero.twigpine.com) |
 | zot | `$ZOT_HOME/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://www.zot.sh/docs/skills) |
 
 No user-level skill surface (a missing row is correct): aider, chatgpt, nod,

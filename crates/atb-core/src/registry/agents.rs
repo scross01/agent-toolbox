@@ -4522,4 +4522,59 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Zero (zero.twigpine.com, Twigpine; MIT) is a Go terminal agent. Paths were
+    // read from the installed 0.15.1 binary on 2026-12-30; Unix only for now
+    // (Windows paths were not probed). Its MCP list includes two compiled-in
+    // defaults (`exa` on, `aimlapi` off) that are not in config.json.
+    Harness {
+        id: "zero",
+        name: "Zero",
+        kind: AgentKind::Cli,
+        bins: &["zero"],
+        roots: &[unix(".config/zero"), unix(".local/share/zero")],
+        app: "",
+        linux_app: "",
+        discontinued: false,
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[McpSource {
+            path: unix("~/.config/zero/config.json"),
+            format: McpFormat::ZeroJson,
+            key: "mcp.servers",
+            owners: &["zero"],
+            label: "Zero",
+        }],
+        skill_owned: &[SkillSource {
+            path: unix("~/.local/share/zero/skills"),
+            owners: &["zero"],
+            label: "Zero",
+        }],
+        provider_owned: &[ProviderSource {
+            path: unix("~/.config/zero/config.json"),
+            format: ProviderFormat::ZeroJson,
+            agent: "zero",
+            auth_path: None,
+            label: "Zero",
+        }],
+        plugin_owned: &[PluginSource {
+            path: unix("~/.config/zero/plugins"),
+            format: PluginFormat::ZeroDirectory,
+            keys: &[],
+            disabled_keys: &[],
+            ignore: &["plugins.lock", ".zero-install.lock"],
+            manifest: Some("plugin.json"),
+            default_enabled: None,
+            owners: &["zero"],
+            label: "Zero",
+        }],
+        hook_owned: &[HookSource {
+            path: unix("~/.config/zero/hooks.json"),
+            format: HookFormat::ZeroJson,
+            keys: &["hooks"],
+            ignore: &[],
+            owners: &["zero"],
+            label: "Zero",
+        }],
+    },
 ];

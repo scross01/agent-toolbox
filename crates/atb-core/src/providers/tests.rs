@@ -2596,6 +2596,75 @@ fn gemini_settings_provider_is_attributed_to_the_gemini_cli_row() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+#[test]
+fn zero_provider_reads_env_stored_and_redacted_header_auth() {
+    let raw = r#"{
+        "activeProvider": "main",
+        "providers": [
+            { "name": "main", "baseURL": "https://api.example.com/v1", "apiKeyEnv": "ZERO_API_KEY" },
+            { "name": "stored", "baseURL": "https://stored.example.com/v1", "apiKeyStored": true },
+            { "name": "header", "baseURL": "https://header.example.com/v1", "authHeaderValue": "sk-fixture-zero-99887766" }
+        ]
+    }"#;
+    let doc: Value = serde_json::from_str(raw).expect("valid JSON");
+    let decls = read_zero(
+        "zero",
+        &doc,
+        raw,
+        std::path::Path::new("/home/u/.config/zero/config.json"),
+        "~/.config/zero/config.json",
+    )
+    .expect("zero reads");
+    assert_eq!(decls.len(), 3);
+
+    let main = decls
+        .iter()
+        .find(|raw| raw.decl.active)
+        .expect("the active provider");
+    assert_eq!(decls.iter().filter(|raw| raw.decl.active).count(), 1);
+    assert_eq!(main.decl.auth, ProviderAuth::EnvKey);
+    assert_eq!(main.decl.auth_ref.as_deref(), Some("ZERO_API_KEY"));
+
+    let stored = decls
+        .iter()
+        .find(|raw| {
+            raw.decl
+                .endpoint
+                .as_deref()
+                .is_some_and(|endpoint| endpoint.contains("stored.example.com"))
+        })
+        .expect("the stored provider");
+    assert!(!stored.decl.active);
+    assert_eq!(stored.decl.auth, ProviderAuth::ApiKey);
+    assert_eq!(stored.decl.auth_ref, None);
+    assert_eq!(stored.inline_secret, None);
+
+    let header = decls
+        .iter()
+        .find(|raw| {
+            raw.decl
+                .endpoint
+                .as_deref()
+                .is_some_and(|endpoint| endpoint.contains("header.example.com"))
+        })
+        .expect("the header provider");
+    assert_eq!(header.decl.auth, ProviderAuth::ApiKey);
+    assert!(
+        header
+            .decl
+            .redacted
+            .iter()
+            .any(|field| field == "authHeaderValue")
+    );
+    assert_eq!(header.inline_secret.as_deref(), Some("authHeaderValue"));
+    let serialized = serde_json::to_string(&decls.iter().map(|raw| &raw.decl).collect::<Vec<_>>())
+        .expect("the declarations serialise");
+    assert!(
+        !serialized.contains("sk-fixture-zero-99887766"),
+        "{serialized}"
+    );
+}
+
 /// Every `ProviderFormat` variant is either a binary database or has exactly
 /// one text reader in `TEXT_READERS`, so a new format cannot be added without
 /// registering how it is read.
@@ -2652,6 +2721,7 @@ fn text_readers_cover_every_non_db_format() {
         ProviderFormat::FreebuffByokJson,
         ProviderFormat::MuseJson,
         ProviderFormat::CrushJson,
+        ProviderFormat::ZeroJson,
     ];
     let mut db = 0;
     for format in variants {
@@ -2670,7 +2740,7 @@ fn text_readers_cover_every_non_db_format() {
         }
     }
     assert_eq!(db, 10);
-    assert_eq!(TEXT_READERS.len(), 40);
+    assert_eq!(TEXT_READERS.len(), 41);
 }
 
 /// `read_source` resolves the reader from the registration table, rather than

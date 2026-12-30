@@ -911,6 +911,100 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_scan_reads_zero_defaults_overrides_and_no_secret() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-zero-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".config/zero")).expect("the Zero directory");
+        std::fs::write(
+            root.join(".config/zero/config.json"),
+            r#"{
+                "activeProvider": "main",
+                "providers": [
+                    { "name": "main", "baseURL": "https://api.example.com/v1", "authHeaderValue": "sk-fixture-zero-provider-99887766" }
+                ],
+                "mcp": { "servers": {
+                    "probe": { "type": "stdio", "command": "echo", "args": ["hi"] },
+                    "remote": { "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer sk-fixture-zero-header-99887766" } }
+                } }
+            }"#,
+        )
+        .expect("the Zero config");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let rows: Vec<&crate::model::McpServer> =
+            snap.mcp.iter().filter(|row| row.agent == "zero").collect();
+        assert_eq!(rows.len(), 4, "{:?}", rows);
+        let by_name = |name: &str| {
+            rows.iter()
+                .find(|row| row.name == name)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        assert!(by_name("exa").enabled);
+        assert_eq!(by_name("exa").source.file, "~/.config/zero/config.json");
+        assert!(!by_name("aimlapi").enabled);
+        assert!(by_name("probe").enabled);
+        assert!(by_name("remote").enabled);
+        assert!(
+            snap.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::SecretInPlaintext),
+            "{:?}",
+            snap.findings
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("sk-fixture-zero-provider-99887766"),
+            "a Zero provider secret reached the snapshot"
+        );
+        assert!(
+            !serialized.contains("sk-fixture-zero-header-99887766"),
+            "a Zero header secret reached the snapshot"
+        );
+    }
+
+    #[test]
+    fn a_whole_scan_reads_zero_defaults_without_a_config_file() {
+        let root = std::env::temp_dir().join(format!(
+            "atb-scan-zero-absent-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|since| since.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".config/zero")).expect("the Zero root");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let rows: Vec<&crate::model::McpServer> =
+            snap.mcp.iter().filter(|row| row.agent == "zero").collect();
+        assert_eq!(rows.len(), 2, "{:?}", rows);
+        let exa = rows.iter().find(|row| row.name == "exa").expect("exa");
+        assert!(exa.enabled);
+        assert_eq!(exa.url.as_deref(), Some("https://mcp.exa.ai/mcp"));
+        let aimlapi = rows
+            .iter()
+            .find(|row| row.name == "aimlapi")
+            .expect("aimlapi");
+        assert!(!aimlapi.enabled);
+        assert!(
+            snap.agents.iter().any(|agent| agent.id == "zero"),
+            "Zero is detected from its root"
+        );
+    }
+
+    #[test]
     fn a_whole_scan_reads_cody_hocon_without_leaking_a_secret() {
         let root = std::env::temp_dir().join(format!(
             "atb-scan-cody-{}-{}",

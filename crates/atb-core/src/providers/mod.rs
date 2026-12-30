@@ -128,7 +128,7 @@ type TextReader = fn(
 
 /// Text-format readers, keyed by format. Adding a provider format = one
 /// `read_*` function + one row here; `read_source` never grows a new arm.
-/// Must cover all 40 non-DB variants.
+/// Must cover all 41 non-DB variants.
 const TEXT_READERS: &[(ProviderFormat, TextReader)] = &[
     (ProviderFormat::CodexToml, read_codex_toml_adapter),
     (ProviderFormat::VibeToml, read_vibe_toml_adapter),
@@ -185,6 +185,7 @@ const TEXT_READERS: &[(ProviderFormat, TextReader)] = &[
     ),
     (ProviderFormat::MuseJson, read_muse_json_adapter),
     (ProviderFormat::CrushJson, read_crush_json_adapter),
+    (ProviderFormat::ZeroJson, read_zero_adapter),
 ];
 
 fn read_source(
@@ -711,6 +712,19 @@ fn read_crush_json_adapter(
 // ---------------------------------------------------------------------------
 // Codex-style TOML (Codex, Augure CLI)
 // ---------------------------------------------------------------------------
+
+fn read_zero_adapter(
+    agent: &str,
+    raw: &str,
+    path: &std::path::Path,
+    display: &str,
+    _auth_path: Option<&std::path::Path>,
+) -> Result<Vec<Raw>, ReadErr> {
+    {
+        let doc = jsonc::parse_jsonc(raw).map_err(ReadErr::Parse)?;
+        read_zero(agent, &doc, raw, path, display)
+    }
+}
 
 fn read_db_source(
     format: ProviderFormat,

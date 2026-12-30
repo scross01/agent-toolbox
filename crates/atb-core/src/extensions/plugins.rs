@@ -250,6 +250,10 @@ pub fn read_plugins_with(
             read_plugin_nested_directory(&mut out, &mut rows, source, &path, &display);
             continue;
         }
+        if source.format == PluginFormat::ZeroDirectory {
+            read_zero_plugin_directory(&mut out, &mut rows, source, &path, &display);
+            continue;
+        }
 
         let Some(file) = read_source(
             &mut Sinks {
@@ -278,7 +282,9 @@ pub fn read_plugins_with(
                 Syntax::Toml
             }
             PluginFormat::YamlMap | PluginFormat::YamlAllowList => Syntax::Yaml,
-            PluginFormat::Directory | PluginFormat::NestedDirectory => unreachable!(),
+            PluginFormat::Directory
+            | PluginFormat::NestedDirectory
+            | PluginFormat::ZeroDirectory => unreachable!(),
         };
         let document = match parse_document(&file.raw, syntax) {
             Ok(document) => document,
@@ -377,7 +383,9 @@ pub fn read_plugins_with(
                 &mut specs,
                 &mut bad_keys,
             ),
-            PluginFormat::Directory | PluginFormat::NestedDirectory => unreachable!(),
+            PluginFormat::Directory
+            | PluginFormat::NestedDirectory
+            | PluginFormat::ZeroDirectory => unreachable!(),
         }
 
         if let Some(default_enabled) = source.default_enabled {
@@ -568,6 +576,155 @@ fn read_plugin_directory(
             &plugin_name,
             source.default_enabled,
             provenance(&child_display, &child),
+        ));
+    }
+
+    let (entries, fields) = redacted_fields(&specs);
+    publish_plugins(rows, specs, source.owners);
+    if entries > 0 {
+        secret_finding(
+            &mut out.findings,
+            source.label,
+            "plugin entries",
+            display,
+            Claim {
+                owners: source.owners,
+                category: FindingCategory::Plugin,
+            },
+            entries,
+            &fields,
+        );
+    }
+}
+
+/// Zero keeps one directory per plugin, each with a `plugin.json` manifest.
+/// The manifest's `enabled` bool (default true) is the plugin's state; the
+/// directory root also holds lockfiles, which are skipped.
+fn read_zero_plugin_directory(
+    out: &mut PluginReadout,
+    rows: &mut Vec<(String, Plugin)>,
+    source: &registry::PluginSource,
+    path: &Path,
+    display: &str,
+) {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Absent,
+                detail: None,
+            });
+            return;
+        }
+        Err(err) => {
+            out.probes.push(Probe {
+                path: display.to_string(),
+                label: source.label.to_string(),
+                result: ProbeResult::Unreadable,
+                detail: Some(err.to_string()),
+            });
+            out.findings.push(
+                Finding::new(
+                    FindingCategory::Plugin,
+                    FindingKind::ConfigUnreadable,
+                    format!("{} plugins config cannot be read", source.label),
+                    format!("{display}: {err}. Its plugins are unknown, not zero."),
+                    Provenance::new(display.to_string(), None),
+                    None,
+                )
+                .about(source.owners.iter().copied())
+                .targeting(FindingTarget::File {
+                    path: display.to_string(),
+                }),
+            );
+            note_unknown(&mut out.unknown, source.owners);
+            return;
+        }
+    };
+
+    out.probes.push(Probe {
+        path: display.to_string(),
+        label: source.label.to_string(),
+        result: ProbeResult::Found,
+        detail: None,
+    });
+
+    let mut children: Vec<(std::ffi::OsString, std::path::PathBuf)> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| (entry.file_name(), entry.path()))
+        .collect();
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut specs = Vec::new();
+    for (name, child) in children {
+        let name = name.to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "node_modules" || source.ignore.contains(&name.as_str())
+        {
+            continue;
+        }
+        if !child.metadata().is_ok_and(|metadata| metadata.is_dir()) {
+            continue;
+        }
+        let Some(manifest_name) = source.manifest else {
+            continue;
+        };
+        let manifest_path = child.join(manifest_name);
+        if !manifest_path.is_file() {
+            continue;
+        }
+        let manifest_display = crate::paths::display(&manifest_path);
+        let text = match fs::read_to_string(&manifest_path) {
+            Ok(text) => text,
+            Err(err) => {
+                out.findings.push(
+                    Finding::new(
+                        FindingCategory::Plugin,
+                        FindingKind::ConfigUnreadable,
+                        format!("{} plugin manifest cannot be read", source.label),
+                        format!("{manifest_display}: {err}. Its plugin state is unknown."),
+                        Provenance::new(manifest_display.clone(), None),
+                        None,
+                    )
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::File {
+                        path: manifest_display,
+                    }),
+                );
+                note_unknown(&mut out.unknown, source.owners);
+                continue;
+            }
+        };
+        let manifest = match crate::jsonc::parse_jsonc(&text) {
+            Ok(Value::Object(manifest)) => manifest,
+            Ok(_) | Err(_) => {
+                out.findings.push(
+                    Finding::new(
+                        FindingCategory::Plugin,
+                        FindingKind::ConfigUnparseable,
+                        format!("{} plugin manifest does not parse", source.label),
+                        format!("{manifest_display}: the manifest is malformed. Its plugin state is unknown."),
+                        Provenance::new(manifest_display.clone(), None),
+                        None,
+                    )
+                    .about(source.owners.iter().copied())
+                    .targeting(FindingTarget::File {
+                        path: manifest_display,
+                    }),
+                );
+                note_unknown(&mut out.unknown, source.owners);
+                continue;
+            }
+        };
+        let enabled = manifest
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        specs.push(plugin_spec(
+            &name,
+            Some(enabled),
+            provenance(&manifest_display, &manifest_path),
         ));
     }
 
@@ -899,4 +1056,115 @@ pub(super) fn redact_command(command: &str) -> String {
         out.push_str(space);
     }
     out
+}
+
+#[cfg(test)]
+mod zero_tests {
+    use super::*;
+    use crate::registry::tables_in;
+    use std::path::{Path, PathBuf};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("atb-plugins-zero-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("scratch directory");
+        root
+    }
+
+    fn write(home: &Path, relative: &str, body: &str) {
+        let path = home.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("fixture directory");
+        }
+        std::fs::write(path, body).expect("fixture file");
+    }
+
+    fn plugins_in(home: &Path) -> PluginReadout {
+        crate::paths::with_home(home, || read_plugins(&tables_in(&crate::config::dir())))
+    }
+
+    #[test]
+    fn zero_plugin_directory_reads_manifest_enablement_and_ignores_locks() {
+        let home = scratch("plugins");
+        write(
+            &home,
+            ".config/zero/plugins/on/plugin.json",
+            r#"{"schemaVersion":1,"id":"on","name":"On"}"#,
+        );
+        write(
+            &home,
+            ".config/zero/plugins/off/plugin.json",
+            r#"{"id":"off","enabled":false}"#,
+        );
+        write(&home, ".config/zero/plugins/plugins.lock", "{}");
+        write(&home, ".config/zero/plugins/.zero-install.lock", "");
+        write(
+            &home,
+            ".config/zero/plugins/stray/readme.txt",
+            "not a plugin",
+        );
+
+        let read = plugins_in(&home);
+        let rows: Vec<&Plugin> = read
+            .plugins
+            .iter()
+            .filter(|row| row.agent == "zero")
+            .collect();
+        assert_eq!(rows.len(), 2, "{:?}", rows);
+        let on = rows
+            .iter()
+            .find(|row| row.name == "on")
+            .expect("the on plugin");
+        assert_eq!(on.enabled, Some(true));
+        let off = rows
+            .iter()
+            .find(|row| row.name == "off")
+            .expect("the off plugin");
+        assert_eq!(off.enabled, Some(false));
+        assert!(
+            rows.iter()
+                .all(|row| row.source.file.ends_with("plugin.json")),
+            "{:?}",
+            rows
+        );
+        assert_eq!(read.own_count("zero"), Some(2));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn zero_malformed_plugin_manifest_is_unknown_and_a_finding() {
+        let home = scratch("malformed");
+        write(&home, ".config/zero/plugins/bad/plugin.json", "{");
+        let read = plugins_in(&home);
+        assert_eq!(read.own_count("zero"), None);
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnparseable
+                    && finding
+                        .evidence
+                        .file
+                        .contains(".config/zero/plugins/bad/plugin.json")),
+            "{:?}",
+            read.findings
+        );
+        assert!(!read.plugins.iter().any(|row| row.name == "bad"));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn zero_absent_plugin_directory_is_an_absent_probe() {
+        let home = scratch("absent");
+        let read = plugins_in(&home);
+        assert!(
+            read.probes
+                .iter()
+                .any(|probe| probe.path == "~/.config/zero/plugins"
+                    && probe.result == ProbeResult::Absent),
+            "{:?}",
+            read.probes
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
 }

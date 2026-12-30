@@ -29,7 +29,7 @@
 //!
 //! [[mcp]]
 //! path = "~/.my-agent/mcp.json"
-//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json | freemilk_json
+//! format = "json"         # json | jsonc | toml | yaml | yaml_list | hocon | t3_json | freemilk_json | zero_json
 //! key = "mcpServers"      # empty for a bare server map
 //! owners = ["my-agent"]   # every id must name a registry row
 //! label = "My Agent"      # optional; the first owner's name by default
@@ -43,7 +43,7 @@
 //! format = "json_array"  # json_array | json_map | toml_table | toml_array |
 //!                        # yaml_map | yaml_allow_list | toml_allow_list |
 //!                        # directory | nested_directory | vscode_installed |
-//!                        # paseo_json
+//!                        # paseo_json | zero_directory
 //! keys = ["plugins"]      # or one `key`
 //! disabled_keys = []      # allow-list formats only
 //! ignore = []             # directory children that are not plugins
@@ -55,7 +55,8 @@
 //! path = "~/.my-agent/hooks.json"
 //! format = "json_nested"  # json_nested | json_flat | json_hook_set |
 //!                        # json_directory | toml_nested | toml_flat |
-//!                        # toml_array | yaml_nested | yaml_event_directory
+//!                        # toml_array | yaml_nested | yaml_event_directory |
+//!                        # zero_json
 //! keys = ["hooks"]
 //! owners = ["my-agent"]
 //!
@@ -988,6 +989,7 @@ fn format_of(raw: &str) -> Option<McpFormat> {
         "hocon" => Some(McpFormat::Hocon),
         "t3_json" => Some(McpFormat::T3Json),
         "freemilk_json" => Some(McpFormat::FreeMilkJson),
+        "zero_json" => Some(McpFormat::ZeroJson),
         _ => None,
     }
 }
@@ -1005,6 +1007,7 @@ fn plugin_format_of(raw: &str) -> Option<PluginFormat> {
         "nested_directory" => Some(PluginFormat::NestedDirectory),
         "vscode_installed" => Some(PluginFormat::VsCodeInstalled),
         "paseo_json" => Some(PluginFormat::PaseoJson),
+        "zero_directory" => Some(PluginFormat::ZeroDirectory),
         _ => None,
     }
 }
@@ -1020,6 +1023,7 @@ fn hook_format_of(raw: &str) -> Option<HookFormat> {
         "toml_array" => Some(HookFormat::TomlArray),
         "yaml_nested" => Some(HookFormat::YamlNested),
         "yaml_event_directory" => Some(HookFormat::YamlEventDirectory),
+        "zero_json" => Some(HookFormat::ZeroJson),
         _ => None,
     }
 }
@@ -1170,7 +1174,7 @@ mod tests {
                 .chain(SHARED_MCP.iter().map(mcp_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(mcp.len(), 104);
+        assert_eq!(mcp.len(), 105);
 
         let skills = assemble_skills();
         assert_eq!(
@@ -1181,7 +1185,7 @@ mod tests {
                 .chain(SHARED_SKILLS.iter().map(skill_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(skills.len(), 84);
+        assert_eq!(skills.len(), 85);
 
         let providers = assemble_providers();
         assert_eq!(
@@ -1191,7 +1195,7 @@ mod tests {
                 .flat_map(|h| h.provider_owned.iter().map(provider_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(providers.len(), 106);
+        assert_eq!(providers.len(), 107);
 
         let plugins = assemble_plugins();
         assert_eq!(
@@ -1202,7 +1206,7 @@ mod tests {
                 .chain(SHARED_PLUGINS.iter().map(plugin_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(plugins.len(), 44);
+        assert_eq!(plugins.len(), 45);
 
         let hooks = assemble_hooks();
         assert_eq!(
@@ -1213,7 +1217,7 @@ mod tests {
                 .chain(SHARED_HOOKS.iter().map(hook_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(hooks.len(), 29);
+        assert_eq!(hooks.len(), 30);
     }
 
     /// Every reader takes the scan's table: the provider table mirrors the
@@ -1597,6 +1601,49 @@ name = "Demo Again"
             .expect("the overlay freemilk_json source");
         assert_eq!(source.format, McpFormat::FreeMilkJson);
         assert!(!source.format.writable_under(source.key));
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_zero_json_source() {
+        let merged = with_overlay(
+            "zerojson",
+            "[[mcp]]\npath = \"~/.demo/zero.json\"\nformat = \"zero_json\"\nkey = \"mcp.servers\"\nowners = [\"zero\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/zero.json")
+            .expect("the overlay zero_json mcp source");
+        assert_eq!(source.format, McpFormat::ZeroJson);
+        assert!(!source.format.writable_under(source.key));
+
+        let merged = with_overlay(
+            "zerohookjson",
+            "[[hooks]]\npath = \"~/.demo/hooks.json\"\nformat = \"zero_json\"\nkey = \"hooks\"\nowners = [\"zero\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .hooks()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/hooks.json")
+            .expect("the overlay zero_json hook source");
+        assert_eq!(source.format, HookFormat::ZeroJson);
+    }
+
+    #[test]
+    fn an_overlay_can_declare_a_zero_directory_source() {
+        let merged = with_overlay(
+            "zerodir",
+            "[[plugins]]\npath = \"~/.demo/plugins\"\nformat = \"zero_directory\"\nowners = [\"zero\"]\n",
+        );
+        assert!(merged.problems().is_empty(), "{:?}", merged.problems());
+        let source = merged
+            .plugins()
+            .iter()
+            .find(|source| source.path.raw == "~/.demo/plugins")
+            .expect("the overlay zero_directory source");
+        assert_eq!(source.format, PluginFormat::ZeroDirectory);
     }
 
     #[test]

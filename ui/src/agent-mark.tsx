@@ -84,6 +84,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   t3code: "t3code",
   paseo: "paseo",
   freemilk: "freemilk",
+  zero: "zero",
 };
 
 function hash(text: string): number {

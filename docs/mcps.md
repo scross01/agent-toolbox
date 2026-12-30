@@ -29,6 +29,7 @@ and is not writable from here.
 | YAML | a server map (Hermes, Goose, Poolside) or a self-naming sequence (Continue) |
 | HOCON | a JSON superset parsed by Typesafe Config (`~/.sourcegraph/cody_settings.json`); read-only |
 | FreeMilk integrations list | a JSON array of integrations; `kind` is an object of one member (`mcp`, `http` or `device`), only `mcp` entries are servers, addressed by `kind.mcp.server.url`, with `isOn` as the Enabled switch; read-only |
+| Zero defaults plus JSON map | two compiled-in defaults (`exa` enabled, `aimlapi` disabled) merged field-by-field with the `mcp.servers` map in `~/.config/zero/config.json`; the file may be absent; read-only |
 
 The readers accept the field spellings vendors use: `command`/`args`/`env`,
 `environment`, `envs`, `url`, `httpUrl`, `serverUrl`, `uri`. A command array is
@@ -118,6 +119,7 @@ syntax only for a HIGH row.
 | Muse | `~/.config/muse/settings.json` `env` | `${VAR}` in env values (headers are literal) | HIGH |
 | OpenClaw | `~/.openclaw/openclaw.json` | "supported secret mechanisms" (exact syntax unverified) | LOW |
 | ZCode | `~/.zcode/cli/config.json` | headers/env (expansion unverified) | LOW |
+| Zero | `~/.config/zero/config.json` `mcp.servers` `env`/`headers` (and provider `authHeaderValue`) | values are literal; OAuth for remote servers or the OS credential store for provider keys; no env-reference expansion documented | LOW |
 | Cline / Roo Code / AiderDesk / Qoder / Kiro / Trae / Zencoder / iFlow / Jcode / Smallcode / Augure / Forge | their JSON/TOML env maps | env maps; per-vendor expansion unverified | LOW |
 | Cherry Studio / Nod / Unsloth | application database | the app's own store; not a file to edit | n/a |
 
@@ -209,6 +211,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | zcode | `~/.zcode/cli/config.json` → `mcp.servers`; `~/.agents/mcp.json` fallback | both | match | [docs](https://www.zcode.network/en/docs/mcp-services/) |
 | zed | `~/.config/zed/settings.json` → `context_servers` (Windows `%APPDATA%\Zed`) | both | match | [docs](https://zed.dev/docs/ai/mcp.html) |
 | zencoder | `~/.zencoder/mcp.json` | same | match | [docs](https://docs.zencoder.ai/features/mcp-deep-dive) |
+| zero | `~/.config/zero/config.json` → `mcp.servers` plus compiled-in defaults `exa` (on) and `aimlapi` (off) | the defaults merged field-by-field with `mcp.servers` overrides; read-only | unverified: README documents `zero mcp` but not the defaults; observed from installed 0.15.1 (2026-12-30) | [site](https://zero.twigpine.com) |
 | zot | `$ZOT_HOME/mcp.json` → `mcpServers` | all three platform paths | match | [docs](https://www.zot.sh/docs/mcp) |
 | nod | profile PostgreSQL `discovered_connections` | same, read-only while the app runs | match | [docs](https://docs.n8n.io/) |
 | muse | Muse Code: `~/.config/muse/settings.json` → `mcpServers` (legacy `mcp_servers` accepted) | same | match | [docs](https://meta-models.github.io/muse-code-sdk/next/guides/extend/mcp-servers/) |
@@ -296,6 +299,8 @@ while Claude Code keeps `${VAR}` advice.
 **T3 Code's saved transport shape.** T3 Code's saved `mcpServers` entries use a `{enabled, transport}` shape (env/headers are arrays of `{name, value, sensitive, valueRedacted}` and secrets are replaced by empty redacted values), while the docs' flat `{command, args, env}` / `{url, headers}` shape is also accepted on read; `read_t3_json` handles both. Per-project `projectSettingsOverrides.<projectId>.mcpServers` is out of scope, and T3's credential store `~/.t3/userdata/secrets/` is never read.
 **Paseo's configuration declares plugins, not MCP servers.** `~/.paseo/config.json` holds Paseo's own settings, including its `plugins` map; the agents Paseo launches keep their own MCP files, which stay attributed to those rows. Paseo's `daemon.mcpServer` makes Paseo an MCP server for outside clients. Its daemon state `~/.paseo/paseo.db` and E2EE keypairs are not configuration and are not read.
 
+**Zero has built-in MCP defaults.** Zero's MCP list includes two servers compiled into the 0.15.1 binary (`internal/config.DefaultMCPServers`): `exa` (enabled, `https://mcp.exa.ai/mcp`) and `aimlapi` (disabled, `https://mcp.aimlapi.com/mcp`). `~/.config/zero/config.json` is an override layer: a full or partial entry in `mcp.servers` merges field-by-field onto the default, so `{"exa":{"disabled":true}}` keeps the default URL, and `zero mcp remove exa` deletes the override and restores the default. A fresh install with no config file still reports both defaults. The source is read-only in Agent Toolbox; Windows paths are not declared yet.
+
 **Remaining vendor files with no source.** Unsloth keeps servers in
 `studio.db`, and its table was not present in the audit machine's database, so
 nothing is declared. Command Code's inline `mcp.servers` is an array, which the
@@ -365,6 +370,7 @@ Raycast's custom model providers and skills live in plain files and are read
 | HOCON server map | Sourcegraph Cody | `read_hocon` |
 | T3 transport or flat JSON | T3 Code | `read_t3_json` |
 | FreeMilk integrations list | FreeMilk | `read_freemilk_json`, an array whose `kind` is an object of one member; read-only |
+| Zero defaults + JSON map | Zero | `read_zero_json`, compiled-in `exa`/`aimlapi` defaults merged with `mcp.servers` overrides; read-only |
 
 Still absent:
 

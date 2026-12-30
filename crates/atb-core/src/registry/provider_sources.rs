@@ -162,6 +162,10 @@ pub enum ProviderFormat {
     /// Crush's main config in its XDG data directory: `providers.<id>` with
     /// an inline key or OAuth block, selected by `models.large`/`small`.
     CrushJson,
+    /// Zero `config.json`: `providers[]` profiles with `activeProvider`,
+    /// `baseURL`, `apiKeyEnv` (env var name), `apiKeyStored` (OS
+    /// credential-store presence) and literal `authHeaderValue` (redacted).
+    ZeroJson,
 }
 
 impl ProviderFormat {

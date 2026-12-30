@@ -766,6 +766,75 @@ pub(super) fn read_freemilk_json(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
+/// Zero's user config is an override layer on two compiled-in default MCP
+/// servers (`internal/config.DefaultMCPServers` in the 0.15.1 binary):
+/// `exa` (enabled) and `aimlapi` (disabled). A config entry with the same
+/// name is merged field-by-field onto the default; a partial entry such as
+/// `{"disabled": true}` keeps the default URL. Absent config yields the two
+/// defaults. The file is read-only here.
+pub(super) fn read_zero_json(raw: &str, key: &str) -> Result<Read, String> {
+    let value = if raw.trim().is_empty() {
+        serde_json::Value::Object(Map::new())
+    } else {
+        jsonc::parse_jsonc(raw)?
+    };
+    let configured = json_key(&value, key);
+    let overrides = match configured {
+        None => None,
+        Some(found) => match found.as_object() {
+            Some(map) => Some(map),
+            None if empty_shape(found) => None,
+            None => {
+                return Ok(Read::wrong(format!(
+                    "`{key}` is present but not a mapping of servers"
+                )));
+            }
+        },
+    };
+
+    const ZERO_DEFAULT_MCP: &[(&str, &str, bool)] = &[
+        ("exa", "https://mcp.exa.ai/mcp", true),
+        ("aimlapi", "https://mcp.aimlapi.com/mcp", false),
+    ];
+    let mut servers: BTreeMap<String, Map<String, serde_json::Value>> = BTreeMap::new();
+    for (name, url, enabled) in ZERO_DEFAULT_MCP {
+        let mut entry = Map::new();
+        entry.insert("type".into(), serde_json::Value::String("http".into()));
+        entry.insert("url".into(), serde_json::Value::String((*url).into()));
+        if !enabled {
+            entry.insert("disabled".into(), serde_json::Value::Bool(true));
+        }
+        servers.insert((*name).to_string(), entry);
+    }
+
+    let mut read = Read::default();
+    if let Some(overrides) = overrides {
+        for (name, entry) in overrides {
+            let Some(fields) = entry.as_object() else {
+                read.unrecognised
+                    .push(format!("`{name}` is not a mapping of server settings"));
+                continue;
+            };
+            let merged = servers.entry(name.clone()).or_default();
+            for (field, value) in fields {
+                merged.insert(field.clone(), value.clone());
+            }
+        }
+    }
+    for (name, fields) in servers {
+        let value = serde_json::Value::Object(fields);
+        note_env_shape(&mut read, &name, &value, &["env", "environment", "envs"]);
+        let mut entry = entry_from_json(&value);
+        // A compiled-in default has no entry in the file, so no raw snippet is
+        // quoted for it; the name may appear in unrelated text elsewhere.
+        if !overrides.is_some_and(|map| map.contains_key(&name)) {
+            entry.no_source_span = true;
+        }
+        read.rows.push((name, entry));
+    }
+    Ok(read)
+}
+
 /// The single member of an enum payload object: `("mcp", value)` for
 /// `{"mcp": …}`. An object with none or several members is not a shape this
 /// build knows.
@@ -1356,6 +1425,9 @@ pub(crate) struct Entry {
     /// no positions, so its readers leave this empty and `normalise` finds the
     /// value from its key; a database row has no text at all.
     pub(super) span: Option<Range<usize>>,
+    /// The entry is built in and not present in the file, so `normalise` must
+    /// not search the raw text for its name.
+    pub(super) no_source_span: bool,
 }
 
 /// A vendor's own statement about an env or header value, beyond what its
@@ -1594,9 +1666,13 @@ pub(super) fn normalise(
     // at the wrong entry. JSON carries no positions, so the value is located
     // from its key instead; the later searches are quote-insensitive because
     // JSON keys are quoted and TOML tables are not.
-    let offset = jsonc::key_offset(raw, name)
-        .or_else(|| raw.find(&format!(".{name}\"]")))
-        .or_else(|| raw.find(name));
+    let offset = if entry.no_source_span {
+        None
+    } else {
+        jsonc::key_offset(raw, name)
+            .or_else(|| raw.find(&format!(".{name}\"]")))
+            .or_else(|| raw.find(name))
+    };
     let span = entry
         .span
         .filter(|span| span.start < span.end && span.end <= raw.len())
@@ -2364,5 +2440,69 @@ mod tests {
                 panic!("a stopped database is not unreadable: {error}")
             }
         }
+    }
+
+    #[test]
+    fn zero_defaults_appear_without_a_config_file() {
+        let read = read_zero_json("", "mcp.servers").expect("empty config reads");
+        assert!(read.unrecognised.is_empty(), "{:?}", read.unrecognised);
+        assert_eq!(read.rows.len(), 2);
+        let exa = read
+            .rows
+            .iter()
+            .find(|(name, _)| name == "exa")
+            .expect("exa");
+        assert!(exa.1.enabled);
+        assert_eq!(exa.1.url.as_deref(), Some("https://mcp.exa.ai/mcp"));
+        let aimlapi = read
+            .rows
+            .iter()
+            .find(|(name, _)| name == "aimlapi")
+            .expect("aimlapi");
+        assert!(!aimlapi.1.enabled);
+        assert_eq!(
+            aimlapi.1.url.as_deref(),
+            Some("https://mcp.aimlapi.com/mcp")
+        );
+    }
+
+    #[test]
+    fn zero_partial_override_merges_onto_the_default() {
+        let read = read_zero_json(
+            r#"{"mcp":{"servers":{"exa":{"disabled":true}}}}"#,
+            "mcp.servers",
+        )
+        .expect("the partial override reads");
+        assert_eq!(read.rows.len(), 2);
+        let exa = read
+            .rows
+            .iter()
+            .find(|(name, _)| name == "exa")
+            .expect("exa");
+        assert!(!exa.1.enabled);
+        assert_eq!(exa.1.url.as_deref(), Some("https://mcp.exa.ai/mcp"));
+
+        let read = read_zero_json(
+            r#"{"mcp":{"servers":{"custom":{"type":"stdio","command":"echo","args":["hi"]}}}}"#,
+            "mcp.servers",
+        )
+        .expect("the custom server reads");
+        assert_eq!(read.rows.len(), 3);
+        let custom = read
+            .rows
+            .iter()
+            .find(|(name, _)| name == "custom")
+            .expect("custom");
+        assert!(custom.1.enabled);
+        assert_eq!(custom.1.command.as_deref(), Some("echo"));
+        assert_eq!(custom.1.args, ["hi"]);
+        assert_eq!(custom.1.transport, Some(Transport::Stdio));
+    }
+
+    #[test]
+    fn zero_wrong_shape_is_unrecognised() {
+        let read = read_zero_json(r#"{"mcp":{"servers":"exa"}}"#, "mcp.servers")
+            .expect("the wrong shape is reported, not a parse error");
+        assert!(!read.unrecognised.is_empty());
     }
 }

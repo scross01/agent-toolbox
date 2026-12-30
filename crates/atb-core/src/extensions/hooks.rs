@@ -184,6 +184,54 @@ fn collect_hooks(
     provenance: &Provenance,
 ) -> Result<HookCollection, ParseError> {
     let document = parse_document(raw, syntax)?;
+    if format == HookFormat::ZeroJson {
+        let mut specs = Vec::new();
+        let mut bad_events = Vec::new();
+        let Value::Object(root) = &document else {
+            bad_events.push("the document".to_string());
+            return Ok(Some((specs, bad_events)));
+        };
+        let master = match root.get("enabled") {
+            None => true,
+            Some(Value::Bool(enabled)) => *enabled,
+            Some(_) => {
+                bad_events.push("the document".to_string());
+                true
+            }
+        };
+        let entries = match root.get("hooks") {
+            None => return Ok(None),
+            Some(Value::Array(entries)) => entries,
+            Some(_) => {
+                bad_events.push("hooks".to_string());
+                return Ok(Some((specs, bad_events)));
+            }
+        };
+        for entry in entries {
+            let Some(obj) = entry.as_object() else {
+                bad_events.push("an entry".to_string());
+                continue;
+            };
+            let Some(event) = obj.get("event").and_then(Value::as_str) else {
+                bad_events.push("an entry".to_string());
+                continue;
+            };
+            let entry_enabled = match obj.get("enabled") {
+                None => true,
+                Some(Value::Bool(enabled)) => *enabled,
+                Some(_) => {
+                    bad_events.push("an entry".to_string());
+                    continue;
+                }
+            };
+            specs.push(hook_spec(
+                event,
+                Some(master && entry_enabled),
+                provenance.clone(),
+            ));
+        }
+        return Ok(Some((specs, bad_events)));
+    }
     let Some(root) = at_keys(&document, keys) else {
         return Ok(None);
     };
@@ -206,7 +254,9 @@ fn collect_hooks(
         }
         HookFormat::JsonHookSet => walk_hook_set(root, provenance, &mut specs, &mut bad_events),
         HookFormat::TomlArray => walk_array(root, provenance, &mut specs, &mut bad_events),
-        HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => unreachable!(),
+        HookFormat::JsonDirectory | HookFormat::YamlEventDirectory | HookFormat::ZeroJson => {
+            unreachable!()
+        }
     }
     Ok(Some((specs, bad_events)))
 }
@@ -517,14 +567,17 @@ pub fn read_hooks_with(tables: &registry::Merged, files: &crate::cache::FileCach
             }
             format => {
                 let syntax = match format {
-                    HookFormat::JsonNested | HookFormat::JsonFlat | HookFormat::JsonHookSet => {
-                        Syntax::Json
-                    }
+                    HookFormat::JsonNested
+                    | HookFormat::JsonFlat
+                    | HookFormat::JsonHookSet
+                    | HookFormat::ZeroJson => Syntax::Json,
                     HookFormat::TomlNested | HookFormat::TomlFlat | HookFormat::TomlArray => {
                         Syntax::Toml
                     }
                     HookFormat::YamlNested => Syntax::Yaml,
-                    HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => unreachable!(),
+                    HookFormat::JsonDirectory | HookFormat::YamlEventDirectory => {
+                        unreachable!()
+                    }
                 };
                 read_hook_file(&mut out, source, &path, syntax, format, files);
             }
@@ -538,4 +591,109 @@ pub fn read_hooks_with(tables: &registry::Merged, files: &crate::cache::FileCach
             .then_with(|| a.source.file.cmp(&b.source.file))
     });
     out
+}
+
+#[cfg(test)]
+mod zero_tests {
+    use super::*;
+    use crate::registry::tables_in;
+    use std::path::{Path, PathBuf};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("atb-hooks-zero-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("scratch directory");
+        root
+    }
+
+    fn write(home: &Path, relative: &str, body: &str) {
+        let path = home.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("fixture directory");
+        }
+        std::fs::write(path, body).expect("fixture file");
+    }
+
+    fn hooks_in(home: &Path) -> HookReadout {
+        crate::paths::with_home(home, || read_hooks(&tables_in(&crate::config::dir())))
+    }
+
+    #[test]
+    fn zero_master_switch_and_entry_state_read_effective_enablement() {
+        let home = scratch("master");
+        write(
+            &home,
+            ".config/zero/hooks.json",
+            r#"{"enabled":false,"hooks":[{"id":"h1","event":"beforeTool","command":"echo","args":[],"enabled":true}]}"#,
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        let row = &read.hooks[0];
+        assert_eq!(row.agent, "zero");
+        assert_eq!(row.event, "beforeTool");
+        assert_eq!(row.enabled, Some(false));
+        std::fs::remove_dir_all(&home).ok();
+
+        let home = scratch("entry-off");
+        write(
+            &home,
+            ".config/zero/hooks.json",
+            r#"{"enabled":true,"hooks":[{"event":"sessionStart","enabled":false},{"event":"sessionEnd"}]}"#,
+        );
+        let read = hooks_in(&home);
+        let start = read
+            .hooks
+            .iter()
+            .find(|hook| hook.event == "sessionStart")
+            .expect("the disabled hook");
+        assert_eq!(start.enabled, Some(false));
+        let end = read
+            .hooks
+            .iter()
+            .find(|hook| hook.event == "sessionEnd")
+            .expect("the enabled hook");
+        assert_eq!(end.enabled, Some(true));
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn zero_hooks_without_the_array_are_zero_not_unknown() {
+        let home = scratch("no-hooks");
+        write(&home, ".config/zero/hooks.json", r#"{"enabled":true}"#);
+        let read = hooks_in(&home);
+        assert!(read.hooks.is_empty());
+        assert_eq!(read.own_count("zero"), Some(0));
+        assert!(
+            !read
+                .findings
+                .iter()
+                .any(|finding| finding.agents.contains(&"zero".to_string())),
+            "{:?}",
+            read.findings
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn zero_malformed_entry_is_a_shape_finding() {
+        let home = scratch("bad-entry");
+        write(
+            &home,
+            ".config/zero/hooks.json",
+            r#"{"enabled":true,"hooks":[{"event":"beforeTool","enabled":"yes"},{"command":"echo"},{"event":"afterTool"}]}"#,
+        );
+        let read = hooks_in(&home);
+        assert_eq!(read.hooks.len(), 1, "{:?}", read.hooks);
+        assert_eq!(read.hooks[0].event, "afterTool");
+        assert_eq!(read.own_count("zero"), None);
+        assert!(
+            read.findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::ConfigUnrecognised),
+            "{:?}",
+            read.findings
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
 }

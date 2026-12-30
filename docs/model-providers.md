@@ -54,7 +54,7 @@ entry *type* is configuration and is kept; an inline key is classified,
 redacted in every snippet, and raised as a plaintext-secret finding.
 Auth stores are read for presence and type only.
 
-## Queryable agents (67)
+## Queryable agents (68)
 
 These declare providers in a global ($HOME) file this build reads. The
 reader for each lives in `crates/atb-core/src/providers/`; the file list
@@ -108,6 +108,7 @@ is `crates/atb-core/src/registry/provider_sources.rs`.
 | zcode | `~/.zcode/v2/provider_config.json` | `providerConfigRules.providerRules[]` |
 | zed | `~/.config/zed/settings.json` | `language_models.openai_compatible.<name>.api_url` (+ built-in `api_url` overrides) |
 | zencoder | `~/.zencoder/settings.json` | `providers.<id>` (Pi shape) |
+| zero | `~/.config/zero/config.json` | `providers[]` profiles with `activeProvider`; `apiKeyEnv` (env var name), `apiKeyStored` (OS credential-store presence) or literal `authHeaderValue` (redacted) |
 | zot | `~/Library/Application Support/zot/models.json` | `providers.<id>` (Pi shape) |
 
 | Agent | File(s) | Shape |
