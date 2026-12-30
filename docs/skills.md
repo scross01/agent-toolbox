@@ -159,13 +159,13 @@ never *owned*.
 
 | Hub | Recorded readers |
 |---|---|
-| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, freemilk, zero |
-| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast, freemilk |
-| `~/.codex/skills` | cursor, kimi, minimax, freemilk |
+| `~/.agents/skills` | codex, commandcode, cursor, antigravity-cli, antigravity, kilo, augure-cli, mimocode, roocode, cline, augment, kiro, zencoder, opencode, crush, vibe, zcode, omp, poolside, qwen, amp, goose, factory, openhands, pi, kimi, unsloth, smallcode, freebuff-cli, qoder, zot, copilot, warp, cherry, junie, hanzo, devin, openinterpreter, openclaw, minimax, tabnine, rovodev, zed, gptme, jcode, trae, grok, codebuff, raycast, freemilk, zero, bionic (off until enabled in Bionic) |
+| `~/.claude/skills` | opencode, crush, goose, amp, unsloth, freebuff-cli, zot, cursor, augment, warp, cherry, kimi, kilo, gptme, minimax, grok, codebuff, raycast, freemilk, bionic (off until enabled in Bionic) |
+| `~/.codex/skills` | cursor, kimi, minimax, freemilk, bionic (off until enabled in Bionic) |
 | `~/.agent/skills` | factory, omp (the source itself is owned by antigravity) |
-| `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast |
-| `~/.gemini/config/skills` | antigravity, gemini |
-| `~/.gemini/skills` | gemini (the source itself is owned by antigravity-cli) |
+| `~/.config/agents/skills` | amp, crush, kimi, goose, cherry, raycast, bionic (off until enabled in Bionic) |
+| `~/.gemini/config/skills` | antigravity, gemini, bionic (off until enabled in Bionic) |
+| `~/.gemini/skills` | gemini, bionic (off until enabled in Bionic; the source itself is owned by antigravity-cli) |
 | `~/.lmstudio/skills` | bionic (the source itself is owned by lmstudio) |
 
 ## Skills, agent by agent
@@ -251,7 +251,7 @@ vendor only documents project-level skills.
 | zencoder | `~/.agents/skills/`, `~/.claude/skills/`, legacy `~/.zencoder/skills/` | all three | match | [docs](https://docs.zencoder.ai/features/skills) |
 | zero | `~/.local/share/zero/skills/`, `~/.agents/skills/` | both | match for the shared hub; unverified for the own directory (observed from `zero skills add`/`list` in 0.15.1); no skill off-switch found | [site](https://zero.twigpine.com) |
 | lmstudio | `~/.lmstudio/skills/` plus built-ins in `~/.lmstudio/.internal/skills` (9 bundled skills, separate from Bionic) | same; built-ins reported apart | unverified: observed from installed 0.4.32 (2026-12-30) | [docs](https://lmstudio.ai/) |
-| bionic | shared `~/.lmstudio/skills/` (Bionic's user-global folder) plus built-ins in `~/.lmstudio/apps/bionic/.internal/skills` (14 bundled skills); other-harness dirs are opt-in (`enabledOtherHarnessDirectories`, empty by default) and not read; `skills.globalSkillOverrides` is not read | shared root as a reader and built-ins reported apart | unverified: observed from installed 1.2.9 (2026-12-30); `hub/skills` is not counted as installed | [docs](https://lmstudio.ai/) |
+| bionic | shared `~/.lmstudio/skills/` (Bionic's user-global folder) plus built-ins in `~/.lmstudio/apps/bionic/.internal/skills` (14 bundled skills); other-app dirs are discovered but all off until listed in `skills.enabledOtherHarnessDirectories`; `skills.globalSkillOverrides` is not read | shared root as a reader, built-ins reported apart, and other-app dirs as shared with an off state | unverified: observed from installed 1.2.9 (2026-12-30); `hub/skills` is not counted as installed | [docs](https://lmstudio.ai/) |
 | zot | `$ZOT_HOME/skills/`, `~/.claude/skills/`, `~/.agents/skills/` | all three | match | [docs](https://www.zot.sh/docs/skills) |
 
 No user-level skill surface (a missing row is correct): aider, chatgpt, nod,

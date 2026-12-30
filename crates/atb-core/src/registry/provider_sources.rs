@@ -166,7 +166,7 @@ pub enum ProviderFormat {
     /// `baseURL`, `apiKeyEnv` (env var name), `apiKeyStored` (OS
     /// credential-store presence) and literal `authHeaderValue` (redacted).
     ZeroJson,
-    /// LM Studio Bionic `external-api-models.json`: a `models` map of model
+    /// Bionic `external-api-models.json`: a `models` map of model
     /// entries with `baseUrl`, `apiKey` (literal or placeholder), `apiStyle`,
     /// `model` and `enabled`.
     BionicJson,

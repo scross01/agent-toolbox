@@ -51,7 +51,7 @@ pub enum McpFormat {
     /// config entry merges onto the default. Read-only: the file is an
     /// override layer and the editor cannot address built-in defaults.
     ZeroJson,
-    /// LM Studio Bionic `ng-mcp.json`: a JSON object with a `servers` array of
+    /// Bionic `ng-mcp.json`: a JSON object with a `servers` array of
     /// `{id, name, enabled, connection: {type, url, headers, command, args,
     /// env, auth}}` entries; read-only.
     BionicJson,
@@ -327,6 +327,11 @@ pub enum SkillToggleFormat {
     /// `key` prefix names whole skill directories it switches off when false.
     /// A switch that is absent is on.
     PlistSwitches,
+    /// Bionic's `skills.enabledOtherHarnessDirectories`: a JSON list of the
+    /// other apps' skill directories the user opted into. Every directory the
+    /// app knows that is absent from the list is switched off; a missing key
+    /// means the default empty list, so all of them are off.
+    JsonEnabledHubs,
 }
 
 /// A file that records, beside the skill directories, which skills an agent has
@@ -342,6 +347,9 @@ pub struct SkillToggleSource {
     /// The app matches a name in any letter case (Copilot CLI, Qwen Code).
     pub ignore_case: bool,
     pub label: &'static str,
+    /// Every skill directory a `JsonEnabledHubs` source can opt into; other
+    /// formats leave this empty and derive their hubs from the file.
+    pub hubs: &'static [&'static str],
 }
 
 const SHARED_READERS: &[(&str, &[&str])] = &[
@@ -412,6 +420,9 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             "freemilk",
             // Zero's `zero skills list` searches the shared hub read-only.
             "zero",
+            // Bionic can opt into other apps' skill directories in its settings;
+            // the directories are all off until selected in Bionic.
+            "bionic",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -443,6 +454,7 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             // FreeMilk reads Claude Code's skills behind its
             // freemilk.skills.usesClaudeSkills switch in its Integrations tab.
             "freemilk",
+            "bionic",
         ],
     ),
     (
@@ -451,19 +463,34 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             // Cursor, Kimi and MiniMax Code also scan Codex's skill directory.
             "cursor", "kimi", "minimax",
             // FreeMilk reads Codex's skills behind freemilk.skills.usesCodexSkills.
-            "freemilk",
+            "freemilk", "bionic",
         ],
     ),
     ("~/.agent/skills", &["factory", "omp"]),
     (
         "~/.config/agents/skills",
-        &["amp", "crush", "kimi", "goose", "cherry", "raycast"],
+        &[
+            "amp", "crush", "kimi", "goose", "cherry", "raycast", "bionic",
+        ],
     ),
     // The Antigravity App, IDE and CLI share this personal customization
     // folder; the CLI owns the sources, the IDE and legacy Gemini CLI read
     // them too. Gemini CLI also reads `~/.gemini/skills`.
-    ("~/.gemini/config/skills", &["antigravity", "gemini"]),
-    ("~/.gemini/skills", &["gemini"]),
+    (
+        "~/.gemini/config/skills",
+        &["antigravity", "gemini", "bionic"],
+    ),
+    ("~/.gemini/skills", &["gemini", "bionic"]),
+    // Bionic's other-harness skill catalog can opt into these app directories.
+    ("~/.cursor/skills", &["bionic"]),
+    ("~/.copilot/skills", &["bionic"]),
+    ("~/.codeium/windsurf/skills", &["bionic"]),
+    ("~/.config/opencode/skills", &["bionic"]),
+    ("~/.cline/skills", &["bionic"]),
+    ("~/.roo/skills", &["bionic"]),
+    ("~/.kiro/skills", &["bionic"]),
+    ("~/.config/amp/skills", &["bionic"]),
+    ("~/.pi/agent/skills", &["bionic"]),
     ("~/.gemini/config/mcp_config.json", &["antigravity"]),
     // MCP is rarely cross-read: the ChatGPT app shares Codex's, and
     // Freebuff/ZCode read the shared file. Oh-My-Pi is deliberately not a
@@ -2909,7 +2936,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// LM Studio and LM Studio Bionic share one home but keep separate built-in
+    /// LM Studio and Bionic share one home but keep separate built-in
     /// skill bundles, settings and primary MCP files; the root mcp.json is shared.
     #[test]
     fn lmstudio_and_bionic_rows_declare_shared_home_and_separate_sources() {
@@ -2949,7 +2976,7 @@ mod tests {
         assert!(lmstudio.plugin_owned.is_empty());
         assert!(lmstudio.hook_owned.is_empty());
 
-        assert_eq!(bionic.name, "LM Studio Bionic");
+        assert_eq!(bionic.name, "Bionic");
         assert_eq!(bionic.kind, crate::model::AgentKind::Desktop);
         assert!(bionic.bins.is_empty());
         assert_eq!(bionic.roots.len(), 1);
@@ -2997,6 +3024,28 @@ mod tests {
         assert_eq!(shared.key, "mcpServers");
         assert_eq!(shared.owners, ["lmstudio", "bionic"]);
         assert!(super::shared_readers("~/.lmstudio/skills").contains(&"bionic"));
+        for hub in [
+            "~/.claude/skills",
+            "~/.agents/skills",
+            "~/.codex/skills",
+            "~/.cursor/skills",
+            "~/.copilot/skills",
+            "~/.gemini/skills",
+            "~/.gemini/config/skills",
+            "~/.codeium/windsurf/skills",
+            "~/.config/opencode/skills",
+            "~/.cline/skills",
+            "~/.roo/skills",
+            "~/.kiro/skills",
+            "~/.config/agents/skills",
+            "~/.config/amp/skills",
+            "~/.pi/agent/skills",
+        ] {
+            assert!(
+                super::shared_readers(hub).contains(&"bionic"),
+                "bionic can opt into {hub}"
+            );
+        }
 
         for path in [
             "~/.lmstudio/.internal/skills",

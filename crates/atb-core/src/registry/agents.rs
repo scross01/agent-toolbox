@@ -4577,10 +4577,10 @@ pub const HARNESSES: &[Harness] = &[
             label: "Zero",
         }],
     },
-    // LM Studio (`LM Studio.app`, ai.elementlabs.lmstudio) and LM Studio Bionic
+    // LM Studio (`LM Studio.app`, ai.elementlabs.lmstudio) and Bionic
     // (`Bionic.app`, ai.elementlabs.bionic) share one LM Studio home. Both keep
     // their own subtree and primary configs; see docs/mcps.md. The default home is
-    // ~/.lmstudio; the app's ~/.lmstudio-home-pointer relocation is not expanded.
+    // ~/.lmstudio; `~/.lmstudio-home-pointer` relocates it when present.
     Harness {
         id: "lmstudio",
         name: "LM Studio",
@@ -4605,7 +4605,7 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "bionic",
-        name: "LM Studio Bionic",
+        name: "Bionic",
         kind: AgentKind::Desktop,
         bins: &[],
         roots: &[common(".lmstudio/apps/bionic")],
@@ -4620,7 +4620,7 @@ pub const HARNESSES: &[Harness] = &[
             format: McpFormat::BionicJson,
             key: "servers",
             owners: &["bionic"],
-            label: "LM Studio Bionic",
+            label: "Bionic",
         }],
         skill_owned: &[],
         provider_owned: &[ProviderSource {
@@ -4628,7 +4628,7 @@ pub const HARNESSES: &[Harness] = &[
             format: ProviderFormat::BionicJson,
             agent: "bionic",
             auth_path: None,
-            label: "LM Studio Bionic",
+            label: "Bionic",
         }],
         plugin_owned: &[],
         hook_owned: &[],

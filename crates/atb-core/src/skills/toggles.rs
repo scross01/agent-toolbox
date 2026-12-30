@@ -173,6 +173,47 @@ pub(super) fn read_json_names(raw: &str, key: &str) -> Result<BTreeSet<String>, 
     names_from_value(jsonc::dotted_get(&value, key)?, key)
 }
 
+/// The other apps' skill directories Bionic has opted into. Every known
+/// directory absent from the list is switched off, and a missing list means the
+/// default empty list: all of them are off.
+pub(super) fn read_enabled_hubs(
+    raw: &str,
+    key: &str,
+    known: &[&'static str],
+) -> Result<ToggleRead, String> {
+    let value = jsonc::parse_jsonc(raw)?;
+    let enabled = match jsonc::dotted_get(&value, key)? {
+        None | Some(serde_json::Value::Null) => BTreeSet::new(),
+        Some(serde_json::Value::Array(items)) => {
+            let mut set = BTreeSet::new();
+            for item in items {
+                let Some(path) = item.as_str() else {
+                    return Err(format!(
+                        "`{key}` is present but not a list of skill directories"
+                    ));
+                };
+                let trimmed = path.trim().trim_end_matches('/');
+                if !trimmed.is_empty() {
+                    set.insert(paths::display(&paths::expand(trimmed)));
+                }
+            }
+            set
+        }
+        _ => {
+            return Err(format!(
+                "`{key}` is present but not a list of skill directories"
+            ));
+        }
+    };
+    let mut read = ToggleRead::default();
+    for hub in known {
+        if !enabled.contains(*hub) {
+            read.hubs.push((*hub).to_string());
+        }
+    }
+    Ok(read)
+}
+
 /// The names in the value a dotted key reached: null is "no opinion", a list is
 /// the names, anything else is unknown.
 fn names_from_value(
@@ -592,6 +633,40 @@ mod tests {
         assert!(read_disabled("skills:\n  disabled: true\n", "skills.disabled").is_err());
         // A parent that is not a mapping is unknown too, exactly as in JSON.
         assert!(read_disabled("skills: true\n", "skills.disabled").is_err());
+    }
+
+    /// Bionic's opt-in directory list leaves every unlisted directory off, and
+    /// an absent key is the default empty list.
+    #[test]
+    fn enabled_other_harness_directories_leave_unlisted_hubs_off() {
+        let known = ["~/.claude/skills", "~/.agents/skills"];
+        let key = "skills.enabledOtherHarnessDirectories";
+        let none = read_enabled_hubs(
+            r#"{"skills":{"enabledOtherHarnessDirectories":[]}}"#,
+            key,
+            &known,
+        )
+        .expect("an empty enabled list");
+        assert_eq!(none.hubs, known);
+
+        let one = read_enabled_hubs(
+            r#"{"skills":{"enabledOtherHarnessDirectories":["~/.claude/skills"]}}"#,
+            key,
+            &known,
+        )
+        .expect("one enabled directory");
+        assert_eq!(one.hubs, ["~/.agents/skills"]);
+
+        let absent = read_enabled_hubs("{}", key, &known).expect("a missing key is all off");
+        assert_eq!(absent.hubs, known);
+        assert!(
+            read_enabled_hubs(
+                r#"{"skills":{"enabledOtherHarnessDirectories":"x"}}"#,
+                key,
+                &known
+            )
+            .is_err()
+        );
     }
 
     /// The two readers share one walker, so identical content gives an

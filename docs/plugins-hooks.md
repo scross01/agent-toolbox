@@ -99,7 +99,7 @@ name in the sibling deny-list is disabled even when both mention it. gptme's
 `plugins.paths` is a discovery setting, not a plugin list, and is never read as
 one. Every other source leaves `enabled` unknown rather than guessing.
 
-LM Studio and LM Studio Bionic ship bundled extension packs under
+LM Studio and Bionic ship bundled extension packs under
 `~/.lmstudio/extensions/plugins` (`rag-v1`, `js-code-sandbox`), but expose no
 verified user-level plugin or hook configuration file, so both surfaces are
 unsupported for both rows.

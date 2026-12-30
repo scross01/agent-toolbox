@@ -89,6 +89,10 @@ pub fn home() -> PathBuf {
 }
 
 pub fn expand(raw: &str) -> PathBuf {
+    relocate_lmstudio_home(expand_home(raw))
+}
+
+fn expand_home(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/") {
         home().join(rest)
     } else if raw == "~" {
@@ -98,17 +102,54 @@ pub fn expand(raw: &str) -> PathBuf {
     }
 }
 
+/// LM Studio and Bionic share one data home. When `~/.lmstudio` is absent, the
+/// apps keep a `~/.lmstudio-home-pointer` file naming the real directory; a
+/// path under the default home is resolved through it so both apps' configs,
+/// skills and built-ins are read where the app actually writes them. A pointer
+/// that escapes `$HOME` or is malformed is ignored rather than followed.
+fn relocate_lmstudio_home(path: PathBuf) -> PathBuf {
+    let home = home();
+    let default = home.join(".lmstudio");
+    let Ok(rest) = path.strip_prefix(&default) else {
+        return path;
+    };
+    let Ok(pointer) = std::fs::read_to_string(home.join(".lmstudio-home-pointer")) else {
+        return path;
+    };
+    let raw = pointer.trim();
+    if raw.is_empty() {
+        return path;
+    }
+    let target = if raw == "~" {
+        home.clone()
+    } else if let Some(tail) = raw.strip_prefix("~/") {
+        home.join(tail)
+    } else {
+        PathBuf::from(raw)
+    };
+    if !target.is_absolute()
+        || target
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+        || !target.starts_with(&home)
+    {
+        return path;
+    }
+    target.join(rest)
+}
+
 /// Resolve a registry root. Roots are written relative to `$HOME` when they do
 /// not start with `~`: `Library/Application Support/Freebuff` means the one in
 /// the home directory, never one under the process's working directory.
 pub fn root(raw: &str) -> PathBuf {
-    if raw.starts_with('~') {
-        expand(raw)
+    let path = if raw.starts_with('~') {
+        expand_home(raw)
     } else if raw.starts_with('/') {
         PathBuf::from(raw)
     } else {
         home().join(raw)
-    }
+    };
+    relocate_lmstudio_home(path)
 }
 
 /// Abbreviate the home directory for display. The absolute form is always
@@ -585,6 +626,36 @@ mod tests {
             root("Library/Application Support/Freebuff"),
             home().join("Library/Application Support/Freebuff")
         );
+    }
+
+    /// The LM Studio pointer relocates the shared home for both apps, including
+    /// paths rooted below it; a missing pointer keeps `~/.lmstudio`.
+    #[test]
+    fn the_lmstudio_home_pointer_relocates_the_shared_home() {
+        let scratch = scratch("lmstudio-pointer");
+        with_home(&scratch, || {
+            assert_eq!(
+                root("~/.lmstudio/apps/bionic/.internal/ng-mcp.json"),
+                scratch.join(".lmstudio/apps/bionic/.internal/ng-mcp.json")
+            );
+            std::fs::write(
+                scratch.join(".lmstudio-home-pointer"),
+                "~/.cache/lm-studio\n",
+            )
+            .unwrap();
+            assert_eq!(
+                root("~/.lmstudio/apps/bionic/.internal/ng-mcp.json"),
+                scratch.join(".cache/lm-studio/apps/bionic/.internal/ng-mcp.json")
+            );
+            assert_eq!(
+                root(".lmstudio/skills"),
+                scratch.join(".cache/lm-studio/skills")
+            );
+            // A pointer outside home is not followed.
+            std::fs::write(scratch.join(".lmstudio-home-pointer"), "/etc/lmstudio\n").unwrap();
+            assert_eq!(root("~/.lmstudio/skills"), scratch.join(".lmstudio/skills"));
+        });
+        std::fs::remove_dir_all(&scratch).ok();
     }
 
     /// A macOS app's executable shows as its bundle; a plain binary is not

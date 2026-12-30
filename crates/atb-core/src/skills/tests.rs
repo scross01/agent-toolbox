@@ -263,6 +263,7 @@ fn freemilk_switch_sources() -> [registry::SkillToggleSource; 2] {
             format: registry::SkillToggleFormat::JsonOffPaths,
             ignore_case: false,
             label: "FreeMilk",
+            hubs: &[],
         },
         registry::SkillToggleSource {
             path: crate::platform::common("~/.fixture/ai.milq.mobile.plist"),
@@ -271,6 +272,7 @@ fn freemilk_switch_sources() -> [registry::SkillToggleSource; 2] {
             format: registry::SkillToggleFormat::PlistSwitches,
             ignore_case: false,
             label: "FreeMilk",
+            hubs: &[],
         },
     ]
 }

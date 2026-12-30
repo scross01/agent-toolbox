@@ -835,7 +835,7 @@ pub(super) fn read_zero_json(raw: &str, key: &str) -> Result<Read, String> {
     Ok(read)
 }
 
-/// LM Studio Bionic `apps/bionic/.internal/ng-mcp.json`: an object with a
+/// Bionic `apps/bionic/.internal/ng-mcp.json`: an object with a
 /// `servers` array. Each entry is `{id, name, enabled, connection}` where
 /// `connection` is `{type, url, headers, auth}` for streamableHttp/http/sse,
 /// or `{type, command, args, env}` for a local command. `auth` is a kind

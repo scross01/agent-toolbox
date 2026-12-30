@@ -31,8 +31,8 @@ pub use verify::{InstallVerification, VerifyState, verify, verify_all};
 use self::frontmatter::{hex, parse_frontmatter, place_of, shell_quote};
 use self::toggles::{
     ToggleRead, ToggleSet, builtin_disabled, copy_disabled, read_codex_skill_config, read_disabled,
-    read_hub_switches, read_json_names, read_off_paths, read_skill_overrides, read_vibe_filters,
-    skill_disabled,
+    read_enabled_hubs, read_hub_switches, read_json_names, read_off_paths, read_skill_overrides,
+    read_vibe_filters, skill_disabled,
 };
 
 /// Free text copied from a SKILL.md is not trusted to be safe in an export.
@@ -247,55 +247,75 @@ fn read_toggles_in(
         let Some(path) = crate::platform::resolve(&source.path) else {
             continue;
         };
+        let missing = !paths::exists(&path);
         // A missing settings file is not a source with unknown contents: the app
-        // simply has no skill switched off. Anything it does report lands on the
-        // copy, so this file gets no probe of its own — one path, one row in the
-        // file list.
-        if !paths::exists(&path) {
+        // simply has no skill switched off. Bionic's opt-in directory list is
+        // the exception: its default is the empty list, so every other app's
+        // skill directory is off when the file is absent too. Anything a switch
+        // file reports lands on the copy, so it gets no probe of its own — one
+        // path, one row in the file list.
+        if missing && !matches!(source.format, registry::SkillToggleFormat::JsonEnabledHubs) {
             continue;
         }
         let display = paths::display(&path);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                findings.push(
-                    Finding::new(
-                        FindingCategory::Skill,
-                        FindingKind::ConfigUnreadable,
-                        format!("{} skill settings cannot be read", source.label),
-                        format!("{display}: {err}"),
-                        Provenance::new(display, None),
-                        None,
-                    )
-                    .about([source.agent]),
-                );
-                continue;
-            }
-        };
-        // A property list is read as bytes; every other format is text.
-        let text = String::from_utf8(bytes.clone());
-        let parsed = match source.format {
-            registry::SkillToggleFormat::PlistSwitches => read_hub_switches(&bytes, source.key),
-            format => match &text {
-                Ok(raw) => match format {
-                    registry::SkillToggleFormat::YamlNames => {
-                        read_disabled(raw, source.key).map(ToggleRead::from_names)
-                    }
-                    registry::SkillToggleFormat::JsonNames => {
-                        read_json_names(raw, source.key).map(ToggleRead::from_names)
-                    }
-                    registry::SkillToggleFormat::JsonSkillOverrides => {
-                        read_skill_overrides(raw, source.key).map(ToggleRead::from_names)
-                    }
-                    registry::SkillToggleFormat::TomlSkillConfig => {
-                        read_codex_skill_config(raw, source.key)
-                    }
-                    registry::SkillToggleFormat::TomlSkillFilters => read_vibe_filters(&path, raw),
-                    registry::SkillToggleFormat::JsonOffPaths => read_off_paths(raw, source.key),
-                    registry::SkillToggleFormat::PlistSwitches => unreachable!("read as bytes"),
+        let parsed = if missing {
+            read_enabled_hubs("{}", source.key, source.hubs)
+        } else {
+            let bytes = match fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(err) => {
+                    findings.push(
+                        Finding::new(
+                            FindingCategory::Skill,
+                            FindingKind::ConfigUnreadable,
+                            format!("{} skill settings cannot be read", source.label),
+                            format!("{display}: {err}"),
+                            Provenance::new(display, None),
+                            None,
+                        )
+                        .about([source.agent]),
+                    );
+                    continue;
+                }
+            };
+            // A property list is read as bytes; every other format is text.
+            let text = String::from_utf8(bytes.clone());
+            match source.format {
+                registry::SkillToggleFormat::PlistSwitches => read_hub_switches(&bytes, source.key),
+                registry::SkillToggleFormat::JsonEnabledHubs => match &text {
+                    Ok(raw) => read_enabled_hubs(raw, source.key, source.hubs),
+                    Err(_) => Err("the file is not UTF-8 text".to_string()),
                 },
-                Err(_) => Err("the file is not UTF-8 text".to_string()),
-            },
+                format => match &text {
+                    Ok(raw) => match format {
+                        registry::SkillToggleFormat::YamlNames => {
+                            read_disabled(raw, source.key).map(ToggleRead::from_names)
+                        }
+                        registry::SkillToggleFormat::JsonNames => {
+                            read_json_names(raw, source.key).map(ToggleRead::from_names)
+                        }
+                        registry::SkillToggleFormat::JsonSkillOverrides => {
+                            read_skill_overrides(raw, source.key).map(ToggleRead::from_names)
+                        }
+                        registry::SkillToggleFormat::TomlSkillConfig => {
+                            read_codex_skill_config(raw, source.key)
+                        }
+                        registry::SkillToggleFormat::TomlSkillFilters => {
+                            read_vibe_filters(&path, raw)
+                        }
+                        registry::SkillToggleFormat::JsonOffPaths => {
+                            read_off_paths(raw, source.key)
+                        }
+                        registry::SkillToggleFormat::PlistSwitches => {
+                            unreachable!("read as bytes")
+                        }
+                        registry::SkillToggleFormat::JsonEnabledHubs => {
+                            unreachable!("read above")
+                        }
+                    },
+                    Err(_) => Err("the file is not UTF-8 text".to_string()),
+                },
+            }
         };
         match parsed {
             Ok(entries) => {

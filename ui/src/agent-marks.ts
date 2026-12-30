@@ -159,7 +159,7 @@ export const BRAND_PATHS: Record<string, string[]> = {
   ],
   // Authored for Zero (Twigpine); no verified vendor mark asset was available.
   zero: ["M4 4h16v3.2L9.6 16.8H20V20H4v-3.2L14.4 7.2H4z"],
-  // Authored neutral marks for LM Studio and LM Studio Bionic; no verified
+  // Authored neutral marks for LM Studio and Bionic; no verified
   // vendor mark asset was available.
   lmstudio: ["M3 5h18v14H3zm2 2v10h14V7zm2 2h2v6H7zm4 0h2v6h-2zm4 0h2v6h-2z"],
   bionic: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"],

@@ -1,4 +1,4 @@
-//! LM Studio Bionic's external model providers in `external-api-models.json`.
+//! Bionic's external model providers in `external-api-models.json`.
 //!
 //! The file is a `models` map of model entries carrying `baseUrl`, `apiKey`,
 //! `apiStyle`, `model`, `enabled` and `comments`. Bionic 1.2.9 ships three

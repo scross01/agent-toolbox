@@ -2389,4 +2389,89 @@ cody.mcpServers {
         let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
         assert!(!serialized.contains("sk-fixture-bionic-99887766"));
     }
+
+    /// The app's pointer relocates the shared LM Studio home: Bionic's Exa
+    /// server and user skills are read at the pointer target, its other-app
+    /// skill directories are attached but off by default, and a directory
+    /// listed in `enabledOtherHarnessDirectories` stays on.
+    #[test]
+    fn a_whole_scan_follows_the_lmstudio_pointer_and_marks_bionic_other_skills_off() {
+        let home = scratch_home("lmstudio-pointer");
+        let target = home.join(".cache/lm-studio");
+        std::fs::create_dir_all(target.join("apps/bionic/.internal")).expect("Bionic internal dir");
+        std::fs::write(
+            home.join(".lmstudio-home-pointer"),
+            target.display().to_string(),
+        )
+        .expect("the LM Studio pointer");
+        std::fs::write(
+            target.join("apps/bionic/.internal/ng-mcp.json"),
+            r#"{"servers":[{"id":"1","name":"Exa","enabled":true,"connection":{"type":"streamableHttp","url":"https://mcp.exa.ai/mcp","headers":{}}}]}"#,
+        )
+        .expect("Bionic ng-mcp.json");
+        let enabled_dir = home.join(".agents/skills");
+        std::fs::write(
+            target.join("apps/bionic/.internal/settings.json"),
+            format!(
+                r#"{{"skills":{{"globalSkillOverrides":[],"enabledOtherHarnessDirectories":[{}]}}}}"#,
+                serde_json::to_string(&enabled_dir.display().to_string()).unwrap()
+            ),
+        )
+        .expect("Bionic settings");
+        for (dir, name) in [
+            (home.join(".claude/skills/off-skill"), "off-skill"),
+            (home.join(".agents/skills/on-skill"), "on-skill"),
+            (target.join("skills/user-skill"), "user-skill"),
+        ] {
+            std::fs::create_dir_all(&dir).expect("skill directory");
+            std::fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: fixture\n---\n"),
+            )
+            .expect("skill manifest");
+        }
+
+        let snap = scan_in(&home);
+        std::fs::remove_dir_all(&home).ok();
+
+        let exa = snap
+            .mcp
+            .iter()
+            .find(|row| row.agent == "bionic" && row.name == "Exa")
+            .expect("Bionic's Exa server through the pointer");
+        assert_eq!(
+            exa.source.file,
+            "~/.cache/lm-studio/apps/bionic/.internal/ng-mcp.json"
+        );
+        let bionic = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "bionic")
+            .expect("bionic row");
+        assert_eq!(bionic.name, "Bionic");
+        assert_eq!(bionic.mcp_servers, Some(1));
+
+        let off = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "off-skill")
+            .expect("the disabled other-app skill");
+        assert!(off.agents.iter().any(|agent| agent == "bionic"));
+        assert!(off.disabled_in.iter().any(|agent| agent == "bionic"));
+        let on = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "on-skill")
+            .expect("the enabled other-app skill");
+        assert!(on.agents.iter().any(|agent| agent == "bionic"));
+        assert!(!on.disabled_in.iter().any(|agent| agent == "bionic"));
+        let user = snap
+            .skills
+            .iter()
+            .find(|skill| skill.name == "user-skill")
+            .expect("the shared user skill");
+        assert_eq!(user.owners, ["lmstudio"]);
+        assert!(user.agents.iter().any(|agent| agent == "bionic"));
+        assert!(!user.disabled_in.iter().any(|agent| agent == "bionic"));
+    }
 }

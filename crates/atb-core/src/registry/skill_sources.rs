@@ -137,7 +137,7 @@ pub const BUILTIN_SKILL_SOURCES: &[SkillSource] = &[
     SkillSource {
         path: common("~/.lmstudio/apps/bionic/.internal/skills"),
         owners: &["bionic"],
-        label: "LM Studio Bionic",
+        label: "Bionic",
     },
 ];
 
@@ -149,6 +149,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::YamlNames,
         ignore_case: false,
         label: "Augure Desktop",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.codex/config.toml"),
@@ -157,6 +158,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::TomlSkillConfig,
         ignore_case: false,
         label: "Codex",
+        hubs: &[],
     },
     SkillToggleSource {
         // Hermes is modelled on Unix only, so its settings file is too.
@@ -166,6 +168,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::YamlNames,
         ignore_case: false,
         label: "Hermes",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.gemini/settings.json"),
@@ -174,6 +177,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::JsonNames,
         ignore_case: false,
         label: "Gemini CLI",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.qwen/settings.json"),
@@ -183,6 +187,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         // Qwen Code matches a skill name in any letter case.
         ignore_case: true,
         label: "Qwen Code",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.copilot/settings.json"),
@@ -192,6 +197,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         // Copilot CLI matches a skill name in any letter case.
         ignore_case: true,
         label: "GitHub Copilot",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.config/crush/crush.json"),
@@ -200,6 +206,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::JsonNames,
         ignore_case: false,
         label: "Crush",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.claude/settings.json"),
@@ -208,6 +215,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::JsonSkillOverrides,
         ignore_case: false,
         label: "Claude Code",
+        hubs: &[],
     },
     SkillToggleSource {
         path: common("~/.vibe/config.toml"),
@@ -217,6 +225,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::TomlSkillFilters,
         ignore_case: false,
         label: "Mistral Vibe",
+        hubs: &[],
     },
     // FreeMilk records a switched-off skill beside its own skills rather than in
     // a settings file: `PCSkills/skills.json` holds `off`, a list of
@@ -228,6 +237,7 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::JsonOffPaths,
         ignore_case: false,
         label: "FreeMilk",
+        hubs: &[],
     },
     // FreeMilk's two whole-hub switches live in UserDefaults, not in a config
     // file: false for `freemilk.skills.usesClaudeSkills` removes
@@ -240,5 +250,34 @@ pub const SKILL_TOGGLE_SOURCES: &[SkillToggleSource] = &[
         format: SkillToggleFormat::PlistSwitches,
         ignore_case: false,
         label: "FreeMilk",
+        hubs: &[],
+    },
+    // Bionic discovers skills in other apps' directories, but every directory
+    // is off until the user lists it in `skills.enabledOtherHarnessDirectories`
+    // (an absolute path list in Bionic's settings; observed from 1.2.9).
+    SkillToggleSource {
+        path: common("~/.lmstudio/apps/bionic/.internal/settings.json"),
+        agent: "bionic",
+        key: "skills.enabledOtherHarnessDirectories",
+        format: SkillToggleFormat::JsonEnabledHubs,
+        ignore_case: false,
+        label: "Bionic",
+        hubs: &[
+            "~/.claude/skills",
+            "~/.agents/skills",
+            "~/.codex/skills",
+            "~/.cursor/skills",
+            "~/.copilot/skills",
+            "~/.gemini/skills",
+            "~/.gemini/config/skills",
+            "~/.codeium/windsurf/skills",
+            "~/.config/opencode/skills",
+            "~/.cline/skills",
+            "~/.roo/skills",
+            "~/.kiro/skills",
+            "~/.config/agents/skills",
+            "~/.config/amp/skills",
+            "~/.pi/agent/skills",
+        ],
     },
 ];

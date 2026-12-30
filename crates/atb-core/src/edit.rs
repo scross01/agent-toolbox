@@ -196,7 +196,7 @@ pub fn plan_mcp_toggle(
         }
         McpFormat::BionicJson => {
             return Err(CoreError::Refused(format!(
-                "{}: LM Studio Bionic's MCP connections are read-only in Agent Toolbox; manage them in Bionic",
+                "{}: Bionic's MCP connections are read-only in Agent Toolbox; manage them in Bionic",
                 target.file
             )));
         }
@@ -295,7 +295,7 @@ pub fn plan_mcp_delete(agent_id: &str, name: &str, file: Option<&str>) -> Result
         }
         McpFormat::BionicJson => {
             return Err(CoreError::Refused(format!(
-                "{}: LM Studio Bionic's MCP connections are read-only in Agent Toolbox; manage them in Bionic",
+                "{}: Bionic's MCP connections are read-only in Agent Toolbox; manage them in Bionic",
                 target.file
             )));
         }
