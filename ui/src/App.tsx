@@ -671,7 +671,7 @@ function Rail({
       {firstRun ? (
         <div className="rail-brand">
           <span className="name">Agent Toolbox</span>
-          <span className="ver">atb 0.1.0</span>
+          <span className="ver">atb 0.2.0</span>
         </div>
       ) : (
         <button
@@ -682,7 +682,7 @@ function Rail({
           onClick={() => onNavigate("overview")}
         >
           <span className="name">Agent Toolbox</span>
-          <span className="ver">atb 0.1.0 · {shownHost}</span>
+          <span className="ver">atb 0.2.0 · {shownHost}</span>
         </button>
       )}
       <nav className="rail-nav" aria-label="Destinations">

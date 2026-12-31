@@ -6,10 +6,10 @@
 
 web
 
-<!-- Tauri 2 application (macOS, Linux) plus a first-class CLI binary built from the
-     same Rust core. The scanner also carries Windows locations, best effort; the
-     desktop bundle itself is still built for macOS and Linux. The UI is a system
-     webview; the product is not a website. -->
+<!-- Tauri 2 application (macOS, Linux and Windows) plus a first-class CLI binary
+     built from the same Rust core. Windows support is best effort; the
+     packaged desktop bundle and CLI are built for macOS, Linux and Windows. The
+     UI is a system webview; the product is not a website. -->
 
 ## Stack
 
@@ -63,8 +63,8 @@ actually used?". See [D2](#d2--usage-comes-from-agents-views-http-api-never-its-
 
 - macOS, Linux and Windows. Windows is best effort: its locations are declared
   from vendor documentation, resolved only there, and never exercised by the
-  test suite on a Windows host. The desktop bundle is still built for macOS and
-  Linux; the scanner and CLI are the Windows surface.
+  test suite on a Windows host. The packaged desktop app and CLI are built for
+  all three platforms; Windows remains best effort.
 - The user already has many harnesses installed and will keep installing more.
   Inventory that goes stale or lies is worse than no inventory.
 - Configuration formats are genuinely heterogeneous: JSON, JSONC, TOML, YAML

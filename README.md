@@ -10,7 +10,7 @@ against GitHub and reading Agents View over loopback.
 
 ![Agent Toolbox, Overview](docs/screenshots/01-overview.webp)
 
-Version: 0.1.0 · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+Version: 0.2.0 · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 ## Platforms
 
@@ -76,8 +76,8 @@ Unpack the archive and put `atb` on your `PATH`:
 
 ```sh
 # Linux, replace the version with the one you downloaded
-curl -LO https://github.com/scross01/agent-toolbox/releases/download/v0.1.0/atb-0.1.0-linux-x86_64.tar.gz
-tar -xzf atb-0.1.0-linux-x86_64.tar.gz
+curl -LO https://github.com/scross01/agent-toolbox/releases/download/v0.2.0/atb-0.2.0-linux-x86_64.tar.gz
+tar -xzf atb-0.2.0-linux-x86_64.tar.gz
 sudo install -m 755 atb /usr/local/bin/atb
 ```
 
