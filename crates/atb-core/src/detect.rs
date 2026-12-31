@@ -1553,6 +1553,134 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// OpenClaw desktop companions share ~/.openclaw with the CLI: the macOS
+    /// bundle and Linux `Name=OpenClaw` entry install them, while a shared
+    /// config root or an app-only data root stays config-only.
+    #[test]
+    fn openclaw_desktop_companions_are_detected_from_bundle_entry_and_roots() {
+        let def = registry::agent("openclaw").expect("openclaw is a registry agent");
+        let mut no_bin = def.clone();
+        no_bin.bins = &["~/.no-such-openclaw-bin"];
+
+        // macOS: shared ~/.openclaw is config-only; the app-only data root is
+        // enough for the desktop surface to show config-only as well.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-openclaw-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".openclaw")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the OpenClaw desktop surface");
+            assert_eq!(desktop.state, InstallState::NotFound);
+
+            std::fs::create_dir_all(home.join("Library/Application Support/OpenClaw")).unwrap();
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the OpenClaw desktop surface");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with("Library/Application Support/OpenClaw"))
+            );
+
+            let bundle = apps.join("OpenClaw.app");
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                "<dict><key>CFBundleExecutable</key><string>openclaw</string></dict>",
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS/openclaw"), "").unwrap();
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::Installed);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the OpenClaw desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("OpenClaw.app"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: visible desktop entry named OpenClaw.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-openclaw-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("OpenClaw.desktop"),
+            "[Desktop Entry]\nName=OpenClaw\nExec=/usr/bin/openclaw-desktop\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the OpenClaw desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("OpenClaw.desktop"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no bundle or entry signal; the Hub data root is config-only.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-openclaw-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("AppData/Roaming/OpenClawTray")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the OpenClaw desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with("AppData/Roaming/OpenClawTray"))
+            );
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [

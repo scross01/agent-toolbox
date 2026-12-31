@@ -4259,16 +4259,30 @@ pub const HARNESSES: &[Harness] = &[
         ],
         hook_owned: &[],
     },
+    // OpenClaw ships desktop companions that share ~/.openclaw with the CLI:
+    // the native macOS menu bar app `OpenClaw.app`, the Linux Tauri companion
+    // with entry `Name=OpenClaw` (identifier ai.openclaw.linux), and the
+    // separate Windows Hub (`OpenClaw Companion`, data dir OpenClawTray).
+    // Windows has no bundle or entry signal, so the Hub root only shows it as
+    // config-only. The opt-in macOS Tauri test build `OpenClaw-Tauri` is not
+    // declared.
     Harness {
         id: "openclaw",
         name: "OpenClaw",
         kind: AgentKind::Cli,
         bins: &["openclaw"],
         roots: &[common(".openclaw")],
-        app: "",
-        linux_app: "",
+        app: "OpenClaw",
+        linux_app: "OpenClaw",
         discontinued: false,
-        desktop_roots: &[],
+        // Shared ~/.openclaw stays on the row above; these app-only roots hold
+        // macOS client state and Linux Tauri data, plus the Windows Hub data.
+        desktop_roots: &[
+            macos("Library/Application Support/OpenClaw"),
+            linux(".config/ai.openclaw.linux"),
+            linux(".local/share/ai.openclaw.linux"),
+            windows("AppData/Roaming/OpenClawTray"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[

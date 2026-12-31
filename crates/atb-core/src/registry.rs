@@ -2337,6 +2337,7 @@ mod tests {
                 "kilo",
                 "lmstudio",
                 "mimocode",
+                "openclaw",
                 "t3code",
                 "unsloth",
                 "vibe",
@@ -2348,6 +2349,75 @@ mod tests {
                 "desktop_roots names unknown agent id {id:?}"
             );
         }
+    }
+
+    /// OpenClaw desktop companions share ~/.openclaw with the CLI. The row
+    /// declares the macOS app and Linux entry, plus the app-only data roots.
+    #[test]
+    fn openclaw_desktop_apps_are_declared_on_the_openclaw_row() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "openclaw")
+            .collect();
+        assert_eq!(rows.len(), 1, "one openclaw row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "OpenClaw");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.bins.contains(&"openclaw"));
+        assert_eq!(def.app, "OpenClaw");
+        assert_eq!(def.linux_app, "OpenClaw");
+        assert!(!def.discontinued);
+        assert!(
+            !HARNESSES.iter().any(|def| def.id == "openclaw-desktop"),
+            "the desktop apps must not get a second agent row"
+        );
+        assert_eq!(
+            HARNESSES.iter().filter(|def| def.app == "OpenClaw").count(),
+            1
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|def| def.linux_app == "OpenClaw")
+                .count(),
+            1
+        );
+
+        let shared = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".openclaw")
+            .expect("the shared ~/.openclaw root stays on the row");
+        assert!(shared.applies_to(Os::Macos));
+        assert!(shared.applies_to(Os::Linux));
+        assert!(shared.applies_to(Os::Windows));
+        assert_eq!(def.roots.len(), 1, "one shared config root");
+
+        let desktop = super::desktop_roots("openclaw");
+        assert_eq!(desktop.len(), 4);
+        let expected = [
+            (Os::Macos, "Library/Application Support/OpenClaw"),
+            (Os::Linux, ".config/ai.openclaw.linux"),
+            (Os::Linux, ".local/share/ai.openclaw.linux"),
+            (Os::Windows, "AppData/Roaming/OpenClawTray"),
+        ];
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing openclaw desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.openclaw/openclaw.json");
+        assert_eq!(source.key, "mcp.servers");
+        assert_eq!(source.owners, ["openclaw"]);
     }
 
     /// Windsurf was renamed Devin Desktop. The row keeps its stable id and
