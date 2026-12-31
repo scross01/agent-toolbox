@@ -2329,6 +2329,7 @@ mod tests {
                 "claude",
                 "commandcode",
                 "copilot",
+                "factory",
                 "freebuff",
                 "freemilk",
                 "goose",
@@ -2349,6 +2350,75 @@ mod tests {
                 "desktop_roots names unknown agent id {id:?}"
             );
         }
+    }
+
+    /// The Factory desktop app shares ~/.factory with the Droid CLI. The row
+    /// declares the macOS app and Linux entry, plus the verified app-only roots.
+    #[test]
+    fn factory_desktop_app_is_declared_on_the_factory_row() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "factory").collect();
+        assert_eq!(rows.len(), 1, "one factory row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "Factory Droid");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.bins.contains(&"droid"));
+        assert_eq!(def.app, "Factory");
+        assert_eq!(def.linux_app, "Factory");
+        assert!(!def.discontinued);
+        assert!(
+            !HARNESSES.iter().any(|def| def.id == "factory-desktop"),
+            "the desktop app must not get a second agent row"
+        );
+        assert_eq!(
+            HARNESSES.iter().filter(|def| def.app == "Factory").count(),
+            1
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|def| def.linux_app == "Factory")
+                .count(),
+            1
+        );
+
+        let shared = def
+            .roots
+            .iter()
+            .find(|root| root.raw == ".factory")
+            .expect("the shared ~/.factory root stays on the row");
+        assert!(shared.applies_to(Os::Macos));
+        assert!(shared.applies_to(Os::Linux));
+        assert!(shared.applies_to(Os::Windows));
+        assert_eq!(def.roots.len(), 1, "one shared config root");
+
+        let desktop = super::desktop_roots("factory");
+        assert_eq!(desktop.len(), 3);
+        let expected = [
+            (Os::Macos, "Library/Application Support/ai.factory.desktop"),
+            (Os::Macos, "Library/Application Support/Factory"),
+            (Os::Linux, ".config/Factory"),
+        ];
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing factory desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+        assert!(
+            !desktop.iter().any(|root| root.applies_to(Os::Windows)),
+            "no Windows app-only root is verified"
+        );
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.factory/mcp.json");
+        assert_eq!(source.key, "mcpServers");
+        assert_eq!(source.owners, ["factory"]);
     }
 
     /// OpenClaw desktop companions share ~/.openclaw with the CLI. The row

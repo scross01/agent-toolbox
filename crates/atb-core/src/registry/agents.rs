@@ -1342,16 +1342,25 @@ pub const HARNESSES: &[Harness] = &[
         }],
         hook_owned: &[],
     },
+    // The Factory desktop app (Factory.app on macOS, Name=Factory on Linux)
+    // shares ~/.factory with the Droid CLI. Its own Electron data roots are
+    // declared separately; no Windows app-only root is verified.
     Harness {
         id: "factory",
         name: "Factory Droid",
         kind: AgentKind::Cli,
         bins: &["droid"],
         roots: &[common(".factory")],
-        app: "",
-        linux_app: "",
+        app: "Factory",
+        linux_app: "Factory",
         discontinued: false,
-        desktop_roots: &[],
+        // Shared ~/.factory stays on the row above; these app-only roots hold
+        // Factory's own Electron settings and data.
+        desktop_roots: &[
+            macos("Library/Application Support/ai.factory.desktop"),
+            macos("Library/Application Support/Factory"),
+            linux(".config/Factory"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[McpSource {

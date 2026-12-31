@@ -1681,6 +1681,133 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The Factory desktop app shares ~/.factory with the Droid CLI: its macOS
+    /// bundle and Linux `Name=Factory` entry install it, while a shared config
+    /// root or an app-only data root stays config-only.
+    #[test]
+    fn factory_desktop_app_is_detected_from_bundle_entry_and_roots() {
+        let def = registry::agent("factory").expect("factory is a registry agent");
+        let mut no_bin = def.clone();
+        no_bin.bins = &["~/.no-such-factory-bin"];
+
+        // macOS: shared ~/.factory stays on the CLI surface; the bundle
+        // installs the desktop surface, with its verified app-only roots.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-factory-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".factory")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Factory desktop surface");
+            assert_eq!(desktop.state, InstallState::NotFound);
+
+            let bundle = apps.join("Factory.app");
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                "<dict><key>CFBundleExecutable</key><string>Factory</string></dict>",
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS/Factory"), "").unwrap();
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::Installed);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Factory desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Factory.app"))
+            );
+            assert!(desktop.roots.iter().any(|root| {
+                root.path
+                    .ends_with("Library/Application Support/ai.factory.desktop")
+            }));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: visible desktop entry named Factory, with its app-only root.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-factory-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/Factory")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("factory-desktop.desktop"),
+            "[Desktop Entry]\nName=Factory\nExec=/usr/lib/factory-desktop/factory-desktop %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Factory desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("factory-desktop.desktop"))
+            );
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with(".config/Factory"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no bundle or entry signal and no verified app-only root.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-factory-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".factory")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Factory desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert!(
+                desktop.roots.is_empty(),
+                "no Windows desktop root is declared"
+            );
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert_eq!(cli.state, InstallState::ConfigOnly);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [
