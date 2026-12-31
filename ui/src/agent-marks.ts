@@ -162,6 +162,10 @@ export const BRAND_PATHS: Record<string, string[]> = {
   // vendor mark asset was available.
   lmstudio: ["M3 5h18v14H3zm2 2v10h14V7zm2 2h2v6H7zm4 0h2v6h-2zm4 0h2v6h-2z"],
   bionic: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"],
+  // Authored mark for CodeNomad: a framed C, like the app's own icon family.
+  codenomad: [
+    "M3 2h18a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 2v16h16V4H4zm5 4h6v2h-4v4h4v2H9V8z",
+  ],
 };
 
 // Harness glyphs from @kenn-io/kit-ui 0.0.1 (Apache-2.0)

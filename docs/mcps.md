@@ -194,6 +194,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | openinterpreter | `~/.openinterpreter/config.toml` → `[mcp_servers]` | same | match | [docs](https://www.openinterpreter.com/docs/terminal/mcp) |
 | openworker | `~/.config/coworker/mcp.json` → `mcpServers` | same | match | [source](https://github.com/andrewyng/openworker/blob/main/coworker/mcp/config.py) |
 | paseo | none: Paseo hosts other agents (their own MCP files keep their owners) and `daemon.mcpServer` makes Paseo an MCP server for outside clients | — | none documented | [docs](https://paseo.sh/docs/mcp) |
+| codenomad | none: CodeNomad runs OpenCode and owns no MCP list (OpenCode's row keeps its file); `runtime.json` is never read | — | none documented | — |
 | pi | `~/.pi/agent/mcp.json` → `mcpServers` | same | match | [docs](https://docs.pi.dev/latest/mcp) |
 | poolside | `~/.config/poolside/settings.yaml` → `mcp_servers`; stdio fields at the entry level, remote `transport: {type, url, headers}` (headers are a `Name: value` list) | same | match | [docs](https://docs.poolside.ai/mcp-servers) |
 | qoder | `~/.qoder/settings.json` → `mcpServers` | same | match | [docs](https://docs.qoder.com/cli/mcp-servers.md) |

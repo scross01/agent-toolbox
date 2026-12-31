@@ -1852,6 +1852,33 @@ mod tests {
     }
 
     #[test]
+    fn codenomad_row_is_an_orchestrator_only_with_no_owned_sources() {
+        use crate::model::AgentRole;
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "codenomad").collect();
+        assert_eq!(rows.len(), 1, "exactly one codenomad row");
+        let def = rows[0];
+        assert_eq!(def.name, "CodeNomad");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert_eq!(def.roles, [AgentRole::Orchestrator]);
+        assert_eq!(def.hosts, ["opencode"]);
+        assert!(def.host_sources.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".config/codenomad");
+        assert!(def.mcp_owned.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.plugin_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        // No Shared Readers entry on OpenCode's config paths.
+        for path in [
+            "~/.config/opencode/opencode.json",
+            "~/.config/opencode/opencode.jsonc",
+        ] {
+            assert!(!super::shared_readers(path).contains(&"codenomad"));
+        }
+    }
+
+    #[test]
     fn paseo_row_declares_config_plugins_and_no_shared_skill_readers() {
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "paseo").collect();
         assert_eq!(rows.len(), 1, "exactly one paseo row");
@@ -2346,6 +2373,7 @@ mod tests {
                 "chatgpt",
                 "cherry",
                 "claude",
+                "codenomad",
                 "commandcode",
                 "copilot",
                 "factory",

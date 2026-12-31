@@ -88,6 +88,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   zero: "zero",
   lmstudio: "lmstudio",
   bionic: "bionic",
+  codenomad: "codenomad",
 };
 
 function hash(text: string): number {

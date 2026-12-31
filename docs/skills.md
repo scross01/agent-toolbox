@@ -230,6 +230,7 @@ vendor only documents project-level skills.
 | openinterpreter | `~/.agents/skills/`, legacy `~/.openinterpreter/skills/`, bundled `.system` | own legacy and hub | partial: bundled skills under `.system` are not declared as built-in | [docs](https://www.openinterpreter.com/docs/terminal/skills) |
 | openworker | `~/.config/coworker/skills/` | same | match | [docs](https://openworker.com) |
 | paseo | none read: Paseo installs its four bundled orchestration skills into `~/.agents/skills/`, `~/.claude/skills/`, `~/.gemini/config/skills/` (legacy `~/.codex/skills/`) for the hosted agents, which keep the reader rows; it does not discover or load user skills | — | none documented | [docs](https://paseo.sh/docs/skills) |
+| codenomad | none read: CodeNomad runs OpenCode; OpenCode's row owns its skills directory | — | none documented | — |
 | pi | `~/.pi/agent/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.pi.dev/latest/skills) |
 | poolside | `~/.config/poolside/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.poolside.ai/skills) |
 | qoder | `~/.qoder/skills/`, `~/.agents/skills/` (on by default since 1.1.11) | both | match | [docs](https://docs.qoder.com/cli/Skills.md) |

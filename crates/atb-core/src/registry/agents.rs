@@ -4927,4 +4927,35 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // CodeNomad is a desktop app that runs OpenCode. It owns no agent config
+    // list: `~/.config/codenomad/config.yaml` holds server settings only and
+    // `runtime.json` holds an attach token that is never read. Its orchestration
+    // relation is capability only; OpenCode's own row owns the OpenCode config,
+    // and there is no Shared Readers entry (spike 162 decision).
+    Harness {
+        id: "codenomad",
+        name: "CodeNomad",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".config/codenomad")],
+        app: "CodeNomad",
+        linux_app: "",
+        discontinued: false,
+        roles: &[AgentRole::Orchestrator],
+        hosts: &["opencode"],
+        host_sources: &[],
+        // The common config root keeps config-only detection on every
+        // platform; the app-support directory is the macOS desktop root.
+        desktop_roots: &[
+            common(".config/codenomad"),
+            macos("Library/Application Support/CodeNomad"),
+        ],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[],
+        skill_owned: &[],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
 ];

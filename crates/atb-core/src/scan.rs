@@ -2493,6 +2493,50 @@ cody.mcpServers {
     }
 
     #[test]
+    fn codenomad_is_detected_as_an_orchestrator_and_runtime_tokens_never_leak() {
+        use crate::model::HostState;
+        let root = fixture_home("codenomad");
+        std::fs::create_dir_all(root.join(".config/codenomad")).expect("the config root");
+        std::fs::write(
+            root.join(".config/codenomad/config.yaml"),
+            "server:\n  serverId: test\n",
+        )
+        .expect("the config");
+        std::fs::write(
+            root.join(".config/codenomad/runtime.json"),
+            r#"{"attachToken":"cn-secret-token-12345"}"#,
+        )
+        .expect("the runtime file");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "codenomad")
+            .expect("the codenomad row");
+        assert_eq!(row.roles, [AgentRole::Orchestrator]);
+        let hosts = row.hosts.as_ref().expect("capable hosts");
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].agent, "opencode");
+        assert_eq!(hosts[0].state, HostState::Capable);
+        assert_eq!(row.no_own_counts.len(), 5);
+        assert!(
+            snap.findings
+                .iter()
+                .all(|finding| !finding.title.contains("CodeNomad")),
+            "no finding for an orchestrator with no sources: {:?}",
+            snap.findings
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("cn-secret-token-12345"),
+            "a runtime token reached the snapshot"
+        );
+    }
+
+    #[test]
     fn an_orchestrator_is_never_reported_unused() {
         let mut harness = agent("x", InstallState::Installed);
         harness.sessions = Some(0);
@@ -2545,7 +2589,14 @@ hosts = ["opencode"]
                 CountColumn::Hooks
             ]
         );
-        assert_eq!(snap.counters.agents_orchestrators, 1);
+        // The overlay row plus any built-in orchestrator rows present.
+        let orchestrator_rows = snap
+            .agents
+            .iter()
+            .filter(|agent| agent.roles.contains(&AgentRole::Orchestrator))
+            .count();
+        assert!(orchestrator_rows >= 1);
+        assert_eq!(snap.counters.agents_orchestrators, orchestrator_rows);
         assert_eq!(snap.counters.agents, snap.agents.len());
     }
 }
