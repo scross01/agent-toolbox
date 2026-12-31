@@ -1938,6 +1938,41 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// LM Studio and Bionic share the LM Studio home. That same root must
+    /// detect a config-only install on every platform, not only when the app
+    /// bundle or desktop entry exists.
+    #[test]
+    fn lmstudio_and_bionic_shared_home_is_config_only_on_every_platform() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-lmstudio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".lmstudio/apps/bionic/.internal")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        for os in [Os::Macos, Os::Linux, Os::Windows] {
+            crate::paths::with_home(&home, || {
+                for id in ["lmstudio", "bionic"] {
+                    let def = registry::agent(id).expect("a registry agent");
+                    let agent = detect_in(&def, None, &catalog, &apps, os);
+                    assert_eq!(
+                        agent.state,
+                        InstallState::ConfigOnly,
+                        "{id} on {}",
+                        os.label()
+                    );
+                    let desktop = agent
+                        .surfaces
+                        .iter()
+                        .find(|surface| surface.surface == Surface::Desktop)
+                        .expect("a desktop surface");
+                    assert_eq!(desktop.state, InstallState::ConfigOnly);
+                }
+            });
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [

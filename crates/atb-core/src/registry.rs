@@ -3228,12 +3228,16 @@ mod tests {
         assert_eq!(lmstudio.app, "LM Studio");
         assert_eq!(lmstudio.linux_app, "LM-Studio");
         assert!(!lmstudio.discontinued);
-        assert_eq!(lmstudio.desktop_roots.len(), 1);
+        assert_eq!(lmstudio.desktop_roots.len(), 2);
+        assert_eq!(lmstudio.desktop_roots[0].raw, ".lmstudio");
+        assert!(lmstudio.desktop_roots[0].applies_to(Os::Macos));
+        assert!(lmstudio.desktop_roots[0].applies_to(Os::Linux));
+        assert!(lmstudio.desktop_roots[0].applies_to(Os::Windows));
         assert_eq!(
-            lmstudio.desktop_roots[0].raw,
+            lmstudio.desktop_roots[1].raw,
             "Library/Application Support/LM Studio"
         );
-        assert_eq!(lmstudio.desktop_roots[0].os, &[Os::Macos]);
+        assert_eq!(lmstudio.desktop_roots[1].os, &[Os::Macos]);
         assert!(lmstudio.vendor_mcp_cli.is_none());
         assert!(lmstudio.usage_aliases.is_empty());
         assert!(lmstudio.mcp_owned.is_empty());
@@ -3256,12 +3260,16 @@ mod tests {
         assert_eq!(bionic.app, "Bionic");
         assert_eq!(bionic.linux_app, "Bionic");
         assert!(!bionic.discontinued);
-        assert_eq!(bionic.desktop_roots.len(), 1);
+        assert_eq!(bionic.desktop_roots.len(), 2);
+        assert_eq!(bionic.desktop_roots[0].raw, ".lmstudio/apps/bionic");
+        assert!(bionic.desktop_roots[0].applies_to(Os::Macos));
+        assert!(bionic.desktop_roots[0].applies_to(Os::Linux));
+        assert!(bionic.desktop_roots[0].applies_to(Os::Windows));
         assert_eq!(
-            bionic.desktop_roots[0].raw,
+            bionic.desktop_roots[1].raw,
             "Library/Application Support/Bionic"
         );
-        assert_eq!(bionic.desktop_roots[0].os, &[Os::Macos]);
+        assert_eq!(bionic.desktop_roots[1].os, &[Os::Macos]);
         assert!(bionic.vendor_mcp_cli.is_none());
         assert!(bionic.usage_aliases.is_empty());
         assert_eq!(bionic.mcp_owned.len(), 1);

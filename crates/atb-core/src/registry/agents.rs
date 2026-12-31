@@ -4633,7 +4633,12 @@ pub const HARNESSES: &[Harness] = &[
         app: "LM Studio",
         linux_app: "LM-Studio", // published .desktop Name= (hyphenated)
         discontinued: false,
-        desktop_roots: &[macos("Library/Application Support/LM Studio")],
+        // `desktop_roots` replaces `roots` for the desktop surface, so the
+        // shared home is repeated here beside the macOS app-only directory.
+        desktop_roots: &[
+            common(".lmstudio"),
+            macos("Library/Application Support/LM Studio"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[],
@@ -4655,7 +4660,12 @@ pub const HARNESSES: &[Harness] = &[
         app: "Bionic",
         linux_app: "Bionic",
         discontinued: false,
-        desktop_roots: &[macos("Library/Application Support/Bionic")],
+        // `desktop_roots` replaces `roots` for the desktop surface, so the
+        // shared home is repeated here beside the macOS app-only directory.
+        desktop_roots: &[
+            common(".lmstudio/apps/bionic"),
+            macos("Library/Application Support/Bionic"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[McpSource {
