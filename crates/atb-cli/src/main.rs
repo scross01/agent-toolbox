@@ -40,6 +40,9 @@ enum Command {
     Agents {
         #[arg(long, value_enum, default_value = "all")]
         state: StateFilter,
+        /// Limit the list to one role: harness or orchestrator
+        #[arg(long, value_enum)]
+        role: Option<RoleFilter>,
     },
     /// Show MCP servers and the agents that define them
     Mcp {
@@ -176,6 +179,12 @@ pub(crate) enum StateFilter {
     NotFound,
 }
 
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+pub(crate) enum RoleFilter {
+    Harness,
+    Orchestrator,
+}
+
 fn main() {
     let cli = Cli::parse();
     if atb_core::paths::home_opt().is_none() {
@@ -188,7 +197,7 @@ fn main() {
     let paint = out::Paint { on: color };
     let code = match cli.command {
         Command::Scan => cmd::scan::run(cli.json, &paint),
-        Command::Agents { state } => cmd::agents::run(state, cli.json, &paint),
+        Command::Agents { state, role } => cmd::agents::run(state, role, cli.json, &paint),
         Command::Mcp {
             agent,
             disable,

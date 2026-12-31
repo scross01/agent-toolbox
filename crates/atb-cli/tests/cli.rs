@@ -561,3 +561,64 @@ fn doctor_reports_and_ignores_a_finding() {
 
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// `atb agents --role` narrows by role, prints the Runs column and marks an
+/// orchestrator row; `--json` carries roles and hosts.
+#[test]
+fn agents_lists_orchestrators_by_role_and_runs() {
+    let home = scratch_home("agents-roles");
+    std::fs::create_dir_all(home.join(".config/agent-toolbox")).unwrap();
+    std::fs::create_dir_all(home.join(".my-orch")).unwrap();
+    std::fs::write(
+        home.join(".config/agent-toolbox/registry.toml"),
+        r#"[[agents]]
+id = "my-orch"
+name = "My Orchestrator"
+roots = ["~/.my-orch"]
+roles = ["orchestrator"]
+hosts = ["opencode"]
+"#,
+    )
+    .unwrap();
+    let runtime = home.join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_atb"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("NO_COLOR", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let orchestrators = run(&["agents", "--role", "orchestrator"]);
+    assert_eq!(orchestrators.status.code(), Some(0), "{:?}", orchestrators);
+    let text = String::from_utf8_lossy(&orchestrators.stdout);
+    assert!(text.contains("My Orchestrator · orchestrator"), "{text}");
+    assert!(text.contains("OpenCode (capable)"), "{text}");
+    assert!(text.contains("runs"), "{text}");
+
+    let harnesses = run(&["agents", "--role", "harness"]);
+    let text = String::from_utf8_lossy(&harnesses.stdout);
+    assert!(!text.contains("My Orchestrator"), "{text}");
+
+    let json = run(&["--json", "agents", "--role", "orchestrator"]);
+    let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["filtered"], true);
+    let row = value["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "my-orch")
+        .expect("the overlay orchestrator");
+    assert_eq!(row["roles"], serde_json::json!(["orchestrator"]));
+    assert_eq!(row["hosts"][0]["agent"], "opencode");
+    assert_eq!(row["hosts"][0]["state"], "capable");
+    assert_eq!(
+        row["no_own_counts"],
+        serde_json::json!(["mcp", "skills", "providers", "plugins", "hooks"])
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}

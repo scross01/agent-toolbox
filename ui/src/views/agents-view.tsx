@@ -5,7 +5,14 @@ import { SURFACE_WORD, shortBinary } from "../format";
 import { Stamp } from "../lamps";
 import { Dash } from "../mono";
 import { reveal } from "../reveal";
-import type { Agent, Selection, Surface, UsageState } from "../types";
+import type {
+  Agent,
+  AgentRole,
+  CountColumn,
+  Selection,
+  Surface,
+  UsageState,
+} from "../types";
 import {
   compareRows,
   FilterBar,
@@ -36,6 +43,88 @@ function SurfaceChips({ agent }: { agent: Agent }) {
   );
 }
 
+/// The roles a row holds. A snapshot from before roles existed reads as a
+/// harness, the only role every earlier row had.
+function rolesOf(agent: Agent): AgentRole[] {
+  return agent.roles ?? ["harness"];
+}
+
+/// Role stamps: an orchestrator stamp on every orchestrator row, and the
+/// harness stamp only on a row that holds both roles.
+function RoleStamps({ agent }: { agent: Agent }) {
+  const roles = rolesOf(agent);
+  return (
+    <>
+      {roles.includes("orchestrator") ? (
+        <span className="micro" title="Runs other agent harnesses">
+          orchestrator
+        </span>
+      ) : null}
+      {roles.includes("orchestrator") && roles.includes("harness") ? (
+        <span className="micro" title="Calls model providers directly">
+          harness
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/// The Runs cell: what an orchestrator runs, never bundled entries and never a
+/// guessed zero. A dash means no hosts, or hosts unknown when a source failed.
+function RunsCell({
+  agent,
+  agents,
+  onSelect,
+}: {
+  agent: Agent;
+  agents: Agent[];
+  onSelect: (selection: Selection) => void;
+}) {
+  if (!rolesOf(agent).includes("orchestrator")) return <Dash />;
+  if (agent.hosts == null) {
+    return (
+      <span title="Unknown: this orchestrator's hosted-agent configuration could not be read">
+        <Dash />
+      </span>
+    );
+  }
+  if (agent.hosts.length === 0) {
+    return (
+      <span title="No hosted agent configured on this machine">
+        <Dash />
+      </span>
+    );
+  }
+  return (
+    <span className="surfaces">
+      {agent.hosts.map((hosted) => {
+        const row = agents.find((entry) => entry.id === hosted.agent);
+        const title =
+          hosted.state === "configured" && hosted.source
+            ? `${hosted.source.file}${hosted.source.line ? `:${hosted.source.line}` : ""}`
+            : "Supported by vendor docs; no local config found";
+        return (
+          <button
+            key={hosted.agent}
+            type="button"
+            className={`chip ${hosted.state === "configured" ? "" : "faint"}`}
+            title={title}
+            disabled={!row}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (row) onSelect({ kind: "agent", id: hosted.agent });
+            }}
+          >
+            <AgentMark id={hosted.agent} size={12} />
+            {row ? row.name : hosted.agent}
+            {!row ? <span className="micro faint">not installed</span> : null}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 /// The tooltip of a count that may be unknown: an absent number is either a
 /// source this build cannot read or one that failed.
 function countTitle(count: number | null | undefined, source: string): string {
@@ -50,15 +139,25 @@ function CountCell({
   count,
   title,
   suffix,
+  noOwn,
 }: {
   count: number | null | undefined;
   title: string;
   suffix?: number;
+  noOwn?: boolean;
 }) {
-  const shared = suffix !== undefined && suffix > 0;
+  const shared = !noOwn && suffix !== undefined && suffix > 0;
   return (
     <td className="num" title={title}>
-      {count == null ? (
+      {noOwn ? (
+        <span
+          role="img"
+          aria-label="No own list"
+          title="No own list: hosted agent harnesses keep their own."
+        >
+          <Dash />
+        </span>
+      ) : count == null ? (
         <span role="img" aria-label="unknown">
           <Dash />
         </span>
@@ -128,6 +227,7 @@ export function AgentTable({
             {header("name", "Agent")}
             {header("state", "State")}
             <th scope="col">Surfaces</th>
+            <th scope="col">Runs</th>
             {header("model_providers", "Providers", true)}
             {header("skills", "Skills", true)}
             {header("mcp_servers", "MCP", true)}
@@ -145,10 +245,13 @@ export function AgentTable({
             // as a dash, where a zero would claim the sources were read and
             // held nothing. Installed and config-only rows keep real zeros.
             const notFound = agent.state === "not_found";
+            const noOwn = (column: CountColumn) =>
+              !notFound && (agent.no_own_counts ?? []).includes(column);
             const count = (
               value: number | null | undefined,
               title: string,
               suffix?: number,
+              column?: CountColumn,
             ) => (
               <CountCell
                 count={notFound ? null : value}
@@ -158,6 +261,7 @@ export function AgentTable({
                     : title
                 }
                 suffix={notFound ? undefined : suffix}
+                noOwn={column !== undefined && noOwn(column)}
               />
             );
             return (
@@ -184,6 +288,7 @@ export function AgentTable({
                     {agent.discontinued ? (
                       <span className="micro">discontinued</span>
                     ) : null}
+                    <RoleStamps agent={agent} />
                   </span>
                 </td>
                 <td>
@@ -192,16 +297,22 @@ export function AgentTable({
                 <td>
                   <SurfaceChips agent={agent} />
                 </td>
+                <td>
+                  <RunsCell agent={agent} agents={agents} onSelect={onSelect} />
+                </td>
                 {count(
                   agent.model_providers,
                   agent.model_providers === null || agent.model_providers === undefined
                     ? "Unknown: this agent's model-provider configuration cannot be queried from a local file"
                     : "Model providers this agent declares itself; see the Providers view",
+                  undefined,
+                  "providers",
                 )}
                 {count(
                   agent.skills,
                   `${agent.skills_shared} read in from shared directories`,
                   agent.skills_shared,
+                  "skills",
                 )}
                 {count(
                   agent.mcp_servers,
@@ -209,9 +320,20 @@ export function AgentTable({
                     ? "Unknown: this agent's MCP configuration could not be read, or it is stored in an app database Agent Toolbox does not open"
                     : `${agent.mcp_shared} read in from other agents`,
                   agent.mcp_shared,
+                  "mcp",
                 )}
-                {count(agent.plugins, countTitle(agent.plugins, "a plugin source"))}
-                {count(agent.hooks, countTitle(agent.hooks, "a hook source"))}
+                {count(
+                  agent.plugins,
+                  countTitle(agent.plugins, "a plugin source"),
+                  undefined,
+                  "plugins",
+                )}
+                {count(
+                  agent.hooks,
+                  countTitle(agent.hooks, "a hook source"),
+                  undefined,
+                  "hooks",
+                )}
                 <td className="mono" title={agent.binary ?? undefined}>
                   {agent.binary ? shortBinary(agent.binary) : <Dash />}
                 </td>
@@ -259,6 +381,7 @@ const SURFACE_FILTERS: Surface[] = ["desktop", "cli", "ide"];
 export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   const [filter, setFilter] = useState<"all" | "installed" | "config_only" | "not_found">("all");
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
+  const [role, setRole] = useState<"all" | AgentRole>("all");
   const [query, setQuery] = useState("");
 
   const toggleSurface = (surface: Surface) =>
@@ -272,6 +395,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
   // that memo can never hit while this filter hands it a fresh array.
   const agents = useMemo(() => snapshot.agents.filter((agent) => {
     if (filter !== "all" && agent.state !== filter) return false;
+    if (role !== "all" && !rolesOf(agent).includes(role)) return false;
     if (
       surfaces.length > 0 &&
       !agent.surfaces.some(
@@ -287,9 +411,9 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
       (agent.binary ?? "").toLowerCase().includes(q) ||
       agent.roots.some((root) => root.path.toLowerCase().includes(q))
     );
-  }), [snapshot.agents, filter, surfaces, query]);
+  }), [snapshot.agents, filter, surfaces, role, query]);
 
-  const narrowed = filter !== "all" || surfaces.length > 0 || query.trim().length > 0;
+  const narrowed = filter !== "all" || surfaces.length > 0 || role !== "all" || query.trim().length > 0;
 
   return (
     <div className="canvas-inner maxw-none">
@@ -297,6 +421,9 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
         <h1 className="page-title">Agents</h1>
         <span className="micro meta">
           {snapshot.counters.agents} in inventory
+          {snapshot.counters.agents_orchestrators > 0
+            ? ` · ${snapshot.counters.agents_orchestrators} orchestrators`
+            : ""}
         </span>
       </div>
 
@@ -330,6 +457,18 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
             {SURFACE_WORD[surface]}
           </button>
         ))}
+        <span className="chip-sep" aria-hidden="true" />
+        <span className="micro self-center faint">role</span>
+        {(["all", "harness", "orchestrator"] as const).map((entry) => (
+          <button
+            key={entry}
+            className={`chip ${role === entry ? "on" : ""}`}
+            onClick={() => setRole(entry)}
+            aria-pressed={role === entry}
+          >
+            {entry === "all" ? "All roles" : entry === "harness" ? "Harnesses" : "Orchestrators"}
+          </button>
+        ))}
       </FilterChips>
 
       {narrowed ? (
@@ -339,6 +478,12 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
             <>
               {" "}
               on <b>{surfaces.map((surface) => SURFACE_WORD[surface]).join(" or ")}</b>
+            </>
+          ) : null}
+          {role !== "all" ? (
+            <>
+              {" "}
+              with role <b>{role === "harness" ? "harness" : "orchestrator"}</b>
             </>
           ) : null}
           {query.trim() ? (

@@ -229,6 +229,9 @@ export function Overview({
           <h2 className="title">Agents</h2>
           <span className="micro ml-auto">
             {agents.length} in inventory
+            {snapshot.counters.agents_orchestrators > 0
+              ? ` · ${snapshot.counters.agents_orchestrators} orchestrators`
+              : ""}
           </span>
         </div>
         <div className="chiprow stack-4">

@@ -124,6 +124,17 @@ export function AgentPanel({
     <>
       <div className="chiprow">
         <Stamp state={agent.state} />
+        {(agent.roles ?? ["harness"]).includes("orchestrator") ? (
+          <span className="stamp" title="Runs other agent harnesses">
+            Orchestrator
+          </span>
+        ) : null}
+        {(agent.roles ?? ["harness"]).includes("orchestrator") &&
+        (agent.roles ?? ["harness"]).includes("harness") ? (
+          <span className="stamp" title="Calls model providers directly">
+            Harness
+          </span>
+        ) : null}
         {agent.surfaces
           .filter((surface) => surface.state !== "not_found")
           .map((surface) => (
@@ -174,6 +185,59 @@ export function AgentPanel({
           ) : null}
         </div>
       ))}
+
+      {(agent.roles ?? ["harness"]).includes("orchestrator") ? (
+        <FoldSection
+          label={`Runs · ${agent.hosts == null ? "unknown" : agent.hosts.length}`}
+        >
+          {agent.hosts == null ? (
+            <span className="value plain faint">
+              Unknown — this orchestrator's hosted-agent configuration could not be read.
+            </span>
+          ) : agent.hosts.length === 0 ? (
+            <span className="value plain faint">
+              No hosted agent configured on this machine.
+            </span>
+          ) : (
+            agent.hosts.map((hosted) => {
+              const row = snapshot.agents.find((entry) => entry.id === hosted.agent);
+              const evidence =
+                hosted.state === "configured" && hosted.source
+                  ? `${hosted.source.file}${hosted.source.line ? `:${hosted.source.line}` : ""}`
+                  : "Supported by vendor docs; no local config found";
+              return (
+                <span className="inspectrow" key={hosted.agent}>
+                  <span className="inspecttop">
+                    <button
+                      type="button"
+                      className="listname"
+                      disabled={!row}
+                      title={evidence}
+                      onClick={() => row && open({ kind: "agent", id: hosted.agent }, "agents")}
+                    >
+                      {row ? row.name : hosted.agent}
+                    </button>
+                    <span className={`stamp ${hosted.state === "configured" ? "installed" : "off"}`}>
+                      {hosted.state === "configured" ? "configured" : "capable"}
+                    </span>
+                    {!row ? <span className="micro faint">not installed</span> : null}
+                  </span>
+                  <span className="inspectpath mono">{evidence}</span>
+                </span>
+              );
+            })
+          )}
+          {agent.roots.length > 0 ? (
+            <span className="micro dim">
+              Probed: {agent.roots.map((root) => root.path).join(", ")}
+            </span>
+          ) : null}
+          <span className="micro dim">
+            MCP servers, skills and model providers for these runs belong to the hosted
+            agents — see their rows.
+          </span>
+        </FoldSection>
+      ) : null}
 
       <div className="field">
         <span className="micro">
