@@ -3,8 +3,7 @@
 
 use super::Harness;
 use crate::model::{
-    Finding, FindingCategory, FindingKind, HostFormat, HostState, HostedAgent, Probe, ProbeResult,
-    Provenance,
+    Finding, FindingCategory, FindingKind, HostFormat, HostState, HostedAgent, Provenance,
 };
 use crate::paths;
 use crate::platform::Os;
@@ -15,7 +14,6 @@ use serde_json::Value;
 pub struct HostReadout {
     pub hosts: Option<Vec<HostedAgent>>,
     pub findings: Vec<Finding>,
-    pub probes: Vec<Probe>,
 }
 
 /// Read every declared host source for one harness. `None` when the harness
@@ -26,7 +24,6 @@ pub fn read(harness: &Harness) -> Option<HostReadout> {
     }
     let mut hosts = Vec::new();
     let mut findings = Vec::new();
-    let mut probes = Vec::new();
     let mut unreadable = false;
     let mut any_found = false;
     for source in harness.host_sources {
@@ -38,22 +35,10 @@ pub fn read(harness: &Harness) -> Option<HostReadout> {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                probes.push(Probe {
-                    path: display,
-                    label: harness.name.to_string(),
-                    result: ProbeResult::Absent,
-                    detail: Some("host source file absent".into()),
-                });
                 continue;
             }
             Err(error) => {
                 unreadable = true;
-                probes.push(Probe {
-                    path: display.clone(),
-                    label: harness.name.to_string(),
-                    result: ProbeResult::Unreadable,
-                    detail: Some(error.to_string()),
-                });
                 findings.push(
                     Finding::new(
                         FindingCategory::Agent,
@@ -74,12 +59,6 @@ pub fn read(harness: &Harness) -> Option<HostReadout> {
             Ok(value) => value,
             Err(error) => {
                 unreadable = true;
-                probes.push(Probe {
-                    path: display.clone(),
-                    label: harness.name.to_string(),
-                    result: ProbeResult::Unreadable,
-                    detail: Some(error.to_string()),
-                });
                 findings.push(
                     Finding::new(
                         FindingCategory::Agent,
@@ -111,19 +90,12 @@ pub fn read(harness: &Harness) -> Option<HostReadout> {
                 ),
             });
         }
-        probes.push(Probe {
-            path: display,
-            label: harness.name.to_string(),
-            result: ProbeResult::Found,
-            detail: Some(format!("{} hosted agent(s) configured", configured.len())),
-        });
         hosts.extend(configured);
     }
     if unreadable {
         return Some(HostReadout {
             hosts: None,
             findings,
-            probes,
         });
     }
     if !any_found {
@@ -131,13 +103,11 @@ pub fn read(harness: &Harness) -> Option<HostReadout> {
         return Some(HostReadout {
             hosts: Some(capable(harness)),
             findings,
-            probes,
         });
     }
     Some(HostReadout {
         hosts: Some(hosts),
         findings,
-        probes,
     })
 }
 
