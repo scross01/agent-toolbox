@@ -62,7 +62,7 @@ describe("Overview mark grids", () => {
     snapshot.counters = { ...snapshot.counters, agents_cli: 24, agents_desktop: 21 };
     snapshot.agents = [...snapshot.agents, uninstalled];
     const html = render(snapshot);
-    expect(html).toContain("of 7 present agents · 1 config only");
+    expect(html).toContain("of 9 present agents · 1 config only");
     expect(html).not.toContain("24 CLI");
     expect(html).not.toContain("21 desktop");
   });

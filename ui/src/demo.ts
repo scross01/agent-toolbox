@@ -12,6 +12,11 @@ export function demoSnapshot(): Snapshot {
     ["cursor", "Cursor", "installed", 3, 23, 0],
     ["vibe", "Mistral Vibe", "installed", 0, 7, 8],
     ["poolside", "Poolside", "config_only", 0, 0, 9],
+    // Two orchestrators so the sample machine shows the role stamps, the Runs
+    // column and the no-own-list dashes: one pure, one dual with a configured
+    // host and a capable host.
+    ["codenomad", "CodeNomad", "installed", 0, 0, 0],
+    ["paseo", "Paseo", "installed", 0, 0, 0],
   ] as const;
 
   // Read-only extension points. A plugin name that would be a credential is
@@ -50,29 +55,66 @@ export function demoSnapshot(): Snapshot {
     generated_at: new Date().toISOString(),
     host: "sample data",
     duration_ms: 0,
-    agents: agents.map(([id, name, state, mcp_servers, skills, sessions]) => ({
-      id,
-      name,
-      kind: "cli" as const,
-      state: state as "installed" | "config_only",
-      roots: [],
-      surfaces: [
-        {
-          surface: "cli" as const,
-          state: state as "installed" | "config_only",
-          roots: [],
-        },
-      ],
-      mcp_servers,
-      model_providers:
-        id === "codex" ? 2 : id === "opencode" ? 2 : id === "claude" || id === "vibe" ? 1 : 0,
-      skills,
-      plugins: plugins.filter((entry) => entry.agent === id).length,
-      hooks: hooks.filter((entry) => entry.agent === id).length,
-      mcp_shared: 0,
-      skills_shared: 0,
-      sessions,
-    })),
+    agents: agents.map(([id, name, state, mcp_servers, skills, sessions]) => {
+      const orchestrator = id === "codenomad" || id === "paseo";
+      const dual = id === "paseo";
+      return {
+        id,
+        name,
+        kind: "cli" as const,
+        state: state as "installed" | "config_only",
+        roots: [],
+        surfaces: [
+          {
+            surface: "cli" as const,
+            state: state as "installed" | "config_only",
+            roots: [],
+          },
+        ],
+        mcp_servers,
+        model_providers:
+          id === "codex" ? 2 : id === "opencode" ? 2 : id === "claude" || id === "vibe" ? 1 : 0,
+        skills,
+        plugins: plugins.filter((entry) => entry.agent === id).length,
+        hooks: hooks.filter((entry) => entry.agent === id).length,
+        mcp_shared: 0,
+        skills_shared: 0,
+        sessions,
+        ...(orchestrator
+          ? {
+              roles: (dual ? ["harness", "orchestrator"] : ["orchestrator"]) as (
+                | "harness"
+                | "orchestrator"
+              )[],
+              hosts: dual
+                ? [
+                    {
+                      agent: "opencode",
+                      state: "configured" as const,
+                      source: { file: "~/.paseo/config.json", line: 6 },
+                    },
+                    { agent: "claude", state: "capable" as const },
+                  ]
+                : [
+                    {
+                      agent: "opencode",
+                      state: "configured" as const,
+                      source: { file: "~/.config/codenomad/config.yaml", line: 2 },
+                    },
+                  ],
+              no_own_counts: (dual
+                ? ["providers", "skills", "mcp", "hooks"]
+                : ["providers", "skills", "mcp", "plugins", "hooks"]) as (
+                | "providers"
+                | "skills"
+                | "mcp"
+                | "plugins"
+                | "hooks"
+              )[],
+            }
+          : {}),
+      };
+    }),
     mcp: [
       { name: "context7", id: "remote:demo-context7", display_name: "context7", subtitle: "mcp.context7.com/mcp", agent: "claude", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: { Authorization: "⟨redacted⟩" }, enabled: true, source: { file: "~/.claude.json", line: 479 }, writable: true, snippet: "{\"context7\":{\"url\":\"https://mcp.context7.com/mcp\",\"headers\":{\"Authorization\":\"⟨redacted⟩\"}}}", redacted: ["headers.Authorization"] },
       { name: "context7", id: "remote:demo-context7", display_name: "context7", subtitle: "mcp.context7.com/mcp", agent: "codex", transport: "http" as const, args: [], env: {}, url: "https://mcp.context7.com/mcp", headers: {}, enabled: true, source: { file: "~/.codex/config.toml", line: 80 }, writable: true, snippet: "[mcp_servers.context7]\nurl = \"https://mcp.context7.com/mcp\"", redacted: [] },

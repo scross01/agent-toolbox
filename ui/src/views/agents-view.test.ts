@@ -171,10 +171,12 @@ describe("agent table roles and Runs", () => {
     agent: ReturnType<typeof base>,
     agents = [agent],
     onSelect: (selection: unknown) => void = () => {},
+    allAgents?: ReturnType<typeof base>[],
   ) =>
     renderToString(
       createElement(AgentTable, {
         agents,
+        allAgents,
         selection: null,
         onSelect: onSelect as never,
         usage: undefined,
@@ -200,9 +202,23 @@ describe("agent table roles and Runs", () => {
     });
     expect(html).toContain(">Runs<");
     expect(html).toContain('title="~/.t3/settings.json:4"');
-    expect(html).toContain('title="Supported by vendor docs; no local config found"');
+    expect(html).toContain(
+      'title="ghost is not installed · Supported by vendor docs; no local config found"',
+    );
     expect(html).toContain("not installed");
-    expect(html).toContain('class="chip faint"');
+    expect(html).toContain('class="hostchip faint"');
+    expect(html).toContain('class="hostchip "');
+  });
+
+  it("names a hosted agent from the whole inventory even when a filter hides its row", () => {
+    const opencode = { ...demoSnapshot().agents.find((agent) => agent.id === "opencode")! } as ReturnType<typeof base>;
+    const orchestrator = {
+      ...base(),
+      hosts: [{ agent: "opencode", state: "configured" as const }],
+    };
+    const html = renderOne(orchestrator, [orchestrator], () => {}, [orchestrator, opencode]);
+    expect(html).toContain(">OpenCode</button>");
+    expect(html).not.toContain("not installed");
   });
 
   it("shows a dash with a reason for unknown or empty hosts", () => {

@@ -103,22 +103,30 @@ function RunsCell({
           hosted.state === "configured" && hosted.source
             ? `${hosted.source.file}${hosted.source.line ? `:${hosted.source.line}` : ""}`
             : "Supported by vendor docs; no local config found";
-        return (
+        return row ? (
           <button
             key={hosted.agent}
             type="button"
-            className={`chip ${hosted.state === "configured" ? "" : "faint"}`}
+            className={`hostchip ${hosted.state === "configured" ? "" : "faint"}`}
             title={title}
-            disabled={!row}
             onClick={(event) => {
               event.stopPropagation();
-              if (row) onSelect({ kind: "agent", id: hosted.agent });
+              onSelect({ kind: "agent", id: hosted.agent });
             }}
           >
             <AgentMark id={hosted.agent} size={12} />
-            {row ? row.name : hosted.agent}
-            {!row ? <span className="micro faint">not installed</span> : null}
+            {row.name}
           </button>
+        ) : (
+          <span
+            key={hosted.agent}
+            className="hostchip faint"
+            title={`${hosted.agent} is not installed · ${title}`}
+          >
+            <AgentMark id={hosted.agent} size={12} />
+            {hosted.agent}
+            <span className="micro faint">not installed</span>
+          </span>
         );
       })}
     </span>
@@ -171,15 +179,19 @@ function CountCell({
 
 export function AgentTable({
   agents,
+  allAgents,
   selection,
   onSelect,
   usage,
 }: {
   agents: Agent[];
+  // The whole inventory, for naming a hosted agent that a filter left out.
+  allAgents?: Agent[];
   selection: Selection;
   onSelect: (selection: Selection) => void;
   usage?: UsageState;
 }) {
+  const inventory = allAgents ?? agents;
   const [sort, setSort] = useState<{ key: keyof Agent | "state"; dir: 1 | -1 }>({ key: "name", dir: 1 });
   // With Agents View unavailable there is nothing to report: every cell would
   // be a dash or an unwatched mark, so the Sessions and Last used columns go
@@ -298,7 +310,7 @@ export function AgentTable({
                   <SurfaceChips agent={agent} />
                 </td>
                 <td>
-                  <RunsCell agent={agent} agents={agents} onSelect={onSelect} />
+                  <RunsCell agent={agent} agents={inventory} onSelect={onSelect} />
                 </td>
                 {count(
                   agent.model_providers,
@@ -466,7 +478,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
             onClick={() => setRole(entry)}
             aria-pressed={role === entry}
           >
-            {entry === "all" ? "All roles" : entry === "harness" ? "Harnesses" : "Orchestrators"}
+            {entry === "all" ? "All roles" : entry === "harness" ? "Harness" : "Orchestrator"}
           </button>
         ))}
       </FilterChips>
@@ -497,6 +509,7 @@ export function AgentsView({ snapshot, selection, onSelect }: ViewProps) {
       <div className="section stack-5">
         <AgentTable
           agents={agents}
+          allAgents={snapshot.agents}
           selection={selection}
           onSelect={onSelect}
           usage={snapshot.usage}

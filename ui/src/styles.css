@@ -2456,6 +2456,45 @@ button.listname:hover {
 .lamprow { display: flex; align-items: center; gap: 8px; }
 .inlinewrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .surfaces { display: inline-flex; gap: 4px; }
+
+/* The Runs cell: hosted agents in table-label type with their marks, no chip
+   chrome, so a dense row keeps its height. The underline and ink appear only
+   on hover; a capable host stays faint because no local config names it. */
+.hostchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--font-micro);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+button.hostchip {
+  cursor: pointer;
+}
+
+button.hostchip:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.hostchip.faint,
+button.hostchip.faint:hover {
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+
+.hostchip .micro {
+  margin-left: 4px;
+}
 .probelist { display: flex; flex-direction: column; gap: 2px; }
 .gap-8 { gap: 8px; }
 

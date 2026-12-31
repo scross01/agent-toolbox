@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { HookList, PluginList } from "../extension-parts";
+import { AgentMark } from "../agent-mark";
 import { FileIcon } from "../icons";
 import { SURFACE_STATE_WORD, SURFACE_WORD } from "../format";
 import { Stamp } from "../lamps";
@@ -208,6 +209,7 @@ export function AgentPanel({
               return (
                 <span className="inspectrow" key={hosted.agent}>
                   <span className="inspecttop">
+                    <AgentMark id={hosted.agent} size={13} />
                     <button
                       type="button"
                       className="listname"
@@ -217,7 +219,10 @@ export function AgentPanel({
                     >
                       {row ? row.name : hosted.agent}
                     </button>
-                    <span className={`stamp ${hosted.state === "configured" ? "installed" : "off"}`}>
+                    <span
+                      className={`stamp${hosted.state === "configured" ? "" : " faint"}`}
+                      title={evidence}
+                    >
                       {hosted.state === "configured" ? "configured" : "capable"}
                     </span>
                     {!row ? <span className="micro faint">not installed</span> : null}
