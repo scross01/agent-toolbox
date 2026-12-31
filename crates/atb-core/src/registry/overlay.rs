@@ -1475,7 +1475,9 @@ hosts = ["opencode"]
             .find(|agent| agent.id == "t3code")
             .expect("the built-in row");
         assert_eq!(row.roles, [AgentRole::Harness, AgentRole::Orchestrator]);
-        assert_eq!(row.hosts, ["opencode"]);
+        // The built-in capability hosts stay and an added one is appended.
+        assert!(row.hosts.contains(&"opencode"));
+        assert!(row.hosts.contains(&"claude"));
     }
 
     #[test]

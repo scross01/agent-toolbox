@@ -235,7 +235,16 @@ fn finish(
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
-    let agents = detect::detect_all(tables, usage.as_ref());
+    let mut agents = detect::detect_all(tables, usage.as_ref());
+    let mut host_findings = Vec::new();
+    for agent in agents.iter_mut() {
+        if let Some(harness) = tables.agents().iter().find(|h| h.id == agent.id)
+            && let Some(readout) = crate::registry::host_sources::read(harness)
+        {
+            agent.hosts = readout.hosts;
+            host_findings.extend(readout.findings);
+        }
+    }
     assemble(
         agents,
         readouts,
@@ -243,6 +252,7 @@ fn finish(
         // The overlay's refusals travel with the scan so one finding explains
         // each edit that did not apply.
         tables.problems().to_vec(),
+        host_findings,
         usage,
         started,
     )
@@ -299,6 +309,7 @@ fn assemble(
     readouts: Readouts,
     ignores: Ignores,
     registry_problems: Vec<crate::registry::OverlayProblem>,
+    host_findings: Vec<Finding>,
     usage: Option<UsageState>,
     started: Instant,
 ) -> Snapshot {
@@ -350,6 +361,7 @@ fn assemble(
     findings.extend(provider_readout.findings);
     findings.extend(plugin_readout.findings);
     findings.extend(hook_readout.findings);
+    findings.extend(host_findings);
 
     // The registry overlay's own report: an edit that did not apply is a
     // finding, not a silent fallback to the built-ins.
@@ -1335,6 +1347,7 @@ cody.mcpServers {
                     problem: None,
                 },
                 tables.problems().to_vec(),
+                Vec::new(),
                 None,
                 Instant::now(),
             )
@@ -1997,6 +2010,7 @@ cody.mcpServers {
                 problem: None,
             },
             Vec::new(),
+            Vec::new(),
             None,
             Instant::now(),
         );
@@ -2072,6 +2086,7 @@ cody.mcpServers {
                 entries: Vec::new(),
                 problem: None,
             },
+            Vec::new(),
             Vec::new(),
             None,
             Instant::now(),
@@ -2561,6 +2576,114 @@ cody.mcpServers {
         assert_eq!(hosts[0].agent, "opencode");
         assert_eq!(hosts[0].state, HostState::Capable);
         assert_eq!(row.no_own_counts.len(), 5);
+    }
+
+    #[test]
+    fn t3code_host_source_reads_enabled_provider_instances_and_falls_back() {
+        use crate::model::HostState;
+        let root = fixture_home("t3-hosts");
+        std::fs::create_dir_all(root.join(".t3/userdata")).expect("the t3 userdata dir");
+        std::fs::write(
+            root.join(".t3/userdata/settings.json"),
+            r#"{"providerInstances":{
+                "opencode":{"driver":"opencode","enabled":true},
+                "antigravity":{"driver":"antigravity","enabled":false}
+            }}"#,
+        )
+        .expect("the t3 settings");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "t3code")
+            .expect("the t3code row");
+        assert_eq!(row.roles, [AgentRole::Harness, AgentRole::Orchestrator]);
+        let hosts = row.hosts.as_ref().expect("hosts were read");
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].agent, "opencode");
+        assert_eq!(hosts[0].state, HostState::Configured);
+        assert_eq!(
+            hosts[0].source.as_ref().unwrap().file,
+            "~/.t3/userdata/settings.json"
+        );
+        // MCP is an owned column and keeps its count in no_own_counts absent.
+        assert!(!row.no_own_counts.contains(&crate::model::CountColumn::Mcp));
+
+        // Absent file: no local evidence, capability list stands.
+        let bare = fixture_home("t3-hosts-absent");
+        let snap = scan_in(&bare);
+        let _ = std::fs::remove_dir_all(&bare);
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "t3code")
+            .expect("the t3code row");
+        let hosts = row.hosts.as_ref().expect("capable fallback");
+        assert!(hosts.iter().all(|host| host.state == HostState::Capable));
+        assert!(hosts.iter().any(|host| host.agent == "opencode"));
+    }
+
+    #[test]
+    fn malformed_host_source_is_unknown_and_a_finding() {
+        let root = fixture_home("paseo-hosts-bad");
+        std::fs::create_dir_all(root.join(".paseo")).expect("the paseo dir");
+        std::fs::write(root.join(".paseo/config.json"), r#"{ "agents": "#).expect("bad json");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "paseo")
+            .expect("the paseo row");
+        assert!(
+            row.hosts.is_none(),
+            "unknown hosts, not empty: {:?}",
+            row.hosts
+        );
+        assert!(
+            snap.findings.iter().any(|finding| {
+                finding.kind == FindingKind::ConfigUnparseable
+                    && finding.evidence.file == "~/.paseo/config.json"
+            }),
+            "{:?}",
+            snap.findings
+        );
+    }
+
+    #[test]
+    fn paseo_host_source_maps_enabled_providers_and_ignores_unknown_keys() {
+        use crate::model::HostState;
+        let root = fixture_home("paseo-hosts");
+        std::fs::create_dir_all(root.join(".paseo")).expect("the paseo dir");
+        std::fs::write(
+            root.join(".paseo/config.json"),
+            r#"{"agents":{"providers":{
+                "omp":{"enabled":true},
+                "claude":{"enabled":false},
+                "not-a-provider":{"enabled":true}
+            }}}"#,
+        )
+        .expect("the paseo config");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "paseo")
+            .expect("the paseo row");
+        let hosts = row.hosts.as_ref().expect("hosts were read");
+        assert_eq!(hosts.len(), 1, "{hosts:?}");
+        assert_eq!(hosts[0].agent, "omp");
+        assert_eq!(hosts[0].state, HostState::Configured);
+        assert!(
+            !row.no_own_counts
+                .contains(&crate::model::CountColumn::Plugins)
+        );
+        assert!(row.no_own_counts.contains(&crate::model::CountColumn::Mcp));
     }
 
     #[test]

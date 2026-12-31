@@ -235,6 +235,7 @@ pub struct HookSource {
 
 mod agents;
 mod hook_sources;
+pub mod host_sources;
 mod ide_extensions;
 mod mcp_sources;
 mod overlay;
@@ -1831,6 +1832,27 @@ mod tests {
         assert_eq!(hook.owners, ["zero"]);
 
         assert!(super::shared_readers("~/.agents/skills").contains(&"zero"));
+    }
+
+    #[test]
+    fn t3code_and_paseo_are_dual_orchestrators_with_host_sources() {
+        use crate::model::{AgentRole, HostFormat};
+        let t3 = agent("t3code").expect("t3code row");
+        assert_eq!(t3.roles, [AgentRole::Harness, AgentRole::Orchestrator]);
+        assert_eq!(t3.host_sources.len(), 1);
+        assert_eq!(t3.host_sources[0].format, HostFormat::ProviderInstances);
+        assert_eq!(t3.host_sources[0].path.raw, "~/.t3/userdata/settings.json");
+        assert!(t3.hosts.contains(&"opencode"));
+        assert!(t3.hosts.contains(&"antigravity-cli"));
+
+        let paseo = agent("paseo").expect("paseo row");
+        assert_eq!(paseo.roles, [AgentRole::Harness, AgentRole::Orchestrator]);
+        assert_eq!(paseo.host_sources.len(), 1);
+        assert_eq!(paseo.host_sources[0].format, HostFormat::AgentProviders);
+        assert_eq!(paseo.host_sources[0].path.raw, "~/.paseo/config.json");
+        assert!(paseo.hosts.contains(&"omp"));
+        // Own plugin source is unchanged.
+        assert_eq!(paseo.plugin_owned.len(), 1);
     }
 
     #[test]

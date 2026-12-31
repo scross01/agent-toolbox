@@ -5,11 +5,13 @@ use super::{
     HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource, ProviderFormat,
     ProviderSource, SkillSource,
 };
-use crate::model::{AgentKind, AgentRole, HostSource};
+use crate::model::{AgentKind, AgentRole, HostFormat, HostSource};
 
 /// The role list for a row that calls model providers directly and runs no
 /// other agent harness.
 pub const HARNESS_ONLY: &[AgentRole] = &[AgentRole::Harness];
+/// The role list for a row that calls model providers and runs other harnesses.
+pub const BOTH: &[AgentRole] = &[AgentRole::Harness, AgentRole::Orchestrator];
 use crate::platform::{ScanPath, common, linux, macos, unix, windows};
 
 #[derive(Clone)]
@@ -4654,6 +4656,10 @@ pub const HARNESSES: &[Harness] = &[
     // 1.0. Its own surfaces:
     // - MCP: ~/.t3/userdata/settings.json `mcpServers` (saved transport shape
     //   or flat docs shape; see McpFormat::T3Json)
+    // - orchestration: roles harness + orchestrator. Hosted agents are capability
+    //   hosts from vendor docs and configured hosts from `providerInstances`
+    //   (opencode, antigravity). `antigravity` maps to the `antigravity-cli` row,
+    //   which owns Antigravity.app; T3 starts that CLI driver.
     // - skills: hosted provider CLIs load their own; `disabledSkills` is a
     //   hide-list, not an owned skill directory (not read)
     // - providers: hosted agents keep their sign-ins; T3's secret store
@@ -4668,9 +4674,12 @@ pub const HARNESSES: &[Harness] = &[
         app: "T3 Code (Beta)",
         linux_app: "T3 Code (Beta)",
         discontinued: false,
-        roles: HARNESS_ONLY,
-        hosts: &[],
-        host_sources: &[],
+        roles: BOTH,
+        hosts: &["claude", "codex", "opencode", "antigravity-cli"],
+        host_sources: &[HostSource {
+            path: common("~/.t3/userdata/settings.json"),
+            format: HostFormat::ProviderInstances,
+        }],
         // Packaged Electron writes userData to Application Support/t3code-v2
         // (DesktopUserData.ts); issue #15 observed the product-named beta
         // folder on macOS. Both are app-owned macOS state roots; Windows app
@@ -4704,6 +4713,9 @@ pub const HARNESSES: &[Harness] = &[
     //   ~/.gemini/config/skills) and does not read user skills there
     // - no user-level MCP server list, hooks (plugin code only), or provider
     //   source (hosted agents keep their credentials).
+    // Orchestration: roles harness + orchestrator. Hosted agents are capability
+    // hosts from vendor docs and configured hosts from `agents.providers` keys
+    // (`omp` enabled on this machine). One provider key maps to one registry row.
     Harness {
         id: "paseo",
         name: "Paseo",
@@ -4713,9 +4725,22 @@ pub const HARNESSES: &[Harness] = &[
         app: "Paseo",
         linux_app: "Paseo",
         discontinued: false,
-        roles: HARNESS_ONLY,
-        hosts: &[],
-        host_sources: &[],
+        roles: BOTH,
+        hosts: &[
+            "claude",
+            "codex",
+            "copilot",
+            "opencode",
+            "pi",
+            "omp",
+            "antigravity-cli",
+            "vibe",
+            "muse",
+        ],
+        host_sources: &[HostSource {
+            path: common("~/.paseo/config.json"),
+            format: HostFormat::AgentProviders,
+        }],
         desktop_roots: &[],
         vendor_mcp_cli: None,
         usage_aliases: &[],
