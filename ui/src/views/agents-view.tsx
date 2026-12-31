@@ -99,33 +99,38 @@ function RunsCell({
     <span className="surfaces">
       {agent.hosts.map((hosted) => {
         const row = agents.find((entry) => entry.id === hosted.agent);
-        const title =
+        const evidence =
           hosted.state === "configured" && hosted.source
             ? `${hosted.source.file}${hosted.source.line ? `:${hosted.source.line}` : ""}`
             : "Supported by vendor docs; no local config found";
+        const name = row ? row.name : hosted.agent;
+        const state = hosted.state === "configured" ? "configured" : "capable";
+        const title = row
+          ? `${name} · ${state} · ${evidence}`
+          : `${name} is not installed · ${state} · ${evidence}`;
         return row ? (
           <button
             key={hosted.agent}
             type="button"
             className={`hostchip ${hosted.state === "configured" ? "" : "faint"}`}
             title={title}
+            aria-label={title}
             onClick={(event) => {
               event.stopPropagation();
               onSelect({ kind: "agent", id: hosted.agent });
             }}
           >
-            <AgentMark id={hosted.agent} size={12} />
-            {row.name}
+            <AgentMark id={hosted.agent} size={14} />
           </button>
         ) : (
           <span
             key={hosted.agent}
             className="hostchip faint"
-            title={`${hosted.agent} is not installed · ${title}`}
+            title={title}
+            aria-label={title}
+            role="img"
           >
-            <AgentMark id={hosted.agent} size={12} />
-            {hosted.agent}
-            <span className="micro faint">not installed</span>
+            <AgentMark id={hosted.agent} size={14} />
           </span>
         );
       })}

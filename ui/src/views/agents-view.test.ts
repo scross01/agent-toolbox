@@ -201,13 +201,14 @@ describe("agent table roles and Runs", () => {
       ],
     });
     expect(html).toContain(">Runs<");
-    expect(html).toContain('title="~/.t3/settings.json:4"');
+    expect(html).toContain('aria-label="Claude Code · configured · ~/.t3/settings.json:4"');
     expect(html).toContain(
-      'title="ghost is not installed · Supported by vendor docs; no local config found"',
+      'aria-label="ghost is not installed · capable · Supported by vendor docs; no local config found"',
     );
-    expect(html).toContain("not installed");
+    // Icon-only: the cell has marks, not the host names as visible text.
     expect(html).toContain('class="hostchip faint"');
     expect(html).toContain('class="hostchip "');
+    expect(html).not.toContain(">Claude Code</button>");
   });
 
   it("names a hosted agent from the whole inventory even when a filter hides its row", () => {
@@ -217,7 +218,7 @@ describe("agent table roles and Runs", () => {
       hosts: [{ agent: "opencode", state: "configured" as const }],
     };
     const html = renderOne(orchestrator, [orchestrator], () => {}, [orchestrator, opencode]);
-    expect(html).toContain(">OpenCode</button>");
+    expect(html).toContain('aria-label="OpenCode · configured');
     expect(html).not.toContain("not installed");
   });
 
