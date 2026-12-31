@@ -4958,4 +4958,31 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // OpenChamber is a desktop app that provides an OpenCode session UI and runs
+    // OpenCode. Its `~/.config/openchamber/settings.json` root holds app
+    // settings only (issue #19); it owns no MCP, skills, providers, plugins or
+    // hooks list, has no Shared Readers entry and declares no host source until
+    // local evidence of a configured hosted agent exists. Linux and Windows
+    // install signals are not verified, so only the macOS bundle is declared.
+    Harness {
+        id: "openchamber",
+        name: "OpenChamber",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".config/openchamber")],
+        app: "OpenChamber",
+        linux_app: "",
+        discontinued: false,
+        roles: &[AgentRole::Orchestrator],
+        hosts: &["opencode"],
+        host_sources: &[],
+        desktop_roots: &[common(".config/openchamber")],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[],
+        skill_owned: &[],
+        provider_owned: &[],
+        plugin_owned: &[],
+        hook_owned: &[],
+    },
 ];

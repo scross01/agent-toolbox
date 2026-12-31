@@ -2537,6 +2537,33 @@ cody.mcpServers {
     }
 
     #[test]
+    fn openchamber_is_detected_as_an_orchestrator_with_capable_opencode() {
+        use crate::model::HostState;
+        let root = fixture_home("openchamber");
+        std::fs::create_dir_all(root.join(".config/openchamber")).expect("the config root");
+        std::fs::write(
+            root.join(".config/openchamber/settings.json"),
+            r#"{"theme":"dark"}"#,
+        )
+        .expect("the settings file");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "openchamber")
+            .expect("the openchamber row");
+        assert_eq!(row.roles, [AgentRole::Orchestrator]);
+        let hosts = row.hosts.as_ref().expect("capable hosts");
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].agent, "opencode");
+        assert_eq!(hosts[0].state, HostState::Capable);
+        assert_eq!(row.no_own_counts.len(), 5);
+    }
+
+    #[test]
     fn an_orchestrator_is_never_reported_unused() {
         let mut harness = agent("x", InstallState::Installed);
         harness.sessions = Some(0);

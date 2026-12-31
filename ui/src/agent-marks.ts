@@ -166,6 +166,10 @@ export const BRAND_PATHS: Record<string, string[]> = {
   codenomad: [
     "M3 2h18a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 2v16h16V4H4zm5 4h6v2h-4v4h4v2H9V8z",
   ],
+  // Authored mark for OpenChamber: an open pane inside a frame.
+  openchamber: [
+    "M3 2h18a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 2v16h16V4H4zm2 3h8v2H8v6h8v2H6V7z",
+  ],
 };
 
 // Harness glyphs from @kenn-io/kit-ui 0.0.1 (Apache-2.0)

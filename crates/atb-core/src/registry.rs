@@ -1852,6 +1852,33 @@ mod tests {
     }
 
     #[test]
+    fn openchamber_row_is_an_orchestrator_only_with_no_owned_sources() {
+        use crate::model::AgentRole;
+        let rows: Vec<&super::Harness> =
+            HARNESSES.iter().filter(|h| h.id == "openchamber").collect();
+        assert_eq!(rows.len(), 1, "exactly one openchamber row");
+        let def = rows[0];
+        assert_eq!(def.name, "OpenChamber");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert_eq!(def.roles, [AgentRole::Orchestrator]);
+        assert_eq!(def.hosts, ["opencode"]);
+        assert!(def.host_sources.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".config/openchamber");
+        assert!(def.mcp_owned.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.plugin_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        for path in [
+            "~/.config/opencode/opencode.json",
+            "~/.config/opencode/opencode.jsonc",
+        ] {
+            assert!(!super::shared_readers(path).contains(&"openchamber"));
+        }
+    }
+
+    #[test]
     fn codenomad_row_is_an_orchestrator_only_with_no_owned_sources() {
         use crate::model::AgentRole;
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "codenomad").collect();
@@ -2385,6 +2412,7 @@ mod tests {
                 "kilo",
                 "lmstudio",
                 "mimocode",
+                "openchamber",
                 "openclaw",
                 "t3code",
                 "unsloth",
