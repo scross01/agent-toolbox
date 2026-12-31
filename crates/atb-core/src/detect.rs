@@ -1455,6 +1455,104 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Windsurf was renamed Devin Desktop: Devin.app and the Linux Name=Devin
+    /// entry are its install signals, with new and legacy IDE data roots.
+    #[test]
+    fn devin_desktop_is_detected_from_its_bundle_and_linux_entry() {
+        let dir = std::env::temp_dir().join(format!("atb-detect-devin-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join("Library/Application Support/Devin/User")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        let def = registry::agent("windsurf").expect("windsurf is a registry agent");
+
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let ide = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Ide)
+                .expect("the Devin Desktop IDE surface");
+            assert_eq!(ide.state, InstallState::ConfigOnly);
+            assert!(
+                ide.roots
+                    .iter()
+                    .any(|root| root.path.ends_with("Library/Application Support/Devin"))
+            );
+            assert!(
+                ide.roots
+                    .iter()
+                    .any(|root| root.path.ends_with("Library/Application Support/Windsurf"))
+            );
+
+            let bundle = apps.join("Devin.app");
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                "<dict><key>CFBundleExecutable</key><string>Devin</string></dict>",
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS/Devin"), "").unwrap();
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::Installed);
+            let ide = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Ide)
+                .expect("the Devin Desktop IDE surface");
+            assert_eq!(ide.state, InstallState::Installed);
+            assert!(
+                ide.app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Devin.app"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-devin-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/Devin/User")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("devin-desktop.desktop"),
+            "[Desktop Entry]\nName=Devin\nExec=/usr/share/devin-desktop/devin-desktop %F\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            assert_eq!(agent.state, InstallState::Installed);
+            let ide = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Ide)
+                .expect("the Devin Desktop IDE surface");
+            assert_eq!(ide.state, InstallState::Installed);
+            assert!(
+                ide.app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("devin-desktop.desktop"))
+            );
+            assert!(
+                ide.roots
+                    .iter()
+                    .any(|root| root.path.ends_with(".config/Devin"))
+            );
+            assert!(
+                ide.roots
+                    .iter()
+                    .any(|root| root.path.ends_with(".config/Windsurf"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [

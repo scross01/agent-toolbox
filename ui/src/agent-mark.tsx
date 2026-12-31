@@ -25,7 +25,8 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   copilot: "copilot",
   cursor: "cursor",
   zed: "zedindustries",
-  windsurf: "windsurf",
+  // Windsurf was renamed Devin Desktop; the stable row wears the Devin mark.
+  windsurf: "devin",
   cline: "cline",
   roocode: "roocode",
   kiro: "kiro",

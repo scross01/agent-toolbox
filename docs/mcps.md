@@ -209,7 +209,7 @@ configuration; `out of scope` means the vendor only documents a project file.
 | vibe | `~/.vibe/config.toml` → `[[mcp_servers]]` | same | match | [docs](https://docs.mistral.ai/vibe/code/cli/mcp-servers) |
 | vscode | user profile `mcp.json` (deprecated Local harness); Copilot Global is `~/.copilot/mcp-config.json` | default `Code/User/mcp.json` from the deprecated Local harness; the Copilot harness global file is read under `copilot` and is not duplicated on `vscode`; profile files are not read | partial | [docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
 | warp | `~/.warp/.mcp.json`; `~/.agents/.mcp.json`; `~/.claude.json`; `~/.codex/config.toml`; CLI `~/.warp_cli/.mcp.json` | all five | match | [docs](https://docs.warp.dev/agents/capabilities/mcp/) |
-| windsurf | `~/.codeium/windsurf/mcp_config.json`; renamed engine `~/.config/devin/mcp_config.json` | both | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
+| windsurf | Devin Desktop (formerly Windsurf): `~/.codeium/windsurf/mcp_config.json`; engine `~/.config/devin/mcp_config.json` | both | match | [docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
 | zcode | `~/.zcode/cli/config.json` → `mcp.servers`; `~/.agents/mcp.json` fallback | both | match | [docs](https://www.zcode.network/en/docs/mcp-services/) |
 | zed | `~/.config/zed/settings.json` → `context_servers` (Windows `%APPDATA%\Zed`) | both | match | [docs](https://zed.dev/docs/ai/mcp.html) |
 | zencoder | `~/.zencoder/mcp.json` | same | match | [docs](https://docs.zencoder.ai/features/mcp-deep-dive) |

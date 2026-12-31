@@ -1254,21 +1254,27 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "windsurf",
-        name: "Windsurf",
+        name: "Devin Desktop",
         kind: AgentKind::IdeExtension,
         bins: &[],
-        // ~/.codeium/windsurf holds the MCP config and skills on every platform;
-        // the IDE's own data is %APPDATA%\Windsurf before the Devin Desktop
-        // rename and %APPDATA%\Devin after it, and both are read. The renamed
-        // engine also keeps its config and skills in ~/.config/devin on Unix.
+        // Windsurf was renamed Devin Desktop. Shared Codeium state stays in
+        // ~/.codeium/windsurf on every platform, and the engine shares
+        // ~/.config/devin (or %APPDATA%\devin) with Devin for Terminal. The
+        // per-user IDE data moved to Devin paths; the old Windsurf paths remain
+        // read as fallback during the transition, so both are declared. The
+        // macOS bundle is Devin.app and the Linux entry is Name=Devin.
         roots: &[
             common(".codeium/windsurf"),
             unix(".config/devin"),
+            macos("Library/Application Support/Windsurf"),
+            macos("Library/Application Support/Devin"),
+            linux(".config/Windsurf"),
+            linux(".config/Devin"),
             windows("AppData/Roaming/Windsurf"),
             windows("AppData/Roaming/devin"),
         ],
-        app: "Windsurf",
-        linux_app: "",
+        app: "Devin",
+        linux_app: "Devin",
         discontinued: false,
         desktop_roots: &[],
         vendor_mcp_cli: None,
@@ -1278,7 +1284,7 @@ pub const HARNESSES: &[Harness] = &[
             format: McpFormat::Json,
             key: "mcpServers",
             owners: &["windsurf"],
-            label: "Windsurf (older layout)",
+            label: "Devin Desktop (legacy layout)",
         }],
         skill_owned: &[
             // The global library of the channel that is installed; stable is the one
@@ -1286,7 +1292,7 @@ pub const HARNESSES: &[Harness] = &[
             SkillSource {
                 path: common("~/.codeium/windsurf/skills"),
                 owners: &["windsurf"],
-                label: "Windsurf",
+                label: "Devin Desktop",
             },
         ],
         provider_owned: &[],
@@ -3931,7 +3937,7 @@ pub const HARNESSES: &[Harness] = &[
         hook_owned: &[],
     },
     // Devin for Terminal moved its MCP file out of `config.json` in v3000.3. It
-    // shares that file with the renamed Windsurf engine, so both own it.
+    // shares that file with Devin Desktop (the renamed Windsurf), so both own it.
     Harness {
         id: "devin",
         name: "Devin for Terminal",

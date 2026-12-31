@@ -25,7 +25,7 @@ pub const SHARED_MCP: &[McpSource] = &[
         owners: &[],
         label: "Shared .agents",
     },
-    // Devin for Terminal and Devin Desktop, the renamed Windsurf, both keep
+    // Devin for Terminal and Devin Desktop (the renamed Windsurf) both keep
     // their user servers in this file, so both own it. The older
     // ~/.codeium/windsurf file is still imported on every platform.
     McpSource {
@@ -33,14 +33,14 @@ pub const SHARED_MCP: &[McpSource] = &[
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["devin", "windsurf"],
-        label: "Devin · Windsurf",
+        label: "Devin · Devin Desktop",
     },
     McpSource {
         path: windows("AppData/Roaming/devin/mcp_config.json"),
         format: McpFormat::Json,
         key: "mcpServers",
         owners: &["devin", "windsurf"],
-        label: "Devin · Windsurf",
+        label: "Devin · Devin Desktop",
     },
     // Both LM Studio and Bionic initialise and sync this bridge file.
     // Bionic's own MCP connections live in apps/bionic/.internal/ng-mcp.json.
@@ -66,16 +66,16 @@ pub const SHARED_SKILLS: &[SkillSource] = &[
         owners: &[],
         label: "Shared .config/agents",
     },
-    // Devin for Terminal and the renamed Windsurf engine read the same library.
+    // Devin for Terminal and Devin Desktop read the same library.
     SkillSource {
         path: unix("~/.config/devin/skills"),
         owners: &["devin", "windsurf"],
-        label: "Devin",
+        label: "Devin · Devin Desktop",
     },
     SkillSource {
         path: windows("AppData/Roaming/devin/skills"),
         owners: &["devin", "windsurf"],
-        label: "Devin",
+        label: "Devin · Devin Desktop",
     },
 ];
 

@@ -228,7 +228,7 @@ zencoder.
 | tabnine | `~/.tabnine/agent/settings.json` → `hooks`, `hooksConfig` | `hooks` | match | [docs](https://docs.tabnine.com/main/getting-started/tabnine-cli/features/hooks/configuration) |
 | vibe | `~/.vibe/hooks.toml` → `[[hooks]]` | same | match | [docs](https://docs.mistral.ai/vibe/code/cli/hooks) |
 | vscode | Copilot harness personal hooks in `~/.copilot/hooks/*.json` and `~/.copilot/settings.json` → `hooks` | via the `copilot` sources; owned by `copilot`, not attributed to `vscode`; Local harness hooks are deprecated and not read | match for the Copilot harness; Local harness hooks are deprecated and not read | [docs](https://code.visualstudio.com/docs/agent-customization/hooks) |
-| windsurf | legacy `~/.codeium/windsurf/hooks.json`; the vendor docs now redirect to Devin Local | — | missing; legacy path, no current vendor page | [docs](https://docs.windsurf.com/windsurf/cascade/hooks) |
+| windsurf | Devin Desktop's legacy `~/.codeium/windsurf/hooks.json`; the vendor docs now redirect to Devin Local | — | missing; legacy path, no current vendor page | [docs](https://docs.windsurf.com/windsurf/cascade/hooks) |
 | zcode | plugin-carried hooks only; no global hook file documented | — | none documented | [docs](https://github.com/zai-org/ZCode/blob/main/apps/zcode-cli/docs/usage/10-plugins.md) |
 | zero | `~/.config/zero/hooks.json` → top-level `enabled` and `hooks[]` with `event`/`enabled` | same | unverified: observed from installed 0.15.1 (2026-12-30) | [site](https://zero.twigpine.com) |
 | zot | none: extension JSON-RPC `subscribe` events | — | none documented | [docs](https://github.com/patriceckhart/zot/blob/main/docs/extensions.md) |

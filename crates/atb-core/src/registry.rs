@@ -2350,6 +2350,77 @@ mod tests {
         }
     }
 
+    /// Windsurf was renamed Devin Desktop. The row keeps its stable id and
+    /// shared config, declares both new and legacy IDE data roots, and keeps
+    /// the `devin` terminal CLI as a separate CLI-only row.
+    #[test]
+    fn windsurf_row_is_devin_desktop_and_declares_new_and_legacy_roots() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "windsurf")
+            .collect();
+        assert_eq!(
+            rows.len(),
+            1,
+            "one windsurf row, no separate devin-desktop row"
+        );
+        let def = rows[0];
+        assert_eq!(def.name, "Devin Desktop");
+        assert_eq!(def.kind, crate::model::AgentKind::IdeExtension);
+        assert_eq!(def.app, "Devin");
+        assert_eq!(def.linux_app, "Devin");
+        assert!(!def.discontinued);
+        assert!(!HARNESSES.iter().any(|def| def.id == "devin-desktop"));
+
+        for (raw, os) in [
+            (".codeium/windsurf", Os::Macos),
+            (".codeium/windsurf", Os::Linux),
+            (".codeium/windsurf", Os::Windows),
+            (".config/devin", Os::Macos),
+            (".config/devin", Os::Linux),
+            ("Library/Application Support/Windsurf", Os::Macos),
+            ("Library/Application Support/Devin", Os::Macos),
+            (".config/Windsurf", Os::Linux),
+            (".config/Devin", Os::Linux),
+            ("AppData/Roaming/Windsurf", Os::Windows),
+            ("AppData/Roaming/devin", Os::Windows),
+        ] {
+            assert!(
+                def.roots
+                    .iter()
+                    .any(|spec| spec.raw == raw && spec.applies_to(os)),
+                "windsurf declares {raw} on {}",
+                os.label()
+            );
+        }
+
+        let legacy_mcp = builtin_tables()
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.codeium/windsurf/mcp_config.json")
+            .expect("the legacy Codeium MCP file is declared");
+        assert_eq!(legacy_mcp.owners, ["windsurf"]);
+        assert_eq!(legacy_mcp.label, "Devin Desktop (legacy layout)");
+
+        let shared_mcp = builtin_tables()
+            .mcp()
+            .iter()
+            .find(|source| source.path.raw == "~/.config/devin/mcp_config.json")
+            .expect("the shared Devin MCP file is declared");
+        assert_eq!(shared_mcp.owners, ["devin", "windsurf"]);
+        assert_eq!(shared_mcp.label, "Devin · Devin Desktop");
+
+        let devin = agent("devin").expect("devin is a registry agent");
+        assert_eq!(devin.name, "Devin for Terminal");
+        assert_eq!(devin.kind, crate::model::AgentKind::Cli);
+        assert!(devin.bins.contains(&"devin"));
+        assert!(devin.app.is_empty(), "the devin CLI has no desktop bundle");
+        assert!(
+            devin.linux_app.is_empty(),
+            "the devin CLI has no desktop entry"
+        );
+    }
+
     /// The GitHub Copilot app shares Copilot CLI's `~/.copilot` configuration,
     /// so it is one `copilot` row with an app data root, not a second agent.
     #[test]

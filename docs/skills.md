@@ -245,7 +245,7 @@ vendor only documents project-level skills.
 | vibe | `~/.vibe/skills/`, `~/.agents/skills/` | both | match | [docs](https://docs.mistral.ai/vibe/code/cli/skills) |
 | vscode | through the Copilot harness: `~/.copilot/skills/`, `~/.agents/skills/` | through the copilot sources; these are not attributed to `vscode` | partial: Local harness profile skills and configured `chat.agentSkillsLocations` are not read; current Copilot harness paths are read | [docs](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
 | warp | `~/.warp/skills/`, `~/.agents/skills/`, `~/.claude/skills/` | all three | match | [docs](https://docs.warp.dev/agents/capabilities/skills/) |
-| windsurf | `~/.codeium/windsurf/skills/`, `~/.config/devin/skills/`, `~/.agents/skills/` | the first two | partial: the shared-hub reader is not recorded | [docs](https://docs.devin.ai/cli/extensibility/skills/overview) |
+| windsurf | Devin Desktop (formerly Windsurf): `~/.codeium/windsurf/skills/`, `~/.config/devin/skills/`, `~/.agents/skills/` | the first two | partial: the shared-hub reader is not recorded | [docs](https://docs.devin.ai/cli/extensibility/skills/overview) |
 | zcode | `~/.zcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://www.zcode.network/en/docs/skill/) |
 | zed | `~/.agents/skills/` | same, as a shared reader | match | [docs](https://zed.dev/docs/ai/skills.html) |
 | zencoder | `~/.agents/skills/`, `~/.claude/skills/`, legacy `~/.zencoder/skills/` | all three | match | [docs](https://docs.zencoder.ai/features/skills) |
