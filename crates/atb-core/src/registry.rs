@@ -2321,6 +2321,7 @@ mod tests {
         assert_eq!(
             with_desktop,
             [
+                "amp",
                 "antigravity",
                 "antigravity-cli",
                 "bionic",
@@ -2350,6 +2351,62 @@ mod tests {
                 "desktop_roots names unknown agent id {id:?}"
             );
         }
+    }
+
+    /// The Amp desktop app shares ~/.config/amp and ~/.local/share/amp with
+    /// the CLI. The row declares the macOS app and Linux entry, plus the
+    /// verified Linux app-only root.
+    #[test]
+    fn amp_desktop_app_is_declared_on_the_amp_row() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "amp").collect();
+        assert_eq!(rows.len(), 1, "one amp row, no separate desktop row");
+        let def = rows[0];
+        assert_eq!(def.name, "Amp");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert!(def.bins.contains(&"amp"));
+        assert_eq!(def.app, "Amp");
+        assert_eq!(def.linux_app, "Amp");
+        assert!(!def.discontinued);
+        assert!(
+            !HARNESSES.iter().any(|def| def.id == "amp-desktop"),
+            "the desktop app must not get a second agent row"
+        );
+        assert_eq!(HARNESSES.iter().filter(|def| def.app == "Amp").count(), 1);
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|def| def.linux_app == "Amp")
+                .count(),
+            1
+        );
+
+        for raw in [".local/share/amp", ".config/amp"] {
+            let shared = def
+                .roots
+                .iter()
+                .find(|root| root.raw == raw)
+                .unwrap_or_else(|| panic!("the shared {raw} root stays on the row"));
+            assert!(shared.applies_to(Os::Linux));
+        }
+        assert_eq!(def.roots.len(), 2, "two shared roots");
+
+        let desktop = super::desktop_roots("amp");
+        assert_eq!(desktop.len(), 1);
+        let spec = &desktop[0];
+        assert_eq!(spec.raw, ".config/amp-desktop");
+        assert!(spec.applies_to(Os::Linux));
+        assert!(!spec.applies_to(Os::Macos));
+        assert!(!spec.applies_to(Os::Windows));
+        assert!(
+            !def.roots.iter().any(|root| root.raw == spec.raw),
+            "the app-only root belongs only to the desktop surface"
+        );
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.config/amp/settings.json");
+        assert_eq!(source.key, "amp.mcpServers");
+        assert_eq!(source.owners, ["amp"]);
     }
 
     /// The Factory desktop app shares ~/.factory with the Droid CLI. The row

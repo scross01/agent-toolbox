@@ -1808,6 +1808,136 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The Amp desktop app shares ~/.config/amp and ~/.local/share/amp with
+    /// the CLI: its macOS bundle and Linux `Name=Amp` entry install it, while
+    /// the Linux app-only root stays a config-only signal.
+    #[test]
+    fn amp_desktop_app_is_detected_from_bundle_entry_and_root() {
+        let def = registry::agent("amp").expect("amp is a registry agent");
+        let mut no_bin = def.clone();
+        no_bin.bins = &["~/.no-such-amp-bin"];
+
+        // macOS: shared ~/.config/amp stays on the CLI surface; the bundle
+        // installs the desktop surface.
+        let dir = std::env::temp_dir().join(format!("atb-detect-amp-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/amp")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Amp desktop surface");
+            assert_eq!(desktop.state, InstallState::NotFound);
+
+            let bundle = apps.join("Amp.app");
+            std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            std::fs::write(
+                bundle.join("Contents/Info.plist"),
+                "<dict><key>CFBundleExecutable</key><string>Amp</string></dict>",
+            )
+            .unwrap();
+            std::fs::write(bundle.join("Contents/MacOS/Amp"), "").unwrap();
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Macos);
+            assert_eq!(agent.state, InstallState::Installed);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Amp desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Amp.app"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: an app-only root is config-only; the entry makes it installed.
+        let dir = std::env::temp_dir().join(format!("atb-detect-amp-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/amp-desktop/logs")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &empty, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Amp desktop surface");
+            assert_eq!(desktop.state, InstallState::ConfigOnly);
+            assert!(
+                desktop
+                    .roots
+                    .iter()
+                    .any(|root| root.path.ends_with(".config/amp-desktop"))
+            );
+        });
+        std::fs::write(
+            dir.join("amp-desktop.desktop"),
+            "[Desktop Entry]\nName=Amp\nExec=/opt/amp/amp-desktop %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Amp desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("amp-desktop.desktop"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no bundle or entry signal and no app-only root.
+        let dir = std::env::temp_dir().join(format!("atb-detect-amp-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".config/amp")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&no_bin, None, &catalog, &apps, Os::Windows);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("the Amp desktop surface");
+            assert!(desktop.app.is_none(), "no bundle/entry signal on Windows");
+            assert!(
+                desktop.roots.is_empty(),
+                "no Windows desktop root is declared"
+            );
+            let cli = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Cli)
+                .expect("a CLI surface");
+            assert_eq!(cli.state, InstallState::ConfigOnly);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn aggregate_reports_installed_when_either_surface_is() {
         let both = [

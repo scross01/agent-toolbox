@@ -917,16 +917,22 @@ pub const HARNESSES: &[Harness] = &[
             label: "Qwen",
         }],
     },
+    // The Amp desktop app (Amp.app on macOS, Name=Amp on Linux) shares
+    // ~/.config/amp and ~/.local/share/amp with the CLI. Its Linux package
+    // keeps its own runner logs in ~/.config/amp-desktop; no macOS app-only
+    // root is verified, and Windows has no bundle or entry signal.
     Harness {
         id: "amp",
         name: "Amp",
         kind: AgentKind::Cli,
         bins: &["amp"],
         roots: &[unix(".local/share/amp"), common(".config/amp")],
-        app: "",
-        linux_app: "",
+        app: "Amp",
+        linux_app: "Amp",
         discontinued: false,
-        desktop_roots: &[],
+        // Shared roots stay on the row above; this app-only root holds the
+        // Linux desktop runner's own state and logs.
+        desktop_roots: &[linux(".config/amp-desktop")],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[McpSource {
