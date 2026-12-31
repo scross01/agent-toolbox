@@ -66,6 +66,7 @@ agent reads that path, not that it has no plugin system.
 | plugins | qoder | `~/.qoder/settings.json` | `enabledPlugins` map |
 | plugins | factory | `~/.factory/settings.json` | `enabledPlugins` map |
 | plugins | paseo | `~/.paseo/config.json` | `plugins` map, gated by root `pluginsEnabled` |
+| plugins | intent | `~/.intent/plugins.json` | `plugins` map with per-entry `enabled` |
 | hooks | claude | `~/.claude/settings.json` | `hooks` nested |
 | hooks | codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | `hooks` nested / TOML (`[hooks.state]` trust metadata skipped) |
 | hooks | cursor | `~/.cursor/hooks.json` | `hooks` flat |
@@ -138,6 +139,7 @@ configuration, so an empty count is correct.
 | gptme | `plugins.paths` directories; `plugins.enabled` filter | `plugins.enabled` | partial: paths are user-chosen and unchecked | [docs](https://gptme.org/docs/plugins.html) |
 | grok | `~/.grok/plugins/`, marketplace installs below it, `[plugins] paths` | `~/.grok/plugins/` direct children | partial: marketplaces and `paths` are not enumerated | [docs](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
 | hermes | `~/.hermes/plugins/` (one directory per plugin, `plugin.yaml`), allow-list `plugins.enabled` | directory, allow-list and deny-list | match | [docs](https://hermesagent.com/docs/user-guide/features/plugins) |
+| intent | `~/.intent/plugins/<name>/`; daemon registry `~/.intent/plugins.json` (`plugins` map with per-entry `enabled`) | `~/.intent/plugins.json` | match for the registry; hand-placed folders absent from `plugins.json` are not listed | [docs](https://intentapp.dev/docs) |
 | iflow | no manifest system; packages install into `~/.iflow/` subdirectories | — | none documented | [docs](https://platform.iflow.cn/en/cli/configuration/settings) |
 | jan | `~/.jan/projects/<slug>/plugins/<name>/`; `[plugins]` toggles in `config.toml` | — | out of scope: project-scoped | [docs](https://docs.jan.ai/agent/plugins) |
 | junie | `~/.junie/extensions/` (bundles; `extensions-default-location` override) | same | match | [docs](https://junie.jetbrains.com/docs/junie-cli-extensions.html) |
@@ -235,6 +237,7 @@ zencoder.
 
 No documented user-level hook surface (a missing row is correct): aider,
 amp, augure-desktop, chatgpt, cherry, codebuff, deepseek-harness, forge,
+intent,
 freebuff-cli, goose, kilo, nod, ollama, opencode, openworker, pi, roocode,
 t3code, trae, unsloth, warp, zcode, zed, zencoder, zot.
 

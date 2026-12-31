@@ -215,6 +215,7 @@ vendor only documents project-level skills.
 | hermes | `~/.hermes/skills/` (category folders), `skills.external_dirs` | `~/.hermes/skills` as a catalog | match; external dirs are user-chosen and not read; hidden metadata folders such as `.archive/` (archived versions, all OS variants), `.curator_backups/`, `.hub/` and `.locks/` are ignored | [docs](https://hermesagent.com/docs/user-guide/features/skills) |
 | iflow | `~/.iflow/skills/` | same | match | [docs](https://platform.iflow.cn/en/cli/examples/skill) |
 | jan | `~/.jan/skills/`; project `~/.jan/projects/<slug>/skills`; Cowork store `<data>/agent-workspace/skills` | `~/.jan/skills` and the Cowork store | match for the user and Cowork scopes; project skills are out of scope | [docs](https://docs.jan.ai/agent/skills) |
+| intent | `~/.intent/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.augment/skills/` | all four | match | [docs](https://intentapp.dev/docs) |
 | jcode | `~/.jcode/skills/`, `~/.agents/skills/` | both | match | [docs](https://jcode.sh/docs) |
 | junie | `~/.junie/skills/`, `~/.agents/skills/` | both | match | [docs](https://junie.jetbrains.com/docs/agent-skills.html) |
 | kilo | `~/.kilo/skills/`, `~/.kilocode/skills/`, `~/.agents/skills/`, `~/.claude/skills/` (compat) | all four | match | [docs](https://kilo.ai/docs/customize/skills) |

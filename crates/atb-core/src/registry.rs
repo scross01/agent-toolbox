@@ -424,6 +424,8 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             // Bionic can opt into other apps' skill directories in its settings;
             // the directories are all off until selected in Bionic.
             "bionic",
+            // Intent reads the shared hub as a user skill tier.
+            "intent",
         ],
     ),
     // Claude Code's own directory, read by its compatibility layer.
@@ -456,8 +458,12 @@ const SHARED_READERS: &[(&str, &[&str])] = &[
             // freemilk.skills.usesClaudeSkills switch in its Integrations tab.
             "freemilk",
             "bionic",
+            // Intent reads Claude Code's skills as a compatibility tier.
+            "intent",
         ],
     ),
+    // Intent reads Augment's skills folder as a compatibility tier.
+    ("~/.augment/skills", &["intent"]),
     (
         "~/.codex/skills",
         &[
@@ -1925,6 +1931,63 @@ mod tests {
         ] {
             assert!(!super::shared_readers(path).contains(&"codenomad"));
         }
+    }
+
+    #[test]
+    fn intent_row_is_an_orchestrator_with_verified_surfaces() {
+        use crate::model::AgentRole;
+        let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "intent").collect();
+        assert_eq!(rows.len(), 1, "exactly one intent row");
+        let def = rows[0];
+        assert_eq!(def.name, "Intent");
+        assert_eq!(def.kind, crate::model::AgentKind::Desktop);
+        assert!(def.bins.is_empty());
+        assert_eq!(def.roles, [AgentRole::Orchestrator]);
+        assert_eq!(
+            def.hosts,
+            [
+                "augment",
+                "claude",
+                "cursor",
+                "deepseek-harness",
+                "antigravity-cli",
+                "grok",
+                "codex",
+                "opencode",
+                "pi",
+                "unsloth",
+                "factory",
+            ]
+        );
+        assert!(def.host_sources.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".intent");
+        assert_eq!(def.app, "Intent");
+        assert_eq!(def.linux_app, "Intent");
+        assert!(def.desktop_roots.is_empty());
+        assert!(def.mcp_owned.is_empty());
+        assert!(def.provider_owned.is_empty());
+        assert!(def.hook_owned.is_empty());
+        assert_eq!(def.skill_owned.len(), 1);
+        assert_eq!(def.skill_owned[0].path.raw, "~/.intent/skills");
+        assert_eq!(def.skill_owned[0].owners, ["intent"]);
+        assert_eq!(def.plugin_owned.len(), 1);
+        let plugin = &def.plugin_owned[0];
+        assert_eq!(plugin.path.raw, "~/.intent/plugins.json");
+        assert_eq!(plugin.format, super::PluginFormat::JsonMap);
+        assert_eq!(plugin.keys, ["plugins"]);
+        assert_eq!(plugin.owners, ["intent"]);
+        for hub in ["~/.agents/skills", "~/.claude/skills", "~/.augment/skills"] {
+            assert!(
+                super::shared_readers(hub).contains(&"intent"),
+                "intent is a reader of {hub}"
+            );
+        }
+        let opaque = super::OPAQUE_MCP_SOURCES
+            .iter()
+            .find(|source| source.agent == "intent")
+            .expect("intent has an opaque MCP store");
+        assert_eq!(opaque.path.raw, "intent/.secrets.json");
     }
 
     #[test]

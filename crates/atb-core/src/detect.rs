@@ -2965,4 +2965,118 @@ mod tests {
         });
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Intent is an orchestrator desktop app: `Intent.app` on macOS and
+    /// `Name=Intent` on Linux install it, while `~/.intent` alone stays
+    /// config-only and Windows has no verified bundle or entry signal.
+    #[test]
+    fn intent_desktop_surfaces_are_detected_on_each_platform() {
+        let def = registry::agent("intent").expect("intent is a registry agent");
+
+        // macOS: application bundle Intent.app.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-intent-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        let bundle = apps.join("Intent.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Intent</string></dict>",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("Contents/MacOS/Intent"), "").unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Macos);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("Intent.app"))
+            );
+            assert!(desktop.roots.iter().any(|root| root.path == "~/.intent"));
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: visible desktop entry named Intent.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-intent-linux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            dir.join("intent.desktop"),
+            "[Desktop Entry]\nName=Intent\nExec=intent %U\n",
+        )
+        .unwrap();
+        let catalog = crate::desktop::Catalog::from_dirs([dir.clone()]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &catalog, &apps, Os::Linux);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_eq!(desktop.state, InstallState::Installed);
+            assert!(
+                desktop
+                    .app
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("intent.desktop"))
+            );
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Linux: config-only ~/.intent is not a desktop install.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-intent-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".intent/skills")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &empty, &apps, Os::Linux);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert_ne!(desktop.state, InstallState::Installed);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Windows: no verified bundle or entry signal; ~/.intent stays config-only.
+        let dir =
+            std::env::temp_dir().join(format!("atb-detect-intent-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let apps = dir.join("apps");
+        std::fs::create_dir_all(home.join(".intent")).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        let empty = crate::desktop::Catalog::from_dirs([]);
+        crate::paths::with_home(&home, || {
+            let agent = detect_in(&def, None, &empty, &apps, Os::Windows);
+            assert_eq!(agent.state, InstallState::ConfigOnly);
+            let desktop = agent
+                .surfaces
+                .iter()
+                .find(|surface| surface.surface == Surface::Desktop)
+                .expect("a desktop surface");
+            assert!(desktop.app.is_none());
+            assert_ne!(desktop.state, InstallState::Installed);
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -170,6 +170,9 @@ export const BRAND_PATHS: Record<string, string[]> = {
   openchamber: [
     "M3 2h18a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 2v16h16V4H4zm2 3h8v2H8v6h8v2H6V7z",
   ],
+  // Authored mark for Intent: a four-point spark, from the product's mark;
+  // no vector vendor asset was fetched.
+  intent: ["M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"],
 };
 
 // Harness glyphs from @kenn-io/kit-ui 0.0.1 (Apache-2.0)

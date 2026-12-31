@@ -2587,6 +2587,55 @@ cody.mcpServers {
     }
 
     #[test]
+    fn intent_is_detected_as_an_orchestrator_and_secrets_never_leak() {
+        use crate::model::{HostState, InstallState};
+        let root = fixture_home("intent");
+        std::fs::create_dir_all(root.join(".intent/skills/demo")).expect("the skills dir");
+        std::fs::write(
+            root.join(".intent/skills/demo/SKILL.md"),
+            "---\nname: demo\ndescription: demo skill\n---\n",
+        )
+        .expect("the skill");
+        std::fs::write(
+            root.join(".intent/plugins.json"),
+            r#"{"plugins":{"demo-plugin":{"enabled":true}}}"#,
+        )
+        .expect("the plugin registry");
+        std::fs::create_dir_all(root.join("intent")).expect("the secret store dir");
+        std::fs::write(
+            root.join("intent/.secrets.json"),
+            r#"{"mcp.servers":"{\"demo\":{\"command\":\"npx\",\"env\":{\"TOKEN\":\"intent-secret-token-12345\"}}}"}"#,
+        )
+        .expect("the secret store");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let row = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "intent")
+            .expect("the intent row");
+        assert_eq!(row.roles, [AgentRole::Orchestrator]);
+        assert_eq!(row.state, InstallState::ConfigOnly);
+        let hosts = row.hosts.as_ref().expect("capable hosts");
+        assert_eq!(hosts.len(), 11);
+        assert!(hosts.iter().all(|host| host.state == HostState::Capable));
+        assert!(
+            snap.findings
+                .iter()
+                .all(|finding| !finding.title.contains("Intent")),
+            "no finding for the secret store or the verified sources: {:?}",
+            snap.findings
+        );
+        let serialized = serde_json::to_string(&snap).expect("the snapshot serialises");
+        assert!(
+            !serialized.contains("intent-secret-token-12345"),
+            "a secret reached the snapshot"
+        );
+    }
+
+    #[test]
     fn t3code_host_source_reads_enabled_provider_instances_and_falls_back() {
         use crate::model::HostState;
         let root = fixture_home("t3-hosts");

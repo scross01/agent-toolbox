@@ -5049,4 +5049,69 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Intent (intentapp.dev, SHV Labs; formerly Intent by Augment) is a free
+    // desktop orchestrator that runs other agent harnesses. It has its own
+    // row; `augment` keeps `~/.augment` (Auggie CLI). `~/.intent` is the user
+    // tier: skills at `~/.intent/skills`, plugin folders at
+    // `~/.intent/plugins/<name>/` and the daemon-owned enabled registry at
+    // `~/.intent/plugins.json` (`{plugins: {[name]: {enabled, ...}}}`). Its
+    // other surfaces:
+    // - MCP: `mcp.servers` lives in the secrets file `~/intent/.secrets.json`
+    //   (a 0600 flat JSON secret store), never read; recorded in
+    //   `OPAQUE_MCP_SOURCES` so the count is unknown, never zero.
+    // - providers: the daemon `config.toml` holds only enabled flags, order
+    //   and CLI paths, with no credentials; the hosted agents keep their own
+    //   sign-ins. No provider source.
+    // - hooks: no user-level hook file documented.
+    // Binding: `Intent.app` on macOS and `Name=Intent` on Linux (alpha); the
+    // Windows build has no verified bundle or entry signal, so detection
+    // there is config-only. Hosts are the providers the vendor docs list;
+    // `host_sources` stays empty because no configured-hosts file is read.
+    Harness {
+        id: "intent",
+        name: "Intent",
+        kind: AgentKind::Desktop,
+        bins: &[],
+        roots: &[common(".intent")],
+        app: "Intent",
+        linux_app: "Intent",
+        discontinued: false,
+        roles: &[AgentRole::Orchestrator],
+        hosts: &[
+            "augment",
+            "claude",
+            "cursor",
+            "deepseek-harness",
+            "antigravity-cli",
+            "grok",
+            "codex",
+            "opencode",
+            "pi",
+            "unsloth",
+            "factory",
+        ],
+        host_sources: &[],
+        desktop_roots: &[],
+        vendor_mcp_cli: None,
+        usage_aliases: &[],
+        mcp_owned: &[],
+        skill_owned: &[SkillSource {
+            path: common("~/.intent/skills"),
+            owners: &["intent"],
+            label: "Intent",
+        }],
+        provider_owned: &[],
+        plugin_owned: &[PluginSource {
+            path: common("~/.intent/plugins.json"),
+            format: PluginFormat::JsonMap,
+            keys: &["plugins"],
+            disabled_keys: &[],
+            ignore: &[],
+            manifest: None,
+            default_enabled: None,
+            owners: &["intent"],
+            label: "Intent",
+        }],
+        hook_owned: &[],
+    },
 ];

@@ -2,7 +2,7 @@
 //! databases that hold them instead.
 
 use super::{McpDbKind, McpDbSource, ScanPath};
-use crate::platform::{linux, macos, unix, windows};
+use crate::platform::{common, linux, macos, unix, windows};
 
 /// A global switch that turns every MCP server an agent declares off at once.
 ///
@@ -118,5 +118,13 @@ pub const OPAQUE_MCP_SOURCES: &[OpaqueMcpSource] = &[
         agent: "raycast",
         path: macos("Library/Application Support/com.raycast.macos/main.db"),
         reason: "Raycast keeps MCP servers in an encrypted database Agent Toolbox does not read",
+    },
+    // Intent stores `mcp.servers` in the user's secrets file beside `~/intent`,
+    // a 0600 flat JSON map that also holds tokens. It is a secret store, so it
+    // is never opened; the count is unknown, never zero.
+    OpaqueMcpSource {
+        agent: "intent",
+        path: common("intent/.secrets.json"),
+        reason: "Intent keeps MCP servers in the secrets file ~/intent/.secrets.json, which Agent Toolbox does not read",
     },
 ];

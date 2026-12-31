@@ -90,6 +90,7 @@ export const BRAND_FOR_AGENT: Record<string, string> = {
   bionic: "bionic",
   codenomad: "codenomad",
   openchamber: "openchamber",
+  intent: "intent",
 };
 
 function hash(text: string): number {

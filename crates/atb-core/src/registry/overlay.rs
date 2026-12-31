@@ -1267,7 +1267,7 @@ mod tests {
                 .chain(SHARED_SKILLS.iter().map(skill_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(skills.len(), 86);
+        assert_eq!(skills.len(), 87);
 
         let providers = assemble_providers();
         assert_eq!(
@@ -1288,7 +1288,7 @@ mod tests {
                 .chain(SHARED_PLUGINS.iter().map(plugin_key))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(plugins.len(), 45);
+        assert_eq!(plugins.len(), 46);
 
         let hooks = assemble_hooks();
         assert_eq!(
