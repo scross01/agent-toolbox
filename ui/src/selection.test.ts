@@ -14,6 +14,7 @@ const snapshot: Snapshot = {
     agents_installed: 1,
     agents_cli: 1,
     agents_desktop: 0,
+    agents_orchestrators: 0,
     mcp_servers: 1,
     mcp_declarations: 1,
     model_providers: 1,

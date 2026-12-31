@@ -17,7 +17,10 @@
 //! own `claude_desktop_config.json`).
 
 use crate::desktop;
-use crate::model::{Agent, AgentKind, InstallState, RootInfo, Surface, SurfaceState, UsageState};
+use crate::model::{
+    Agent, AgentKind, AgentRole, CountColumn, HostState, HostedAgent, InstallState, RootInfo,
+    Surface, SurfaceState, UsageState,
+};
 use crate::paths;
 use crate::platform::{self, Os, ScanPath};
 use crate::registry::{self, Harness};
@@ -213,11 +216,53 @@ fn detect_in(
 
     let usage_entry = usage.and_then(|usage| usage.by_agent.get(agent.id));
 
+    let roles = agent.roles.to_vec();
+    let is_orchestrator = roles.contains(&AgentRole::Orchestrator);
+    let hosts = if is_orchestrator {
+        Some(
+            agent
+                .hosts
+                .iter()
+                .map(|id| HostedAgent {
+                    agent: (*id).to_string(),
+                    state: HostState::Capable,
+                    source: None,
+                })
+                .collect(),
+        )
+    } else {
+        None
+    };
+    let no_own_counts = if is_orchestrator {
+        let mut columns = Vec::new();
+        if agent.mcp_owned.is_empty() {
+            columns.push(CountColumn::Mcp);
+        }
+        if agent.skill_owned.is_empty() {
+            columns.push(CountColumn::Skills);
+        }
+        if agent.provider_owned.is_empty() {
+            columns.push(CountColumn::Providers);
+        }
+        if agent.plugin_owned.is_empty() {
+            columns.push(CountColumn::Plugins);
+        }
+        if agent.hook_owned.is_empty() {
+            columns.push(CountColumn::Hooks);
+        }
+        columns
+    } else {
+        Vec::new()
+    };
+
     Agent {
         id: agent.id.to_string(),
         name: agent.name.to_string(),
         kind: agent.kind,
         discontinued: registry::discontinued(agent.id),
+        roles,
+        hosts,
+        no_own_counts,
         state,
         binary: primary_binary,
         roots,
@@ -1372,6 +1417,9 @@ mod tests {
             name: "X".into(),
             kind: AgentKind::Cli,
             discontinued,
+            roles: vec![AgentRole::Harness],
+            hosts: None,
+            no_own_counts: Vec::new(),
             state: InstallState::NotFound,
             binary: None,
             roots: vec![root(root_exists)],

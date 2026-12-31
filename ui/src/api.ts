@@ -134,6 +134,7 @@ export function emptySnapshot(): Snapshot {
       agents_installed: 0,
       agents_cli: 0,
       agents_desktop: 0,
+      agents_orchestrators: 0,
       mcp_servers: 0,
       mcp_declarations: 0,
       model_providers: 0,

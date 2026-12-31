@@ -45,12 +45,37 @@ export interface RootInfo {
   label: string;
 }
 
+export type AgentRole = "harness" | "orchestrator";
+
+export type HostState = "configured" | "capable";
+
+/** One agent harness an orchestrator runs. */
+export interface HostedAgent {
+  /** Registry id of the hosted harness, e.g. `opencode`. */
+  agent: string;
+  state: HostState;
+  /** File and optional line that names it; `configured` only. */
+  source?: { file: string; line?: number; path?: string };
+}
+
+/** A count column an orchestrator has no own list for. */
+export type CountColumn = "mcp" | "skills" | "providers" | "plugins" | "hooks";
+
 export interface Agent {
   id: string;
   name: string;
   kind: AgentKind;
   /** A retired product: listed only while leftover configuration exists. */
   discontinued?: boolean;
+  /** A row holds a harness role, an orchestrator role, or both. */
+  roles?: AgentRole[];
+  /**
+   * Hosted harnesses this orchestrator runs. Absent for non-orchestrators and
+   * for an orchestrator whose host source could not be read (unknown).
+   */
+  hosts?: HostedAgent[] | null;
+  /** Columns where an orchestrator owns no list: show `—`, not `0`. */
+  no_own_counts?: CountColumn[];
   state: InstallState;
   binary?: string;
   roots: RootInfo[];
@@ -400,6 +425,8 @@ export interface Counters {
   agents_installed: number;
   agents_cli: number;
   agents_desktop: number;
+  /** Rows that hold the orchestrator role, pure or dual. */
+  agents_orchestrators: number;
   mcp_servers: number;
   mcp_declarations: number;
   /** Distinct model providers, by normalised endpoint. */

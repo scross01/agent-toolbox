@@ -9,8 +9,9 @@ use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
-    Agent, Counters, Finding, FindingCategory, FindingKind, FindingTarget, IgnoredFinding,
-    InstallState, Probe, ProbeResult, Provenance, Severity, Snapshot, Surface, UsageState,
+    Agent, AgentRole, Counters, Finding, FindingCategory, FindingKind, FindingTarget,
+    IgnoredFinding, InstallState, Probe, ProbeResult, Provenance, Severity, Snapshot, Surface,
+    UsageState,
 };
 use crate::paths;
 use crate::providers::ProviderReadout;
@@ -216,6 +217,15 @@ fn read_parts(
     )
 }
 
+/// An installed harness with zero recorded sessions is worth a note. An
+/// orchestrator's sessions are recorded under the hosted harnesses it launches,
+/// so its own zero is not evidence of disuse.
+fn unused_candidate(agent: &Agent) -> bool {
+    agent.state == InstallState::Installed
+        && agent.sessions == Some(0)
+        && !agent.roles.contains(&AgentRole::Orchestrator)
+}
+
 /// Fold the readers' output into the snapshot: detection, then assembly. One
 /// function for both entry points, so the live and the ready path cannot
 /// diverge on a usage-dependent finding.
@@ -371,7 +381,7 @@ fn assemble(
 
     if matches!(usage.as_ref(), Some(usage) if usage.available) {
         for agent in agents.iter() {
-            if agent.state == InstallState::Installed && agent.sessions == Some(0) {
+            if unused_candidate(agent) {
                 findings.push(
                     Finding::new(
                         FindingCategory::Agent,
@@ -472,6 +482,10 @@ fn assemble(
                 })
             })
             .count(),
+        agents_orchestrators: agents
+            .iter()
+            .filter(|a| a.roles.contains(&AgentRole::Orchestrator))
+            .count(),
         mcp_servers: {
             let mut ids: Vec<&str> = mcp_readout.servers.iter().map(|s| s.id.as_str()).collect();
             ids.sort_unstable();
@@ -561,6 +575,9 @@ mod tests {
             name: id.into(),
             kind: AgentKind::Cli,
             discontinued: false,
+            roles: vec![AgentRole::Harness],
+            hosts: None,
+            no_own_counts: Vec::new(),
             state,
             binary: None,
             roots: Vec::new(),
@@ -2473,5 +2490,62 @@ cody.mcpServers {
         assert_eq!(user.owners, ["lmstudio"]);
         assert!(user.agents.iter().any(|agent| agent == "bionic"));
         assert!(!user.disabled_in.iter().any(|agent| agent == "bionic"));
+    }
+
+    #[test]
+    fn an_orchestrator_is_never_reported_unused() {
+        let mut harness = agent("x", InstallState::Installed);
+        harness.sessions = Some(0);
+        assert!(unused_candidate(&harness));
+        harness.roles.push(AgentRole::Orchestrator);
+        assert!(!unused_candidate(&harness));
+        assert!(!unused_candidate(&agent("y", InstallState::ConfigOnly)));
+    }
+
+    #[test]
+    fn an_overlay_orchestrator_gets_capable_hosts_no_own_counts_and_the_counter() {
+        use crate::model::{CountColumn, HostState};
+        let root = fixture_home("orchestrator");
+        std::fs::create_dir_all(root.join(".my-orch")).expect("the orchestrator root");
+        std::fs::create_dir_all(root.join(".config/agent-toolbox"))
+            .expect("the registry directory");
+        std::fs::write(
+            root.join(".config/agent-toolbox/registry.toml"),
+            r#"[[agents]]
+id = "my-orch"
+name = "My Orchestrator"
+roots = ["~/.my-orch"]
+roles = ["orchestrator"]
+hosts = ["opencode"]
+"#,
+        )
+        .expect("the overlay");
+
+        let snap = scan_in(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let orch = snap
+            .agents
+            .iter()
+            .find(|agent| agent.id == "my-orch")
+            .expect("the overlay orchestrator");
+        assert_eq!(orch.roles, [AgentRole::Orchestrator]);
+        let hosts = orch.hosts.as_ref().expect("capable hosts");
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].agent, "opencode");
+        assert_eq!(hosts[0].state, HostState::Capable);
+        assert!(hosts[0].source.is_none());
+        assert_eq!(
+            orch.no_own_counts,
+            [
+                CountColumn::Mcp,
+                CountColumn::Skills,
+                CountColumn::Providers,
+                CountColumn::Plugins,
+                CountColumn::Hooks
+            ]
+        );
+        assert_eq!(snap.counters.agents_orchestrators, 1);
+        assert_eq!(snap.counters.agents, snap.agents.len());
     }
 }

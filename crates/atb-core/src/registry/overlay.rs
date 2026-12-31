@@ -26,6 +26,8 @@
 //! roots = ["~/.my-agent"] # configuration directories under $HOME
 //! app = "My Agent"        # optional macOS bundle name
 //! linux_app = ""          # optional Linux desktop entry Name=
+//! roles = ["harness", "orchestrator"] # optional; harness | orchestrator
+//! hosts = ["opencode"]    # optional capability hosts; must name registry rows
 //!
 //! [[mcp]]
 //! path = "~/.my-agent/mcp.json"
@@ -77,7 +79,7 @@ use super::{
     HARNESSES, Harness, HookFormat, HookSource, McpFormat, McpSource, PluginFormat, PluginSource,
     ProviderSource, SkillSource,
 };
-use crate::model::AgentKind;
+use crate::model::{AgentKind, AgentRole};
 use crate::platform::{self, ALL};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -249,6 +251,10 @@ struct OverlayAgent {
     roots: Vec<String>,
     app: Option<String>,
     linux_app: Option<String>,
+    roles: Option<Vec<AgentRole>>,
+    hosts: Vec<String>,
+    /// The `[[agents]]` header's line, kept so `apply` can name it.
+    line: Option<usize>,
 }
 
 struct OverlayMcp {
@@ -415,6 +421,41 @@ fn parse(text: &str) -> Parsed {
                 ),
             }
         }
+        if table.contains_key("host_sources") || table.contains_key("host_source") {
+            refuse(
+                &mut problems,
+                text,
+                ("agents", index),
+                format!("[[agents]] `{id}`: host source readers are built-in only"),
+            );
+            continue;
+        }
+        let mut roles = None;
+        if table.contains_key("roles") {
+            let raw = strings(table, "roles");
+            let mut parsed: Vec<AgentRole> = Vec::new();
+            let mut ok = !raw.is_empty();
+            for word in &raw {
+                match role_of(word) {
+                    Some(role) => {
+                        if !parsed.contains(&role) {
+                            parsed.push(role);
+                        }
+                    }
+                    None => ok = false,
+                }
+            }
+            if !ok {
+                refuse(
+                    &mut problems,
+                    text,
+                    ("agents", index),
+                    format!("[[agents]] `{id}`: `roles` takes `harness` and/or `orchestrator`"),
+                );
+                continue;
+            }
+            roles = Some(parsed);
+        }
         overlay.agents.push(OverlayAgent {
             id,
             name,
@@ -423,6 +464,9 @@ fn parse(text: &str) -> Parsed {
             roots,
             app: string(table, "app").filter(|value| !value.is_empty()),
             linux_app: string(table, "linux_app").filter(|value| !value.is_empty()),
+            roles,
+            hosts: strings(table, "hosts"),
+            line: table_line(text, "agents", index),
         });
     }
 
@@ -645,15 +689,37 @@ fn parse(text: &str) -> Parsed {
 }
 
 fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem>) -> Merged {
+    // A host id may name a built-in row or one this same file adds; an
+    // unknown id refuses the entry whole, never a silent drop.
+    let candidates: BTreeSet<String> = merged
+        .agents
+        .iter()
+        .map(|agent| agent.id.to_string())
+        .chain(overlay.agents.iter().map(|agent| agent.id.clone()))
+        .collect();
     for agent in overlay.agents {
+        if let Some(bad) = agent.hosts.iter().find(|host| !candidates.contains(*host)) {
+            problems.push(OverlayProblem {
+                kind: ProblemKind::EntryRefused,
+                line: agent.line,
+                message: format!("[[agents]] `{}`: `{bad}` is not a registry row", agent.id),
+            });
+            continue;
+        }
         match merged.agents.iter_mut().find(|row| row.id == agent.id) {
             // A correction: the name is replaced, the bins and roots are added.
             // The surfaces stay the built-in ones; an overlay does not turn a
-            // CLI into a desktop app.
+            // CLI into a desktop app. `roles` replaces the built-in roles; `hosts`
+            // is appended to the built-in capability list. Host source readers
+            // never come from the overlay.
             Some(row) => {
                 row.name = leak(&agent.name);
                 row.bins = append(row.bins, agent.bins);
                 row.roots = append_paths(row.roots, agent.roots);
+                if let Some(roles) = agent.roles {
+                    row.roles = leak_roles(roles);
+                }
+                row.hosts = append(row.hosts, agent.hosts);
             }
             None => merged.agents.push(Harness {
                 id: leak(&agent.id),
@@ -664,6 +730,9 @@ fn apply(mut merged: Merged, overlay: Overlay, problems: &mut Vec<OverlayProblem
                 app: leak(&agent.app.unwrap_or_default()),
                 linux_app: leak(&agent.linux_app.unwrap_or_default()),
                 discontinued: false,
+                roles: agent.roles.map(leak_roles).unwrap_or(&[AgentRole::Harness]),
+                hosts: leak_list(agent.hosts),
+                host_sources: &[],
                 desktop_roots: &[],
                 vendor_mcp_cli: None,
                 usage_aliases: &[],
@@ -915,6 +984,10 @@ fn leak_list_refs(values: Vec<&'static str>) -> &'static [&'static str] {
     values.leak()
 }
 
+fn leak_roles(values: Vec<AgentRole>) -> &'static [AgentRole] {
+    Box::leak(values.into_boxed_slice())
+}
+
 fn common(raw: &'static str) -> platform::ScanPath {
     platform::ScanPath { raw, os: &ALL }
 }
@@ -925,6 +998,14 @@ fn leak(value: &str) -> &'static str {
 
 // The schema is deliberately small: a field this build does not know is
 // ignored, so a file written for a later build still adds what it can.
+
+fn role_of(raw: &str) -> Option<AgentRole> {
+    match raw.trim() {
+        "harness" => Some(AgentRole::Harness),
+        "orchestrator" => Some(AgentRole::Orchestrator),
+        _ => None,
+    }
+}
 
 fn is_id(id: &str) -> bool {
     !id.is_empty()
@@ -1339,6 +1420,98 @@ owners = ["nobody"]
                 .any(|source| source.path.raw == "~/.demo/other.json"),
             "a source with an unknown owner is dropped"
         );
+    }
+
+    #[test]
+    fn an_overlay_sets_roles_and_capability_hosts() {
+        let merged = with_overlay(
+            "roles",
+            r#"
+[[agents]]
+id = "my-orch"
+name = "My Orchestrator"
+roots = ["~/.my-orch"]
+roles = ["orchestrator"]
+hosts = ["opencode"]
+"#,
+        );
+        assert!(merged.problems.is_empty(), "{:?}", merged.problems);
+        let row = merged
+            .agents
+            .iter()
+            .find(|agent| agent.id == "my-orch")
+            .expect("the overlay orchestrator");
+        assert_eq!(row.roles, [AgentRole::Orchestrator]);
+        assert_eq!(row.hosts, ["opencode"]);
+        assert!(row.host_sources.is_empty());
+
+        // A new row without roles is a harness.
+        let plain = with_overlay(
+            "plain",
+            "[[agents]]\nid = \"plain\"\nname = \"Plain\"\nroots = [\"~/.plain\"]\n",
+        );
+        let row = plain
+            .agents
+            .iter()
+            .find(|agent| agent.id == "plain")
+            .expect("the plain row");
+        assert_eq!(row.roles, [AgentRole::Harness]);
+        assert!(row.hosts.is_empty());
+
+        // A built-in override replaces roles and appends hosts.
+        let extended = with_overlay(
+            "extend-roles",
+            r#"
+[[agents]]
+id = "t3code"
+name = "T3 Code"
+roles = ["harness", "orchestrator"]
+hosts = ["opencode"]
+"#,
+        );
+        let row = extended
+            .agents
+            .iter()
+            .find(|agent| agent.id == "t3code")
+            .expect("the built-in row");
+        assert_eq!(row.roles, [AgentRole::Harness, AgentRole::Orchestrator]);
+        assert_eq!(row.hosts, ["opencode"]);
+    }
+
+    #[test]
+    fn bad_overlay_roles_hosts_and_host_sources_are_refused() {
+        for (tag, body, needle) in [
+            (
+                "bad-role",
+                "[[agents]]\nid = \"a\"\nname = \"A\"\nroles = [\"host\"]\n",
+                "roles",
+            ),
+            (
+                "empty-role",
+                "[[agents]]\nid = \"a\"\nname = \"A\"\nroles = []\n",
+                "roles",
+            ),
+            (
+                "bad-host",
+                "[[agents]]\nid = \"a\"\nname = \"A\"\nroles = [\"orchestrator\"]\nhosts = [\"nope\"]\n",
+                "not a registry row",
+            ),
+            (
+                "host-source",
+                "[[agents]]\nid = \"a\"\nname = \"A\"\nhost_sources = [\"x\"]\n",
+                "built-in only",
+            ),
+        ] {
+            let merged = with_overlay(tag, body);
+            assert!(
+                merged
+                    .problems
+                    .iter()
+                    .any(|problem| problem.message.contains(needle)),
+                "{tag}: {:?}",
+                merged.problems
+            );
+        }
     }
 
     #[test]

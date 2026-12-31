@@ -125,6 +125,80 @@ pub enum AgentKind {
     IdeExtension,
 }
 
+/// What a product does with agent work. A row can hold one role or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRole {
+    /// Calls model providers directly.
+    Harness,
+    /// Runs other agent harnesses.
+    Orchestrator,
+}
+
+impl AgentRole {
+    pub fn label(self) -> &'static str {
+        match self {
+            AgentRole::Harness => "harness",
+            AgentRole::Orchestrator => "orchestrator",
+        }
+    }
+}
+
+/// How a hosted agent harness relation is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostState {
+    /// The orchestrator's own config or state names this harness (source set).
+    Configured,
+    /// Vendor docs say it can run this harness; no local config evidence.
+    Capable,
+}
+
+/// One agent harness an orchestrator runs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostedAgent {
+    /// Registry id of the hosted harness, e.g. `opencode`.
+    pub agent: String,
+    pub state: HostState,
+    /// File (and line where one exists) that names the harness; `Configured` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Provenance>,
+}
+
+/// One built-in reader that turns an orchestrator's own file or state into
+/// configured hosted agents. Built-in only; the overlay never declares one.
+#[derive(Debug, Clone, Copy)]
+pub struct HostSource {
+    pub path: crate::platform::ScanPath,
+    pub format: HostFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostFormat {
+    /// Conductor `conductor.db` `harness_accounts.harness`.
+    HarnessAccounts,
+    /// T3 Code `settings.json` `providerInstances` keys.
+    ProviderInstances,
+    /// Paseo `config.json` `agents.providers` keys.
+    AgentProviders,
+}
+
+/// A count column an orchestrator has no own list for: hosted harnesses keep
+/// their own. The core decides this; the UI prints `—`, never `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountColumn {
+    Mcp,
+    Skills,
+    Providers,
+    Plugins,
+    Hooks,
+}
+
+fn default_roles() -> Vec<AgentRole> {
+    vec![AgentRole::Harness]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InstallState {
@@ -243,6 +317,16 @@ pub struct Agent {
     /// it still exists, so a row always names something on this machine.
     #[serde(default)]
     pub discontinued: bool,
+    /// Roles this row holds: harness, orchestrator, or both.
+    #[serde(default = "default_roles")]
+    pub roles: Vec<AgentRole>,
+    /// Hosted harnesses this orchestrator runs. `None` when the row is not an
+    /// orchestrator, or when a host source exists but could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosts: Option<Vec<HostedAgent>>,
+    /// Columns an orchestrator has no own list for. Empty for harness-only rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_own_counts: Vec<CountColumn>,
     pub state: InstallState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
@@ -819,6 +903,9 @@ pub struct Counters {
     /// `agents_installed` counts the union, so a vendor shipping both counts once.
     pub agents_cli: usize,
     pub agents_desktop: usize,
+    /// Rows that hold the orchestrator role, pure or dual.
+    #[serde(default)]
+    pub agents_orchestrators: usize,
     /// Distinct server identities, not distinct names or one row per reading
     /// agent: two aliases of one endpoint count once.
     pub mcp_servers: usize,

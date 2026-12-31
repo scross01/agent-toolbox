@@ -204,6 +204,9 @@ export function demoSnapshot(): Snapshot {
     agents_installed: installed.length,
     agents_cli: surfaceCount("cli"),
     agents_desktop: surfaceCount("desktop"),
+    agents_orchestrators: rows.agents.filter((agent) =>
+      (agent.roles ?? ["harness"]).includes("orchestrator"),
+    ).length,
     mcp_servers: new Set(rows.mcp.map((server) => server.id)).size,
     mcp_declarations: rows.mcp.length,
     model_providers: providers.length,

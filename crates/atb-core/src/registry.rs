@@ -1834,6 +1834,24 @@ mod tests {
     }
 
     #[test]
+    fn every_row_has_a_role_and_known_host_ids() {
+        use crate::model::AgentRole;
+        let ids: std::collections::BTreeSet<&str> = HARNESSES.iter().map(|h| h.id).collect();
+        for h in HARNESSES {
+            assert!(!h.roles.is_empty(), "{} has no role", h.id);
+            assert!(
+                h.roles.contains(&AgentRole::Harness) || h.roles.contains(&AgentRole::Orchestrator),
+                "{} has an unknown role",
+                h.id
+            );
+            for host in h.hosts {
+                assert!(ids.contains(host), "{} names unknown host {host}", h.id);
+                assert_ne!(*host, h.id, "{} hosts itself", h.id);
+            }
+        }
+    }
+
+    #[test]
     fn paseo_row_declares_config_plugins_and_no_shared_skill_readers() {
         let rows: Vec<&super::Harness> = HARNESSES.iter().filter(|h| h.id == "paseo").collect();
         assert_eq!(rows.len(), 1, "exactly one paseo row");
