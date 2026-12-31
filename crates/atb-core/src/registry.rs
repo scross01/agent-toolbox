@@ -2432,6 +2432,7 @@ mod tests {
                 "gptme",
                 "jan",
                 "kilo",
+                "kimi",
                 "lmstudio",
                 "mimocode",
                 "openchamber",
@@ -3453,5 +3454,251 @@ mod tests {
         // neither may be guessed onto a neighbour.
         assert_eq!(usage_agent_id("visualstudio-copilot"), None);
         assert_eq!(usage_agent_id("deepseek-tui"), None);
+    }
+
+    /// Interpreter (Interpreter Workstation) is the desktop surface of the
+    /// `openinterpreter` row; the app shares ~/.openinterpreter with the CLI.
+    #[test]
+    fn interpreter_desktop_app_is_declared_on_the_openinterpreter_row() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "openinterpreter")
+            .collect();
+        assert_eq!(
+            rows.len(),
+            1,
+            "one openinterpreter row, no separate app row"
+        );
+        let def = rows[0];
+        assert_eq!(def.name, "Open Interpreter");
+        assert_eq!(def.kind, crate::model::AgentKind::Cli);
+        assert_eq!(def.app, "Interpreter");
+        assert_eq!(def.linux_app, "Interpreter");
+        assert!(
+            !HARNESSES
+                .iter()
+                .any(|def| def.id == "openinterpreter-desktop")
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|def| def.app == "Interpreter")
+                .count(),
+            1
+        );
+        assert_eq!(
+            HARNESSES
+                .iter()
+                .filter(|def| def.linux_app == "Interpreter")
+                .count(),
+            1
+        );
+
+        assert_eq!(def.roots.len(), 1, "one shared config root");
+        let shared = &def.roots[0];
+        assert_eq!(shared.raw, ".openinterpreter");
+        for os in [Os::Macos, Os::Linux, Os::Windows] {
+            assert!(shared.applies_to(os));
+        }
+        assert!(super::desktop_roots("openinterpreter").is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.openinterpreter/config.toml");
+        assert_eq!(source.key, "mcp_servers");
+        assert_eq!(source.owners, ["openinterpreter"]);
+    }
+
+    /// Cursor was renamed Grok Build on 30 November 2026. The row keeps its
+    /// stable id, displays as Grok Build Desktop and owns the desktop app and
+    /// the shared ~/.cursor configuration; the grok row stays the TUI.
+    #[test]
+    fn cursor_row_declares_the_grok_build_desktop_app() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "cursor").collect();
+        assert_eq!(rows.len(), 1, "one cursor row");
+        let def = rows[0];
+        assert_eq!(def.name, "Grok Build Desktop");
+        assert_eq!(def.app, "Grok Build");
+        assert_eq!(def.linux_app, "Grok Build");
+        assert_eq!(def.usage_aliases, [("cursor-ide", "cursor")]);
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".cursor");
+        assert!(super::desktop_roots("cursor").is_empty());
+
+        let grok: Vec<_> = HARNESSES.iter().filter(|def| def.id == "grok").collect();
+        assert_eq!(grok.len(), 1, "one grok row");
+        assert!(grok[0].app.is_empty());
+        assert!(grok[0].linux_app.is_empty());
+        assert!(
+            !grok[0]
+                .mcp_owned
+                .iter()
+                .any(|source| source.path.raw.contains(".cursor")),
+            "the grok row declares no MCP source on ~/.cursor"
+        );
+    }
+
+    /// The DeepSeek Harness desktop app is the desktop surface of the
+    /// `deepseek-harness` row and shares ~/.dsh with the dsh CLI.
+    #[test]
+    fn deepseek_harness_desktop_app_is_declared_on_its_row() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "deepseek-harness")
+            .collect();
+        assert_eq!(rows.len(), 1, "one deepseek-harness row");
+        let def = rows[0];
+        assert_eq!(def.name, "DeepSeek Harness");
+        assert_eq!(def.app, "DeepSeek Harness");
+        assert_eq!(def.linux_app, "DeepSeek Harness");
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".dsh");
+        assert!(super::desktop_roots("deepseek-harness").is_empty());
+        assert!(def.mcp_owned.is_empty());
+        assert!(def.skill_owned.is_empty());
+        assert_eq!(def.provider_owned.len(), 1);
+        assert_eq!(def.provider_owned[0].path.raw, "~/.dsh/settings.yaml");
+    }
+
+    /// Jcode Desktop is the desktop surface of the `jcode` row and reads the
+    /// shared ~/.jcode configuration; no app-only root is documented.
+    #[test]
+    fn jcode_desktop_app_is_declared_on_the_jcode_row() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "jcode").collect();
+        assert_eq!(rows.len(), 1, "one jcode row");
+        let def = rows[0];
+        assert_eq!(def.name, "Jcode");
+        assert_eq!(def.app, "Jcode");
+        assert_eq!(def.linux_app, "Jcode");
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".jcode");
+        assert!(super::desktop_roots("jcode").is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.jcode/mcp.json");
+        assert_eq!(source.key, "mcpServers");
+        assert_eq!(source.owners, ["jcode"]);
+    }
+
+    /// Tencent renamed CodeBuddy to WorkBuddy Code on 16 December 2026. The
+    /// row keeps id `codebuddy`, declares the international IDE app and keeps
+    /// the three shared ~/.codebuddy MCP sources.
+    #[test]
+    fn workbuddy_code_row_declares_the_ide_app() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "codebuddy")
+            .collect();
+        assert_eq!(rows.len(), 1, "one codebuddy row");
+        let def = rows[0];
+        assert_eq!(def.name, "WorkBuddy Code");
+        assert_eq!(def.app, "WorkBuddy Code");
+        assert_eq!(def.linux_app, "WorkBuddy Code");
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".codebuddy");
+        assert!(super::desktop_roots("codebuddy").is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 3);
+        assert_eq!(def.mcp_owned[0].path.raw, "~/.codebuddy/.mcp.json");
+        assert_eq!(def.mcp_owned[1].path.raw, "~/.codebuddy/mcp.json");
+        assert_eq!(def.mcp_owned[2].path.raw, "~/.codebuddy.json");
+        for source in def.mcp_owned {
+            assert!(
+                source.label.starts_with("WorkBuddy Code"),
+                "label renamed: {}",
+                source.label
+            );
+        }
+        for source in def.skill_owned {
+            assert!(source.label.starts_with("WorkBuddy Code"));
+        }
+    }
+
+    /// Kimi Code Desktop is the desktop surface of the `kimi` row and shares
+    /// ~/.kimi-code with the CLI. Its app-only UI state roots are macOS and
+    /// Windows only.
+    #[test]
+    fn kimi_code_desktop_is_declared_on_the_kimi_row() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "kimi").collect();
+        assert_eq!(rows.len(), 1, "one kimi row");
+        let def = rows[0];
+        assert_eq!(def.name, "Kimi");
+        assert_eq!(def.app, "Kimi Code");
+        assert_eq!(def.linux_app, "Kimi Code");
+        assert_eq!(def.roots.len(), 2);
+        assert_eq!(def.roots[0].raw, ".kimi");
+        assert_eq!(def.roots[1].raw, ".kimi-code");
+        assert_eq!(def.mcp_owned.len(), 2);
+
+        let desktop = super::desktop_roots("kimi");
+        assert_eq!(desktop.len(), 2);
+        let expected = [
+            (Os::Macos, "Library/Application Support/kimi-code-app"),
+            (Os::Windows, "AppData/Roaming/kimi-code-app"),
+        ];
+        for (os, raw) in expected {
+            let spec = desktop
+                .iter()
+                .find(|spec| spec.raw == raw)
+                .unwrap_or_else(|| panic!("missing kimi desktop root for {}", os.label()));
+            assert!(spec.applies_to(os));
+            assert!(
+                !def.roots.iter().any(|root| root.raw == raw),
+                "{raw} belongs only to the desktop surface"
+            );
+        }
+        assert!(
+            !desktop.iter().any(|root| root.applies_to(Os::Linux)),
+            "no Linux app-only root is documented"
+        );
+    }
+
+    /// Poolside Assistant for desktop is a macOS app on the `poolside` row and
+    /// shares ~/.config/poolside with the CLI.
+    #[test]
+    fn poolside_desktop_app_is_declared_on_the_poolside_row() {
+        let rows: Vec<_> = HARNESSES
+            .iter()
+            .filter(|def| def.id == "poolside")
+            .collect();
+        assert_eq!(rows.len(), 1, "one poolside row");
+        let def = rows[0];
+        assert_eq!(def.name, "Poolside");
+        assert_eq!(def.app, "Poolside");
+        assert!(def.linux_app.is_empty());
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".config/poolside");
+        assert!(def.roots[0].applies_to(Os::Macos));
+        assert!(def.roots[0].applies_to(Os::Linux));
+        assert!(!def.roots[0].applies_to(Os::Windows));
+        assert!(super::desktop_roots("poolside").is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.config/poolside/settings.yaml");
+        assert_eq!(source.key, "mcp_servers");
+        assert_eq!(source.owners, ["poolside"]);
+    }
+
+    /// Qwen Code Desktop is the desktop surface of the `qwen` row and shares
+    /// ~/.qwen with the CLI.
+    #[test]
+    fn qwen_code_desktop_is_declared_on_the_qwen_row() {
+        let rows: Vec<_> = HARNESSES.iter().filter(|def| def.id == "qwen").collect();
+        assert_eq!(rows.len(), 1, "one qwen row");
+        let def = rows[0];
+        assert_eq!(def.name, "Qwen Code");
+        assert_eq!(def.app, "Qwen Code Desktop");
+        assert_eq!(def.linux_app, "Qwen Code Desktop");
+        assert_eq!(def.roots.len(), 1);
+        assert_eq!(def.roots[0].raw, ".qwen");
+        assert!(super::desktop_roots("qwen").is_empty());
+
+        assert_eq!(def.mcp_owned.len(), 1);
+        let source = &def.mcp_owned[0];
+        assert_eq!(source.path.raw, "~/.qwen/settings.json");
+        assert_eq!(source.key, "mcpServers");
+        assert_eq!(source.owners, ["qwen"]);
     }
 }

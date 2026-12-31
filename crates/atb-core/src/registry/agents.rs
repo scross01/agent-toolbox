@@ -694,13 +694,17 @@ pub const HARNESSES: &[Harness] = &[
             label: "Vibe",
         }],
     },
+    // Poolside Assistant for desktop is a macOS app installed as Poolside.app.
+    // It shares ~/.config/poolside with the CLI and updates its own copy of
+    // Poolside Agent. No Linux or Windows desktop build is shipped, so
+    // `linux_app` stays empty.
     Harness {
         id: "poolside",
         name: "Poolside",
         kind: AgentKind::Cli,
         bins: &["pool"],
         roots: &[unix(".config/poolside")],
-        app: "",
+        app: "Poolside",
         linux_app: "",
         discontinued: false,
         roles: HARNESS_ONLY,
@@ -911,14 +915,18 @@ pub const HARNESSES: &[Harness] = &[
             },
         ],
     },
+    // Qwen Code Desktop is a Tauri app (`com.alibaba.qwen-code`) with bundle
+    // targets app/dmg/nsis/appimage/deb. It shares ~/.qwen with the CLI, and
+    // both the macOS bundle and the Linux entry follow `productName`.
+    // `desktop-state.json` is UI state and is not declared.
     Harness {
         id: "qwen",
         name: "Qwen Code",
         kind: AgentKind::Cli,
         bins: &["qwen"],
         roots: &[common(".qwen")],
-        app: "",
-        linux_app: "",
+        app: "Qwen Code Desktop",
+        linux_app: "Qwen Code Desktop",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
@@ -1199,14 +1207,20 @@ pub const HARNESSES: &[Harness] = &[
             label: "Augment",
         }],
     },
+    // Cursor was renamed Grok Build on 30 November 2026. The desktop app is
+    // `Grok Build.app` on macOS and `Name=Grok Build` on Linux (package still
+    // `cursor`); data and config stay under `~/.cursor` and
+    // `Library/Application Support/Cursor`. The shell command is `grok-build`;
+    // the `grok` row owns the terminal TUI and `~/.grok`. A `Cursor.app` left
+    // by an in-place update is not matched by the single `app` signal.
     Harness {
         id: "cursor",
-        name: "Cursor",
+        name: "Grok Build Desktop",
         kind: AgentKind::Cli,
         bins: &["cursor-agent"],
         roots: &[common(".cursor")],
-        app: "Cursor",
-        linux_app: "",
+        app: "Grok Build",
+        linux_app: "Grok Build",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
@@ -1548,19 +1562,25 @@ pub const HARNESSES: &[Harness] = &[
         plugin_owned: &[],
         hook_owned: &[],
     },
+    // Kimi Code Desktop (Electron) shares ~/.kimi-code with the CLI. Its macOS
+    // bundle is `Kimi Code.app` and its Linux entry is `Name=Kimi Code`; the
+    // app-only UI state roots are macOS and Windows only (vendor docs).
     Harness {
         id: "kimi",
         name: "Kimi",
         kind: AgentKind::Cli,
         bins: &["kimi"],
         roots: &[common(".kimi"), common(".kimi-code")],
-        app: "",
-        linux_app: "",
+        app: "Kimi Code",
+        linux_app: "Kimi Code",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
         host_sources: &[],
-        desktop_roots: &[],
+        desktop_roots: &[
+            macos("Library/Application Support/kimi-code-app"),
+            windows("AppData/Roaming/kimi-code-app"),
+        ],
         vendor_mcp_cli: None,
         usage_aliases: &[],
         mcp_owned: &[
@@ -2749,14 +2769,20 @@ pub const HARNESSES: &[Harness] = &[
             label: "Qoder",
         }],
     },
+    // Tencent renamed CodeBuddy to WorkBuddy Code on 16 December 2026; the ID
+    // stays `codebuddy`. The international IDE installs `WorkBuddy Code.app`
+    // and `Name=WorkBuddy Code` and shares `~/.codebuddy` (at least
+    // `models.json`). The CN edition (`WorkBuddy Code CN`, `~/.codebuddycn`),
+    // older `CodeBuddy.app` bundles and the separate WorkBuddy AI app are not
+    // declared.
     Harness {
         id: "codebuddy",
-        name: "CodeBuddy",
+        name: "WorkBuddy Code",
         kind: AgentKind::Cli,
         bins: &["codebuddy"],
         roots: &[common(".codebuddy")],
-        app: "",
-        linux_app: "",
+        app: "WorkBuddy Code",
+        linux_app: "WorkBuddy Code",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
@@ -2772,14 +2798,14 @@ pub const HARNESSES: &[Harness] = &[
                 format: McpFormat::Json,
                 key: "mcpServers",
                 owners: &["codebuddy"],
-                label: "CodeBuddy",
+                label: "WorkBuddy Code",
             },
             McpSource {
                 path: common("~/.codebuddy/mcp.json"),
                 format: McpFormat::Json,
                 key: "mcpServers",
                 owners: &["codebuddy"],
-                label: "CodeBuddy (deprecated layout)",
+                label: "WorkBuddy Code (deprecated layout)",
             },
             // The legacy home-level file, lowest priority in CodeBuddy's chain.
             McpSource {
@@ -2787,20 +2813,20 @@ pub const HARNESSES: &[Harness] = &[
                 format: McpFormat::Json,
                 key: "mcpServers",
                 owners: &["codebuddy"],
-                label: "CodeBuddy (legacy)",
+                label: "WorkBuddy Code (legacy)",
             },
         ],
         skill_owned: &[SkillSource {
             path: common("~/.codebuddy/skills"),
             owners: &["codebuddy"],
-            label: "CodeBuddy",
+            label: "WorkBuddy Code",
         }],
         provider_owned: &[ProviderSource {
             path: common("~/.codebuddy/models.json"),
             format: ProviderFormat::ArrayProviders,
             agent: "codebuddy",
             auth_path: None,
-            label: "CodeBuddy",
+            label: "WorkBuddy Code",
         }],
         plugin_owned: &[
             PluginSource {
@@ -2812,7 +2838,7 @@ pub const HARNESSES: &[Harness] = &[
                 manifest: None,
                 default_enabled: None,
                 owners: &["codebuddy"],
-                label: "CodeBuddy",
+                label: "WorkBuddy Code",
             },
             PluginSource {
                 path: common("~/.codebuddy/settings.json"),
@@ -2823,7 +2849,7 @@ pub const HARNESSES: &[Harness] = &[
                 manifest: None,
                 default_enabled: None,
                 owners: &["codebuddy"],
-                label: "CodeBuddy",
+                label: "WorkBuddy Code",
             },
         ],
         hook_owned: &[HookSource {
@@ -2832,7 +2858,7 @@ pub const HARNESSES: &[Harness] = &[
             keys: &["hooks"],
             ignore: &[],
             owners: &["codebuddy"],
-            label: "CodeBuddy",
+            label: "WorkBuddy Code",
         }],
     },
     Harness {
@@ -3540,14 +3566,18 @@ pub const HARNESSES: &[Harness] = &[
             label: "Gemini CLI",
         }],
     },
+    // Jcode Desktop (the same project as the CLI: jcode.sh / 1jehuang) ships
+    // `Jcode.app` on macOS and `Name=Jcode` on Linux. It reads
+    // `~/.jcode/config.toml` (`[desktop]` section) and bundles the CLI; no
+    // separate app config root is documented.
     Harness {
         id: "jcode",
         name: "Jcode",
         kind: AgentKind::Cli,
         bins: &["jcode"],
         roots: &[common(".jcode")],
-        app: "",
-        linux_app: "",
+        app: "Jcode",
+        linux_app: "Jcode",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
@@ -3981,14 +4011,18 @@ pub const HARNESSES: &[Harness] = &[
     },
     // DeepSeek's harness (`dsh`) writes its sessions under `$DSH_HOME`, which
     // defaults to `~/.dsh`; it keeps no MCP or skill configuration to read.
+    // DeepSeek Harness is the official Electron desktop app for macOS, Windows
+    // x64 and Linux x64 AppImage. It shares `~/.dsh` (`DSH_HOME` not expanded)
+    // including `profiles/desktop`; its bundle is `DeepSeek Harness.app` and
+    // the Linux entry is `Name=DeepSeek Harness`. UI data is not runtime config.
     Harness {
         id: "deepseek-harness",
         name: "DeepSeek Harness",
         kind: AgentKind::Cli,
         bins: &["dsh"],
         roots: &[common(".dsh")],
-        app: "",
-        linux_app: "",
+        app: "DeepSeek Harness",
+        linux_app: "DeepSeek Harness",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
@@ -4010,8 +4044,9 @@ pub const HARNESSES: &[Harness] = &[
     },
     // xAI's Grok Build keeps its terminal settings, hooks and skill links in one
     // dot-directory. Its servers are `[mcp_servers.<name>]` tables, the shape the
-    // TOML reader already handles for Codex. Only the terminal surface is
-    // declared: the Agents Window reads Cursor's MCP file, which is Cursor's.
+    // TOML reader already handles for Codex. This row is the terminal Grok
+    // Build (TUI); the desktop app is on `cursor`. The Agents Window reads
+    // Cursor's MCP file, which is Cursor's.
     Harness {
         id: "grok",
         name: "Grok Build",
@@ -4347,14 +4382,18 @@ pub const HARNESSES: &[Harness] = &[
         }],
         hook_owned: &[],
     },
+    // Interpreter (Interpreter Workstation, Electron) shares
+    // ~/.openinterpreter (OIX home, INTERPRETER_HOME when set) with the CLI.
+    // Its macOS bundle is Interpreter.app and the Linux entry is
+    // Name=Interpreter. Electron UI preferences are not runtime config.
     Harness {
         id: "openinterpreter",
         name: "Open Interpreter",
         kind: AgentKind::Cli,
         bins: &["interpreter"],
         roots: &[common(".openinterpreter")],
-        app: "",
-        linux_app: "",
+        app: "Interpreter",
+        linux_app: "Interpreter",
         discontinued: false,
         roles: HARNESS_ONLY,
         hosts: &[],
