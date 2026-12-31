@@ -93,7 +93,7 @@ To build from source instead, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ```sh
 atb scan     # every registered location, in one summary
-atb doctor   # findings by severity; exit 2 blocker, 1 attention
+atb doctor   # findings by concern; exit 2 broken or credentials, 1 attention
 atb mcp      # servers by agent; a write needs --apply
 ```
 
@@ -101,7 +101,7 @@ atb mcp      # servers by agent; a write needs --apply
 
 The CLI is the engine the desktop app runs on; it scans this machine's agent directories and needs no config of its own.
 
-`--json` before the subcommand emits JSON instead of a table, and `--no-color` disables colour. Exit codes: `0` clean, `1` attention, `2` blocker, `3` the operation could not complete. `atb usage`, `atb undo` and `atb journal` also use `1` for their own "could not read / nothing to undo" outcome, which is not a finding severity.
+`--json` before the subcommand emits JSON instead of a table, and `--no-color` disables colour. Exit codes: `0` clean, `1` attention, `2` broken or credentials, `3` the operation could not complete. `atb usage`, `atb undo` and `atb journal` also use `1` for their own "could not read / nothing to undo" outcome, which is not a finding severity.
 
 | Command | What it does | Flags that matter |
 |---|---|---|
@@ -112,7 +112,7 @@ The CLI is the engine the desktop app runs on; it scans this machine's agent dir
 | `atb plugins` | lists plugins each agent declares or installs | `--agent` |
 | `atb hooks` | lists the hooks each agent has configured | `--agent` |
 | `atb providers` | lists model providers by normalised endpoint | `--agent` |
-| `atb doctor` | reports findings grouped by severity | `--ignored`, `--ignore <ID>`, `--unignore <ID>`, `--sarif` |
+| `atb doctor` | reports findings grouped by concern | `--ignored`, `--ignore <ID>`, `--unignore <ID>`, `--sarif` |
 | `atb usage` | shows Agents View usage, read from its HTTP API | `--start-daemon` |
 | `atb config` | shows or changes the user's own settings | `--agentsview-url <URL>`, `--clear`, `--agentsview-token <TOKEN>`, `--clear-token` |
 | `atb snapshot` | writes the snapshot JSON (with usage) | `-o, --out <PATH>` |
@@ -140,9 +140,9 @@ Writes go through `atb mcp --disable NAME --apply` (without `--apply` you only g
 
 ### Findings and CI
 
-`atb doctor` exits `2` when any active finding is a blocker, `1` when one is attention, and `0` otherwise (a scan that could not complete exits `3`). The rail badge, the Findings page and `--json` all show the same set. A finding can be marked ignored: `atb doctor --ignore <ID>` (or Ignore in the app) keeps it in `--json` with its ignored flag but takes it out of the active counters, the badge and the exit code. `atb doctor --ignored` lists the ignored set, and `--unignore <ID>` restores one. Ids come from `atb doctor --json`.
+`atb doctor` exits `2` when any active finding is `Broken` or `Credentials`, `1` when one is attention, and `0` otherwise (a scan that could not complete exits `3`). The rail badge, the Findings page and `--json` all show the same set. A finding can be marked ignored: `atb doctor --ignore <ID>` (or Ignore in the app) keeps it in `--json` with its ignored flag but takes it out of the active counters, the badge and the exit code. `atb doctor --ignored` lists the ignored set, and `--unignore <ID>` restores one. Ids come from `atb doctor --json`.
 
-`atb doctor --sarif` prints the same findings as a SARIF 2.1.0 report for code scanning: one rule per finding kind and one result per active finding, at `error` for a blocker, `warning` for attention and `note` for a note. Ignored findings stay out of the results, as they stay out of the exit code, and are counted in the run's properties. `--sarif` wins over the global `--json`. Upload it with `github/codeql-action/upload-sarif` or your CI's equivalent.
+`atb doctor --sarif` prints the same findings as a SARIF 2.1.0 report for code scanning: one rule per finding kind and one result per active finding, at `error` for broken or credentials, `warning` for attention and `note` for a note. Ignored findings stay out of the results, as they stay out of the exit code, and are counted in the run's properties. `--sarif` wins over the global `--json`. Upload it with `github/codeql-action/upload-sarif` or your CI's equivalent.
 
 One agent can declare the same server twice: Kilo lists `brave-search` in `~/.config/kilo/kilo.json` and again in its editor's settings. The server name alone then names two rows, so add `--file <PATH>` — the path its `file` column shows — and the plan edits that file. Without `--file`, a name with two rows is refused and both paths are printed; the tool never picks one for you.
 

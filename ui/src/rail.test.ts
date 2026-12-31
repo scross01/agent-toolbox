@@ -19,7 +19,8 @@ describe("railItems", () => {
       skills: 5,
       findings: 6,
       ignored: 1,
-      blockers: 0,
+      broken: 0,
+      credentials: 0,
       usage: 7,
     };
     const { entries, host } = railItems(counts, "box");

@@ -41,12 +41,13 @@ function render(snapshot = demoSnapshot()) {
 }
 
 describe("FindingsView", () => {
-  it("keeps the severity groups, and no per-row severity word, with no filter", () => {
+  it("keeps the concern groups, and no per-row concern word, with no filter", () => {
     const html = text(render());
-    expect(html).toContain("Blockers · 1");
+    expect(html).toContain("Credentials · 1");
     expect(html).toContain("Attention · 2");
-    expect(html).toContain("Notes · 1");
-    expect(html).not.toContain("Blocker: ");
+    expect(html).toContain("Note · 1");
+    expect(html).not.toContain("Credentials: ");
+    expect(html).not.toContain("Blocker");
   });
 
   it("renders the no-findings empty state for an empty snapshot", () => {
@@ -55,7 +56,7 @@ describe("FindingsView", () => {
     snapshot.ignored_findings = [];
     const html = render(snapshot);
     expect(html).toContain("No findings");
-    expect(html).not.toContain("Blockers");
+    expect(html).not.toContain("Credentials");
   });
 
   it("keeps the page-head total unfiltered even when a filter is active", () => {
@@ -97,20 +98,20 @@ describe("FindingsView", () => {
 });
 
 describe("FilterBar", () => {
-  it("marks the selected category and severity chips pressed", () => {
+  it("marks the selected category and concern chips pressed", () => {
     const html = renderToString(
       createElement(FilterBar, {
-        filter: { query: "", ignored: false, category: "mcp", severity: "blocker" },
+        filter: { query: "", ignored: false, category: "mcp", concern: "broken" },
         onChange: noop,
       }),
     );
     expect(html).toContain('aria-pressed="true"');
-    // One pressed chip in each group (Active, category, severity); the All
+    // One pressed chip in each group (Active, category, concern); the All
     // chips are unpressed.
     expect(html.match(/aria-pressed="true"/g)?.length).toBe(3);
     expect(html).toContain('aria-label="Filter by status"');
     expect(html).toContain('aria-label="Filter by category"');
-    expect(html).toContain('aria-label="Filter by severity"');
+    expect(html).toContain('aria-label="Filter by concern"');
   });
 });
 
@@ -118,7 +119,7 @@ describe("ActiveFilterLine", () => {
   it("renders the narrowed count and every active word", () => {
     const html = renderToString(
       createElement(ActiveFilterLine, {
-        filter: { query: "context7", ignored: false, category: "mcp", severity: "blocker" },
+        filter: { query: "context7", ignored: false, category: "mcp", concern: "broken" },
         shown: 7,
         total: 42,
         onClear: noop,
@@ -127,7 +128,7 @@ describe("ActiveFilterLine", () => {
     expect(html).toContain("7");
     expect(html).toContain("42");
     expect(html).toContain("MCP");
-    expect(html).toContain("Blocker");
+    expect(html).toContain("Broken");
     expect(html).toContain("&quot;context7&quot;");
   });
 

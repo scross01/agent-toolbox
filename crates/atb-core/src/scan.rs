@@ -9,9 +9,8 @@ use crate::extensions::{self, ExtensionReadout};
 use crate::findings;
 use crate::mcp::McpReadout;
 use crate::model::{
-    Agent, AgentRole, Counters, Finding, FindingCategory, FindingKind, FindingTarget,
-    IgnoredFinding, InstallState, Probe, ProbeResult, Provenance, Severity, Snapshot, Surface,
-    UsageState,
+    Agent, AgentRole, Concern, Counters, Finding, FindingCategory, FindingKind, FindingTarget,
+    IgnoredFinding, InstallState, Probe, ProbeResult, Provenance, Snapshot, Surface, UsageState,
 };
 use crate::paths;
 use crate::providers::ProviderReadout;
@@ -445,16 +444,17 @@ fn assemble(
     // After finalize: an ignore keys on the stable id the merge assigned.
     crate::ignore::apply(&mut findings, &ignores.entries);
 
-    let count = |wanted: Option<Severity>| {
+    let count = |wanted: Option<Concern>| {
         findings
             .iter()
             .filter(|finding| !finding.ignored)
-            .filter(|finding| wanted.is_none_or(|severity| finding.severity == severity))
+            .filter(|finding| wanted.is_none_or(|concern| finding.concern == concern))
             .count()
     };
-    let blockers = count(Some(Severity::Blocker));
-    let attention = count(Some(Severity::Attention));
-    let notes = count(Some(Severity::Note));
+    let broken = count(Some(Concern::Broken));
+    let credentials = count(Some(Concern::Credentials));
+    let attention = count(Some(Concern::Attention));
+    let notes = count(Some(Concern::Note));
     let active = count(None);
 
     let mut probes = mcp_readout.probes;
@@ -510,7 +510,8 @@ fn assemble(
         skills: skills_readout.skills.len(),
         findings: active,
         ignored: findings.len() - active,
-        blockers,
+        broken,
+        credentials,
         attention,
         notes,
     };
@@ -577,7 +578,9 @@ pub fn hostname() -> String {
 mod tests {
     use super::*;
     use crate::extensions::{HookReadout, PluginReadout};
-    use crate::model::{AgentKind, CopyPlace, McpServer, Skill, SkillCopy, SkillState, Transport};
+    use crate::model::{
+        AgentKind, CopyPlace, McpServer, Severity, Skill, SkillCopy, SkillState, Transport,
+    };
     use crate::platform::Os;
     use std::collections::BTreeMap;
 
@@ -2025,7 +2028,8 @@ cody.mcpServers {
         assert_eq!(snap.counters.mcp_declarations, 1);
         assert_eq!(snap.counters.skills, 1);
         assert_eq!(snap.counters.findings, 1);
-        assert_eq!(snap.counters.blockers, 1);
+        assert_eq!(snap.counters.credentials, 1);
+        assert_eq!(snap.counters.broken, 0);
         assert_eq!(snap.generated_at.len(), 20);
     }
 
@@ -2167,7 +2171,11 @@ cody.mcpServers {
             .find(|finding| finding.kind == FindingKind::SecretInPlaintext)
             .expect("the literal key is a finding");
         let id = secret.id.clone();
-        assert_eq!(first.counters.blockers, 1, "the secret is the only blocker");
+        assert_eq!(
+            first.counters.credentials, 1,
+            "the secret is the only blocker"
+        );
+        assert_eq!(first.counters.broken, 0);
 
         let store = home.join(".config/agent-toolbox/ignored.toml");
         std::fs::create_dir_all(store.parent().unwrap()).expect("the config directory");
@@ -2192,7 +2200,7 @@ cody.mcpServers {
         );
         assert_eq!(second.counters.findings, first.counters.findings - 1);
         assert_eq!(second.counters.ignored, 1);
-        assert_eq!(second.counters.blockers, 0);
+        assert_eq!(second.counters.credentials, 0);
         assert_eq!(second.exit_code(), 0);
         assert_eq!(second.ignored_findings[0].id, id);
 

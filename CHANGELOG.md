@@ -23,6 +23,11 @@
 - Breaking: snapshot JSON changed. `McpServer` adds `id`, `display_name` and
   `subtitle` and removes `managed`; `McpEditState::Managed` is removed; and
   `FindingTarget::McpServerOverview` adds `id`.
+- Findings now group by concern instead of the misleading `Blocker` rank:
+  `Broken` and `Credentials` replace `Blockers` in the app, the CLI and the
+  docs. Breaking: `Finding` adds `concern` (`broken`, `credentials`, `attention`,
+  `note`), and the snapshot counters replace `blockers` with `broken` and
+  `credentials`. Severity, lamps and exit codes are unchanged.
 
 ## 0.1.0 - 2026-12-21
 

@@ -1,4 +1,4 @@
-import type { Finding, FindingCategory, IgnoredFinding, Severity, Snapshot } from "./types";
+import type { Concern, Finding, FindingCategory, IgnoredFinding, Snapshot } from "./types";
 
 /// What the Findings page is narrowed to. Every field is presentation only:
 /// it changes which rows are listed, never a counter, badge or exit code.
@@ -7,14 +7,14 @@ export interface FindingFilter {
   /// `false` lists the active findings, `true` the ignored ones.
   ignored: boolean;
   category: FindingCategory | null; // null = all
-  severity: Severity | null; // null = all
+  concern: Concern | null; // null = all
 }
 
 export const NO_FILTER: FindingFilter = {
   query: "",
   ignored: false,
   category: null,
-  severity: null,
+  concern: null,
 };
 
 export function filterActive(filter: FindingFilter): boolean {
@@ -22,12 +22,12 @@ export function filterActive(filter: FindingFilter): boolean {
     filter.query.trim() !== "" ||
     filter.ignored ||
     filter.category !== null ||
-    filter.severity !== null
+    filter.concern !== null
   );
 }
 
 /// The rows that match every active filter, in the core's order. Never
-/// re-sorts: severity order is the core's, and the page renders this order.
+/// re-sorts: concern order is the core's, and the page renders this order.
 export function filterFindings(findings: Finding[], filter: FindingFilter): Finding[] {
   const terms = filter.query
     .trim()
@@ -36,9 +36,9 @@ export function filterFindings(findings: Finding[], filter: FindingFilter): Find
     .filter(Boolean);
   return findings.filter((finding) => {
     // Status first: an ignore is user intent, and the ignored rows are their
-    // own view rather than a severity or a category.
+    // own view rather than a concern or a category.
     if ((finding.ignored ?? false) !== filter.ignored) return false;
-    if (filter.severity !== null && finding.severity !== filter.severity) return false;
+    if (filter.concern !== null && finding.concern !== filter.concern) return false;
     // A merged row belongs to every surface that raised it, not only its
     // primary one.
     if (

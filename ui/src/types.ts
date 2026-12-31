@@ -1,5 +1,9 @@
 export type Severity = "blocker" | "attention" | "note";
 
+/** What a finding is about, assigned by the core beside severity. `broken`
+ * and `credentials` are both `blocker` severity and exit 2. */
+export type Concern = "broken" | "credentials" | "attention" | "note";
+
 /** Mirrors `FindingKind` in the core; the Rust contract test
  * (crates/atb-core/tests/snapshot_contract.rs) is the source of truth. */
 export type FindingKind =
@@ -388,6 +392,7 @@ export interface Finding {
   /** The user ignored it; it keeps its severity and leaves the active counts. */
   ignored?: boolean;
   severity: Severity;
+  concern: Concern;
   kind: FindingKind;
   category: FindingCategory;
   /** Other surfaces that raised the same problem. */
@@ -435,9 +440,10 @@ export interface Counters {
   provider_declarations: number;
   skills: number;
   findings: number;
-  /** Ignored findings, outside `findings` and the severity counts. */
+  /** Ignored findings, outside `findings` and the concern counts. */
   ignored: number;
-  blockers: number;
+  broken: number;
+  credentials: number;
   attention: number;
   notes: number;
 }

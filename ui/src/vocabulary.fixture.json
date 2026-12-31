@@ -10,6 +10,24 @@
       "glyph": "○"
     }
   },
+  "concern": {
+    "broken": {
+      "glyph": "✕",
+      "label": "broken"
+    },
+    "credentials": {
+      "glyph": "✕",
+      "label": "credentials"
+    },
+    "attention": {
+      "glyph": "⚠",
+      "label": "attention"
+    },
+    "note": {
+      "glyph": "○",
+      "label": "note"
+    }
+  },
   "surface": {
     "cli": {
       "label": "cli"

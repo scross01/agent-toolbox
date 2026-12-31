@@ -47,8 +47,13 @@ export function StateStrip({
     {
       label: "Findings",
       value: String(counters.findings),
-      note: `${counters.blockers} blocker · ${counters.attention} attention${counters.ignored ? ` · ${counters.ignored} ignored` : ""}`,
-      className: counters.blockers > 0 ? "broken" : counters.attention > 0 ? "attention" : "",
+      note: `${counters.broken} broken · ${counters.credentials} credentials · ${counters.attention} attention${counters.ignored ? ` · ${counters.ignored} ignored` : ""}`,
+      className:
+        counters.broken + counters.credentials > 0
+          ? "broken"
+          : counters.attention > 0
+            ? "attention"
+            : "",
     },
   ];
   return (

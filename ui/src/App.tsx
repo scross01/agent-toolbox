@@ -356,7 +356,8 @@ export default function App() {
       skills: c.skills,
       findings: c.findings,
       ignored: c.ignored ?? 0,
-      blockers: c.blockers,
+      broken: c.broken,
+      credentials: c.credentials,
       usage: loaded.snapshot.usage?.total_sessions ?? null,
     };
   }, [loaded]);
@@ -619,7 +620,8 @@ export interface RailCounts {
   skills: number;
   findings: number;
   ignored: number;
-  blockers: number;
+  broken: number;
+  credentials: number;
   usage: number | null;
 }
 

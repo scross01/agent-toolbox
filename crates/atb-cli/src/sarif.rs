@@ -85,6 +85,7 @@ fn result(finding: &Finding) -> Value {
         "message": { "text": text },
         "properties": {
             "severity": finding.severity,
+            "concern": finding.concern,
             "category": finding.category,
         },
     });
@@ -127,7 +128,7 @@ fn file_uri(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use atb_core::model::{Counters, FindingCategory, Provenance};
+    use atb_core::model::{Concern, Counters, FindingCategory, Provenance};
 
     fn finding(
         kind: FindingKind,
@@ -151,17 +152,19 @@ mod tests {
     /// `Snapshot` has no `Default`; the counters are derived from the findings
     /// so the fixture cannot claim a count the list does not hold.
     fn snapshot(findings: Vec<Finding>) -> Snapshot {
-        let mut blockers = 0;
+        let mut broken = 0;
+        let mut credentials = 0;
         let mut attention = 0;
         let mut notes = 0;
         for finding in findings.iter().filter(|finding| !finding.ignored) {
-            match finding.severity {
-                Severity::Blocker => blockers += 1,
-                Severity::Attention => attention += 1,
-                Severity::Note => notes += 1,
+            match finding.concern {
+                Concern::Broken => broken += 1,
+                Concern::Credentials => credentials += 1,
+                Concern::Attention => attention += 1,
+                Concern::Note => notes += 1,
             }
         }
-        let active = blockers + attention + notes;
+        let active = broken + credentials + attention + notes;
         let ignored = findings.len() - active;
         Snapshot {
             schema: 1,
@@ -181,7 +184,8 @@ mod tests {
                 skills: 0,
                 findings: active,
                 ignored,
-                blockers,
+                broken,
+                credentials,
                 attention,
                 notes,
             },

@@ -1,26 +1,27 @@
 import { useState } from "react";
 import { AgentMark } from "../agent-mark";
-import { SEVERITY_GLYPH, SEVERITY_WORD } from "../format";
+import { CONCERN_GLYPH, CONCERN_WORD } from "../format";
 import { CATEGORY_WORD, ignoreTarget, selectionForTarget, targetKey } from "../findings-parts";
 import { isCommand } from "../findings-filter";
 import { agentName } from "../view-shared";
 import { Lamp } from "../lamps";
 import { CopyPath, MonoBlock, copyText } from "../mono";
 import type {
+  Concern,
   Finding,
   IgnoredFinding,
   McpServer,
   Selection,
-  Severity,
   Snapshot,
   View,
 } from "../types";
 import { REVEAL_LABEL, desktopAvailable, openOnDisk } from "./desktop";
 
-/// One generic sentence per rank. The finding's detail names the specific
-/// problem; this only explains what the rank means.
-const RANK_LINE: Record<Severity, string> = {
-  blocker: "not trustworthy until this is resolved",
+/// One generic sentence per concern. The finding's detail names the specific
+/// problem; this only explains what the concern means.
+const RANK_LINE: Record<Concern, string> = {
+  broken: "broken right now; it will not work until this is resolved",
+  credentials: "a plaintext credential is exposed right now",
   attention: "inconsistent or changed; worth a look",
   note: "informational, no action implied",
 };
@@ -245,12 +246,12 @@ export function FindingPanel({
     <>
       <Lamp
         tone={finding.severity === "blocker" ? "broken" : finding.severity === "attention" ? "attention" : "faint"}
-        glyph={SEVERITY_GLYPH[finding.severity]}
+        glyph={CONCERN_GLYPH[finding.concern]}
       >
-        {SEVERITY_WORD[finding.severity]}
+        {CONCERN_WORD[finding.concern]}
       </Lamp>
       <p className="rankline">
-        {RANK_LINE[finding.severity]}.
+        {RANK_LINE[finding.concern]}.
       </p>
       {finding.ignored ? (
         <>

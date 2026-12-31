@@ -284,10 +284,11 @@ function makeSnapshot(mode = "normal") {
     remediation: "Run atb mcp --disable interactive-server --agent contract-agent --apply",
   });
   // The fixture's original finding is ignored. Keep the active counters honest:
-  // one active attention finding and one ignored blocker, no active blockers.
+  // one active attention finding and one ignored broken finding.
   snapshot.counters.findings = 1;
   snapshot.counters.ignored = 1;
-  snapshot.counters.blockers = 0;
+  snapshot.counters.broken = 0;
+  snapshot.counters.credentials = 0;
   snapshot.counters.attention = 1;
   snapshot.counters.notes = 0;
 
@@ -299,7 +300,8 @@ function makeSnapshot(mode = "normal") {
     snapshot.counters.mcp_declarations = 0;
     snapshot.counters.findings = 0;
     snapshot.counters.ignored = 0;
-    snapshot.counters.blockers = 0;
+    snapshot.counters.broken = 0;
+    snapshot.counters.credentials = 0;
     snapshot.counters.attention = 0;
     snapshot.counters.notes = 0;
     for (const entry of snapshot.agents) {
@@ -944,7 +946,7 @@ async function runViewport(browser, viewport) {
     await openInspectorIfClosed(page);
     const inspector = page.locator("aside.inspector");
     const details = await inspector.innerText();
-    check(details.includes("Blocker"), "unreadable finding must show its severity");
+    check(details.includes("Broken"), "unreadable finding must show its concern");
     check(
       details.includes("~/.contract/mcp.json:1"),
       "unreadable finding must show its evidence path",

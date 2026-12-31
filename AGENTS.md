@@ -84,9 +84,11 @@ The invariants skill has the full list and the reasoning. The short version:
   filesystem.
 - **Every row names its source** — absolute path, plus a line where one exists.
 - **Severity is assigned once, in the core,** as a property of the finding kind.
-  The CLI and UI may read it, never set, escalate or suppress it. Filters are
-  presentation: they must not change the rail badge, counters, or exit codes
-  (`0` clean, `1` attention, `2` blocker, `3` scan incomplete).
+  Its concern (`broken`, `credentials`, `attention`, `note`) is assigned beside
+  it from the same kind. The CLI and UI may read both, never set, escalate or
+  suppress them. Filters are presentation: they must not change the rail badge,
+  counters, or exit codes (`0` clean, `1` attention, `2` broken or credentials,
+  `3` scan incomplete).
 - **Agents View is HTTP only.** `/api/v1/agents` and `/api/v1/analytics/*`, or
   `agentsview … --json`; never `~/.agentsview/sessions.db`. Probing is passive
   (`/api/ping`); starting its daemon is an explicit user action.
@@ -122,7 +124,7 @@ The invariants skill has the full list and the reasoning. The short version:
   from the same home, so the developer's files are unreachable. Never install
   skills globally while working here — it changes the inventory the product
   reports.
-- New finding kind ⇒ severity, evidence, remediation text and a test. New write
+- New finding kind ⇒ severity, concern, evidence, remediation text and a test. New write
   path ⇒ dry-run, backup and undo assertions. New UI state ⇒ empty, scanning,
   unreadable, redacted, failure-with-retry.
 - The demo fixture in `ui/src/` is typed against `Skill`/`Agent`, so

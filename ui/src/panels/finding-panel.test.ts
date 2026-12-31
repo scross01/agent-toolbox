@@ -18,6 +18,7 @@ beforeAll(async () => {
 const finding = (over: Partial<Finding>): Finding => ({
   id: "F-0000b001",
   severity: "attention",
+  concern: "attention",
   kind: "mcp_divergent",
   category: "mcp",
   also_in: [],

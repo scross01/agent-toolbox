@@ -12,9 +12,9 @@ import {
   ignoredRows,
   type FindingFilter,
 } from "../findings-filter";
-import { SEVERITY_WORD } from "../format";
+import { CONCERN_WORD } from "../format";
 import { copyText } from "../mono";
-import type { FindingCategory, IgnoredFinding, Severity } from "../types";
+import type { Concern, FindingCategory, IgnoredFinding } from "../types";
 import type { ViewProps } from "../view-shared";
 
 const CATEGORY_FILTERS: Array<{ value: FindingCategory | null; label: string }> = [
@@ -27,14 +27,15 @@ const CATEGORY_FILTERS: Array<{ value: FindingCategory | null; label: string }> 
   { value: "agent", label: "Agent" },
 ];
 
-const SEVERITY_FILTERS: Array<{ value: Severity | null; label: string }> = [
+const CONCERN_FILTERS: Array<{ value: Concern | null; label: string }> = [
   { value: null, label: "All" },
-  { value: "blocker", label: "Blocker" },
+  { value: "broken", label: "Broken" },
+  { value: "credentials", label: "Credentials" },
   { value: "attention", label: "Attention" },
   { value: "note", label: "Note" },
 ];
 
-/// The status chips: the ignored rows are their own view, never a severity.
+/// The status chips: the ignored rows are their own view, never a concern.
 const STATUS_FILTERS: Array<{ value: boolean; label: string }> = [
   { value: false, label: "Active" },
   { value: true, label: "Ignored" },
@@ -67,7 +68,7 @@ export function FilterBar({
             key={label}
             aria-pressed={filter.ignored === value}
             onClick={() =>
-              onChange({ ...filter, ignored: value, category: null, severity: null })
+              onChange({ ...filter, ignored: value, category: null, concern: null })
             }
           >
             {label}
@@ -89,14 +90,14 @@ export function FilterBar({
               </button>
             ))}
           </div>
-          <div className="chiprow" role="group" aria-label="Filter by severity">
-            {SEVERITY_FILTERS.map(({ value, label }) => (
+          <div className="chiprow" role="group" aria-label="Filter by concern">
+            {CONCERN_FILTERS.map(({ value, label }) => (
               <button
                 type="button"
-                className={`chip ${filter.severity === value ? "on" : ""}`}
+                className={`chip ${filter.concern === value ? "on" : ""}`}
                 key={label}
-                aria-pressed={filter.severity === value}
-                onClick={() => onChange({ ...filter, severity: value })}
+                aria-pressed={filter.concern === value}
+                onClick={() => onChange({ ...filter, concern: value })}
               >
                 {label}
               </button>
@@ -125,7 +126,7 @@ export function ActiveFilterLine({
   const words = [
     filter.ignored ? "Ignored" : null,
     filter.category ? CATEGORY_WORD[filter.category] : null,
-    filter.severity ? SEVERITY_WORD[filter.severity] : null,
+    filter.concern ? CONCERN_WORD[filter.concern] : null,
     filter.query.trim() ? `"${filter.query.trim()}"` : null,
   ].filter(Boolean);
   return (
@@ -292,7 +293,7 @@ export function FindingsView({
       agents={snapshot.agents}
       selection={selection}
       flat={active}
-      showSeverity={active}
+      showConcern={active}
       onSetIgnored={onSetIgnored}
       onSelect={(finding) => onSelect({ kind: "finding", id: finding.id })}
       onAction={(finding) => copyText(finding.remediation ?? finding.evidence.file)}

@@ -524,10 +524,15 @@ fn doctor_reports_and_ignores_a_finding() {
 
     let plain = run(&["doctor"]);
     assert_eq!(plain.status.code(), Some(2), "{:?}", plain);
+    let plain_text = String::from_utf8_lossy(&plain.stdout);
+    assert!(plain_text.contains("Broken · 1"), "{plain_text}");
+    assert!(!plain_text.contains("Blocker"), "{plain_text}");
 
     let json = run(&["--json", "doctor"]);
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(value["summary"]["exit"], 2);
+    assert_eq!(value["summary"]["broken"], 1);
+    assert_eq!(value["summary"]["credentials"], 0);
     let blocker = value["findings"]
         .as_array()
         .unwrap()

@@ -3,7 +3,8 @@
 //! The CLI is the engine, not a subset of the app: every capability has a flag
 //! here, output is parseable when piped, and exit codes are the CI contract.
 //!
-//! Exit codes: 0 clean, 1 attention, 2 blocker (from `Snapshot::exit_code`),
+//! Exit codes: 0 clean, 1 attention, 2 blocker — a Broken or Credentials finding
+//! (from `Snapshot::exit_code`),
 //! 3 the operation could not complete (usage error, write failure, a vendor
 //! command that failed). A vendor CLI code returned by `--delegate` is mapped
 //! to 3 because it is not an atb finding severity.
@@ -107,7 +108,7 @@ enum Command {
         #[arg(long, value_name = "AGENT")]
         agent: Option<String>,
     },
-    /// Report findings grouped by severity (exit 2 blocker, 1 attention)
+    /// Report findings grouped by concern (exit 2 broken or credentials, 1 attention)
     Doctor {
         /// List only the findings marked ignored
         #[arg(long, conflicts_with_all = ["ignore", "unignore"])]

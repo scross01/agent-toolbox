@@ -6,6 +6,7 @@ import type { Finding, Skill } from "./types";
 const SECRET: Finding = {
   id: "F-0000a001",
   severity: "blocker",
+  concern: "credentials",
   kind: "secret_in_plaintext",
   category: "mcp",
   also_in: [],
@@ -42,6 +43,7 @@ afterEach(() => {
 const DRIFT: Finding = {
   id: "F-0000a002",
   severity: "attention",
+  concern: "attention",
   kind: "skill_drift",
   category: "skill",
   also_in: [],
@@ -55,6 +57,7 @@ const DRIFT: Finding = {
 const INVALID: Finding = {
   id: "F-0000a003",
   severity: "attention",
+  concern: "attention",
   kind: "invalid_frontmatter",
   category: "skill",
   also_in: [],
@@ -276,6 +279,25 @@ describe("targetKey and selectionForTarget", () => {
     expect(
       selectionForTarget([skill], { kind: "skill_copy", path: "/home/test/.agents/skills/gone" }),
     ).toBeNull();
+  });
+});
+
+describe("FindingList old snapshot rows", () => {
+  it("shows a row with no concern without inventing a group", async () => {
+    vi.resetModules();
+    (globalThis as { window?: unknown }).window = {};
+    const { FindingList } = await import("./findings-parts");
+    const old = { ...DRIFT, id: "F-old", concern: undefined } as unknown as Finding;
+    const html = renderToString(
+      createElement(FindingList, {
+        findings: [old],
+        selection: null,
+        onSelect: () => {},
+        onAction: () => {},
+      }),
+    );
+    expect(html).toContain("skill `example` has diverged across agents");
+    expect(html).not.toContain("Attention");
   });
 });
 

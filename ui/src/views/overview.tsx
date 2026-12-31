@@ -125,7 +125,8 @@ export function Overview({
   onSetIgnored,
 }: ViewProps) {
   const totals = {
-    blocker: snapshot.counters.blockers,
+    broken: snapshot.counters.broken,
+    credentials: snapshot.counters.credentials,
     attention: snapshot.counters.attention,
     note: snapshot.counters.notes,
   } as const;

@@ -1,4 +1,4 @@
-import type { DifferenceKind, InstallState, Severity, Surface, Transport } from "./types";
+import type { Concern, DifferenceKind, InstallState, Surface, Transport } from "./types";
 
 /// The words for one way a file differs, as DESIGN.md names them. The CLI prints
 /// the same phrases from its own copy of this table, so the two surfaces read
@@ -30,9 +30,19 @@ export const SURFACE_STATE_WORD: Record<InstallState, string> = {
   not_found: "not found",
 };
 
-export const SEVERITY_GLYPH: Record<Severity, string> = { blocker: "✕", attention: "⚠", note: "○" };
+export const CONCERN_GLYPH: Record<Concern, string> = {
+  broken: "✕",
+  credentials: "✕",
+  attention: "⚠",
+  note: "○",
+};
 
-export const SEVERITY_WORD: Record<Severity, string> = { blocker: "Blocker", attention: "Attention", note: "Note" };
+export const CONCERN_WORD: Record<Concern, string> = {
+  broken: "Broken",
+  credentials: "Credentials",
+  attention: "Attention",
+  note: "Note",
+};
 
 /// A count, or the word unknown when the core could not read a source.
 export function countWord(count: number | null | undefined, word: string): string {

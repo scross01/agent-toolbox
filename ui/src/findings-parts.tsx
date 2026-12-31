@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AgentMark } from "./agent-mark";
-import { SEVERITY_GLYPH, SEVERITY_WORD } from "./format";
+import { CONCERN_GLYPH, CONCERN_WORD } from "./format";
 import { agentName } from "./view-shared";
 import { desktopAvailable, openOnDisk } from "./panels/desktop";
 import type {
@@ -9,8 +9,8 @@ import type {
   FindingCategory,
   FindingTarget,
   IgnoredFinding,
+  Concern,
   Selection,
-  Severity,
   Skill,
   View,
 } from "./types";
@@ -126,7 +126,7 @@ export function FindingRow({
   onAction,
   onCompare,
   onSetIgnored,
-  showSeverityWord,
+  showConcernWord,
 }: {
   finding: Finding;
   agents?: Agent[];
@@ -139,7 +139,7 @@ export function FindingRow({
   /// Toggle this row's persisted ignore mark. Absent, an ignored row keeps
   /// whatever action its kind has.
   onSetIgnored?: (target: IgnoredFinding, ignored: boolean) => void;
-  showSeverityWord?: boolean;
+  showConcernWord?: boolean;
 }) {
   const agentNames = (finding.agents ?? [])
     .map((id) => (agents ? agentName(agents, id) : id))
@@ -178,12 +178,12 @@ export function FindingRow({
         className="finding-open"
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}
-        aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.ignored ? "Ignored. " : ""}${finding.title}. ${categoryWord}. ${
+        aria-label={`${showConcernWord ? CONCERN_WORD[finding.concern] + ": " : ""}${finding.ignored ? "Ignored. " : ""}${finding.title}. ${categoryWord}. ${
           agentNames ? `${agentNames}. ` : ""
         }${finding.evidence.file}`}
       >
         <span className="glyph" aria-hidden="true">
-          {SEVERITY_GLYPH[finding.severity]}
+          {CONCERN_GLYPH[finding.concern]}
         </span>
         <span className="titlerow">
           <span className="title">{finding.title}</span>
@@ -290,7 +290,7 @@ export function FindingList({
   onAction,
   onCompare,
   onSetIgnored,
-  showSeverity,
+  showConcern,
   totals,
   limit,
   flat,
@@ -302,29 +302,38 @@ export function FindingList({
   onAction: (finding: Finding) => void;
   onCompare?: (finding: Finding) => void;
   onSetIgnored?: (target: IgnoredFinding, ignored: boolean) => void;
-  showSeverity?: boolean;
+  showConcern?: boolean;
   /** True group sizes when this list is a truncation of the full set. */
-  totals?: Partial<Record<Severity, number>>;
+  totals?: Partial<Record<Concern, number>>;
   /** Rows to show; the array itself stays complete. */
   limit?: number;
-  /// One list in the array's own order, no severity headers: a filtered list
-  /// already says each row's severity in its aria-label.
+  /// One list in the array's own order, no concern headers: a filtered list
+  /// already says each row's concern in its aria-label.
   flat?: boolean;
 }) {
-  const groups: Array<{ severity: Severity; label: string }> = [
-    { severity: "blocker", label: "Blockers" },
-    { severity: "attention", label: "Attention" },
-    { severity: "note", label: "Notes" },
+  const groups: Array<{ concern: Concern; label: string }> = [
+    { concern: "broken", label: "Broken" },
+    { concern: "credentials", label: "Credentials" },
+    { concern: "attention", label: "Attention" },
+    { concern: "note", label: "Note" },
   ];
   const grouped = useMemo(() => {
     const shown = limit === undefined ? findings : findings.slice(0, limit);
-    const by = new Map<Severity, Finding[]>([
-      ["blocker", []],
+    const by = new Map<Concern, Finding[]>([
+      ["broken", []],
+      ["credentials", []],
       ["attention", []],
       ["note", []],
     ]);
-    for (const finding of shown) by.get(finding.severity)?.push(finding);
-    return by;
+    // A snapshot from an older core has no concern on its rows. Show those
+    // rows without a group heading rather than drop them or invent a concern.
+    const other: Finding[] = [];
+    for (const finding of shown) {
+      const bucket = by.get(finding.concern);
+      if (bucket) bucket.push(finding);
+      else other.push(finding);
+    }
+    return { by, other };
   }, [findings, limit]);
   const selectedId = selection?.kind === "finding" ? selection.id : null;
   const row = (finding: Finding) => (
@@ -337,7 +346,7 @@ export function FindingList({
       onAction={() => onAction(finding)}
       onCompare={onCompare ? () => onCompare(finding) : undefined}
       onSetIgnored={onSetIgnored}
-      showSeverityWord={showSeverity}
+      showConcernWord={showConcern}
     />
   );
   if (flat) {
@@ -347,12 +356,12 @@ export function FindingList({
   }
   return (
     <div>
-      {groups.map(({ severity, label }) => {
-        const group = grouped.get(severity) ?? [];
-        const total = totals?.[severity] ?? group.length;
+      {groups.map(({ concern, label }) => {
+        const group = grouped.by.get(concern) ?? [];
+        const total = totals?.[concern] ?? group.length;
         if (total === 0) return null;
         return (
-          <div className="finding-group" key={severity}>
+          <div className="finding-group" key={concern}>
             <div className="section-head mb-1">
               <h2 className="title">
                 {label} · {total}
@@ -367,6 +376,9 @@ export function FindingList({
           </div>
         );
       })}
+      {grouped.other.length ? (
+        <div className="finding-group">{grouped.other.map(row)}</div>
+      ) : null}
     </div>
   );
 }

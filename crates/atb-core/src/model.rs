@@ -43,6 +43,39 @@ impl Severity {
     }
 }
 
+/// What a finding is about, at a glance. A second axis beside severity:
+/// `Broken` and `Credentials` are both `Severity::Blocker` and exit 2. Assigned
+/// in the core from the kind, like severity, so no shell derives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Concern {
+    Broken,
+    Credentials,
+    Attention,
+    Note,
+}
+
+impl Concern {
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Concern::Broken | Concern::Credentials => "✕",
+            Concern::Attention => "⚠",
+            Concern::Note => "○",
+        }
+    }
+
+    /// The core's lowercase name for the concern, as the vocabulary table
+    /// prints it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Concern::Broken => "broken",
+            Concern::Credentials => "credentials",
+            Concern::Attention => "attention",
+            Concern::Note => "note",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {
@@ -853,6 +886,7 @@ pub struct Finding {
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignored: bool,
     pub severity: Severity,
+    pub concern: Concern,
     pub kind: FindingKind,
     pub category: FindingCategory,
     /// Other surfaces that raised the same problem; set when rows merge.
@@ -919,9 +953,10 @@ pub struct Counters {
     pub provider_declarations: usize,
     pub skills: usize,
     pub findings: usize,
-    /// Findings the user ignored: not in `findings` or the severity counts.
+    /// Findings the user ignored: not in `findings` or the concern counts.
     pub ignored: usize,
-    pub blockers: usize,
+    pub broken: usize,
+    pub credentials: usize,
     pub attention: usize,
     pub notes: usize,
 }

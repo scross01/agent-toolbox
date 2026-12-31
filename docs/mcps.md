@@ -60,7 +60,7 @@ as diverged.
 
 ## Keeping credentials out
 
-A plaintext credential is the one blocker a user must act on. The general rule,
+A plaintext credential is the one finding a user must act on first. The general rule,
 from the MCP specification's local-server security guide, the OWASP MCP
 security cheat sheet and the OWASP MCP Top 10:
 

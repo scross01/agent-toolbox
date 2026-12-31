@@ -230,12 +230,20 @@ four renderings of one `Vec<Finding>` produced by one scan.
 
 | Severity | Meaning | GUI lamp | `atb doctor` exit |
 |---|---|---|---|
-| `blocker` | Exposed, broken or unreadable right now: a plaintext secret, a broken skill symlink, a config that fails to parse. | `✕ Broken`, seal-red | `2` |
+| `blocker` | Exposed, broken or unreadable right now. The finding's **concern** names which: `broken` (a broken skill symlink, a config that fails to parse or cannot be read) or `credentials` (a plaintext secret). | `✕ Broken` / `✕ Credentials`, seal-red | `2` |
 | `attention` | Inconsistent but not dangerous: skill drift, a server whose definition diverges across agents. A disabled server is a deliberate setting, shown as a port state and never raised as a finding. | `⚠ Drift` / `◐`, amber | `1` |
 | `note` | Worth stating, nothing to do: an agent detected but never used, a probed path that is absent, an encrypted source that cannot be inspected. | `○`, muted | `0` |
 
 Exit code `3` is reserved for a scan that could not complete. That is a run
 outcome, not a severity, and it is never attached to a finding.
+
+**Concerns (amendment 2026-12-31).** A finding also carries one *concern*,
+assigned in the core from its kind beside severity: `broken`, `credentials`,
+`attention` or `note`. Concern splits the blocker rank for the reader without
+changing rank, lamp or exit code. `atb doctor`, the Findings list, its filter
+chips and the state strip group and filter by concern; the order is `Broken`,
+then `Credentials`, then `Attention`, then `Note`. The counters are `broken`,
+`credentials`, `attention` and `notes`; there is no `blockers` counter.
 
 **Reasoning.** A split model lets the window read "3 findings" while `atb doctor`
 exits `0` — the most corrosive failure available to a tool whose only claim is
@@ -246,8 +254,9 @@ a property of the finding *kind* (secret-in-plaintext, skill-drift,
 broken-symlink), never of the agent or the file it belongs to, so the same
 condition grades the same way regardless of which harness it was found in.
 
-**Consequence.** Adding a finding kind means declaring its severity in the core,
-which is also where its evidence requirements and remediation text live. The GUI
+**Consequence.** Adding a finding kind means declaring its severity and its
+concern in the core, which is also where its evidence requirements and
+remediation text live. The GUI
 may filter findings but cannot escalate or suppress one: an active filter changes
 neither the badge count nor the exit code. A filter is presentation, and `--json`
 always emits the unfiltered set with a `filtered` marker when a filter applied.

@@ -4,7 +4,9 @@
 //! here, at construction. There is no setter and no public constructor that takes
 //! a severity, so the CLI and the UI cannot escalate or suppress a finding.
 
-use crate::model::{Finding, FindingCategory, FindingKind, FindingTarget, Provenance, Severity};
+use crate::model::{
+    Concern, Finding, FindingCategory, FindingKind, FindingTarget, Provenance, Severity,
+};
 
 pub fn severity_for(kind: FindingKind) -> Severity {
     match kind {
@@ -26,6 +28,29 @@ pub fn severity_for(kind: FindingKind) -> Severity {
     }
 }
 
+/// What the finding is about. A plaintext credential and a broken link share
+/// the blocker rank and exit code, but name different concerns to the reader.
+pub fn concern_for(kind: FindingKind) -> Concern {
+    match kind {
+        FindingKind::SecretInPlaintext => Concern::Credentials,
+
+        FindingKind::BrokenSymlink
+        | FindingKind::ConfigUnparseable
+        | FindingKind::ConfigUnreadable
+        | FindingKind::ConfigUnrecognised => Concern::Broken,
+
+        FindingKind::SkillDrift
+        | FindingKind::SkillDuplicate
+        | FindingKind::SkillChanged
+        | FindingKind::InvalidFrontmatter
+        | FindingKind::McpDivergent
+        | FindingKind::RegistryUnparseable
+        | FindingKind::RegistryEntryRefused => Concern::Attention,
+
+        FindingKind::UnusedAgent | FindingKind::PathAbsent => Concern::Note,
+    }
+}
+
 impl Finding {
     /// The only way to build a finding. Severity comes from the kind, and the
     /// category is named by the producer: several kinds are raised by every
@@ -42,6 +67,7 @@ impl Finding {
             id: String::new(),
             ignored: false,
             severity: severity_for(kind),
+            concern: concern_for(kind),
             kind,
             category,
             also_in: Vec::new(),
@@ -74,9 +100,10 @@ impl Finding {
     }
 }
 
-/// Sort blockers first, then attention, then notes; stable within a severity.
+/// Sort broken findings first, then credentials, attention, then notes; stable
+/// within a concern. The order is the concern's declaration order.
 pub fn sort(findings: &mut [Finding]) {
-    findings.sort_by_key(|f| f.severity);
+    findings.sort_by_key(|f| f.concern);
 }
 
 /// Merge findings that name the same problem from different surfaces, sort
@@ -208,7 +235,70 @@ mod tests {
             None,
         );
         assert_eq!(f.severity, Severity::Blocker);
+        assert_eq!(f.concern, Concern::Credentials);
         assert_eq!(f.severity.exit_code(), 2);
+    }
+
+    #[test]
+    fn concern_splits_the_blocker_rank_into_broken_and_credentials() {
+        for kind in [
+            FindingKind::BrokenSymlink,
+            FindingKind::ConfigUnparseable,
+            FindingKind::ConfigUnreadable,
+            FindingKind::ConfigUnrecognised,
+        ] {
+            let f = Finding::new(
+                FindingCategory::Mcp,
+                kind,
+                "t",
+                "d",
+                Provenance::new("/tmp/x", None),
+                None,
+            );
+            assert_eq!(f.concern, Concern::Broken, "{kind:?}");
+            assert_eq!(f.severity, Severity::Blocker, "{kind:?}");
+        }
+        let secret = Finding::new(
+            FindingCategory::Mcp,
+            FindingKind::SecretInPlaintext,
+            "t",
+            "d",
+            Provenance::new("/tmp/x", None),
+            None,
+        );
+        assert_eq!(secret.concern, Concern::Credentials);
+        assert_eq!(secret.severity, Severity::Blocker);
+    }
+
+    #[test]
+    fn sort_puts_broken_before_credentials() {
+        let row = |kind| {
+            Finding::new(
+                FindingCategory::Mcp,
+                kind,
+                "t",
+                "d",
+                Provenance::new("/tmp/x", None),
+                None,
+            )
+        };
+        let mut findings = vec![
+            row(FindingKind::SecretInPlaintext),
+            row(FindingKind::UnusedAgent),
+            row(FindingKind::BrokenSymlink),
+            row(FindingKind::SkillDrift),
+        ];
+        sort(&mut findings);
+        let concerns: Vec<Concern> = findings.iter().map(|f| f.concern).collect();
+        assert_eq!(
+            concerns,
+            vec![
+                Concern::Broken,
+                Concern::Credentials,
+                Concern::Attention,
+                Concern::Note
+            ]
+        );
     }
 
     #[test]

@@ -26,10 +26,10 @@ pub(crate) fn run(json: bool, p: &Paint) -> i32 {
         "{} agents ({} installed)   {} MCP servers   {} skills   {} findings{}",
         c.agents, c.agents_installed, c.mcp_servers, c.skills, c.findings, ignored
     );
-    if c.blockers + c.attention + c.notes > 0 {
+    if c.broken + c.credentials + c.attention + c.notes > 0 {
         println!(
             "{} {} {}",
-            p.red(&format!("✕ {}", c.blockers)),
+            p.red(&format!("✕ {}", c.broken + c.credentials)),
             p.amber(&format!("⚠ {}", c.attention)),
             p.dim(&format!("○ {}", c.notes))
         );

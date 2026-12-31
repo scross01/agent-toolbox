@@ -1,14 +1,15 @@
-//! Findings grouped by severity, in text, JSON or SARIF, and the ignore toggle.
+//! Findings grouped by concern, in text, JSON or SARIF, and the ignore toggle.
 //!
-//! Severity is read from the core snapshot; this file only groups and prints.
-//! An ignore is user intent persisted by the core: the row keeps its severity
-//! and stays in `--json`, while the counters and the exit code leave it out.
+//! Concern and severity are read from the core snapshot; this file only groups
+//! and prints. An ignore is user intent persisted by the core: the row keeps
+//! its severity and stays in `--json`, while the counters and the exit code
+//! leave it out.
 
 use crate::out::*;
 use crate::sarif;
 use atb_core::edit;
 use atb_core::ignore::{self, IgnoreRequest};
-use atb_core::model::{Finding, Severity, Snapshot};
+use atb_core::model::{Concern, Finding, Snapshot};
 use atb_core::paths;
 use atb_core::scan;
 
@@ -47,7 +48,8 @@ pub(crate) fn run(
                 "total": snap.findings.len(),
                 "active": snap.counters.findings,
                 "ignored": snap.counters.ignored,
-                "blockers": snap.counters.blockers,
+                "broken": snap.counters.broken,
+                "credentials": snap.counters.credentials,
                 "attention": snap.counters.attention,
                 "notes": snap.counters.notes,
                 "exit": snap.exit_code(),
@@ -72,22 +74,23 @@ pub(crate) fn run(
     }
 
     let mut listed = 0usize;
-    for (severity, heading) in [
-        (Severity::Blocker, "Blocker"),
-        (Severity::Attention, "Attention"),
-        (Severity::Note, "Note"),
+    for (concern, heading) in [
+        (Concern::Broken, "Broken"),
+        (Concern::Credentials, "Credentials"),
+        (Concern::Attention, "Attention"),
+        (Concern::Note, "Note"),
     ] {
         let group: Vec<&Finding> = snap
             .findings
             .iter()
             .filter(|f| f.ignored == ignored)
-            .filter(|f| f.severity == severity)
+            .filter(|f| f.concern == concern)
             .collect();
         if group.is_empty() {
             continue;
         }
         listed += group.len();
-        println!("{}\n", p.bold(&format!("{heading}s · {}", group.len())));
+        println!("{}\n", p.bold(&format!("{heading} · {}", group.len())));
         for f in group {
             let ignored_word = if f.ignored {
                 format!(" {}", p.dim("ignored"))
@@ -96,7 +99,7 @@ pub(crate) fn run(
             };
             println!(
                 "{} {}{}",
-                severity_mark(severity, p),
+                severity_mark(f.severity, p),
                 p.bold(&f.title),
                 ignored_word
             );

@@ -7,7 +7,7 @@
 //!
 //! `UPDATE_FIXTURE=1 cargo test -p atb-core --test vocabulary`
 
-use atb_core::model::{InstallState, Severity, Surface, Transport};
+use atb_core::model::{Concern, InstallState, Severity, Surface, Transport};
 use atb_core::paths::short_binary;
 use atb_core::skills::verify::DifferenceKind;
 use serde_json::{Map, Value, json};
@@ -25,8 +25,21 @@ fn vocabulary() -> Value {
     ] {
         severity.insert(key.into(), json!({ "glyph": value.glyph() }));
     }
+    let mut concern = Map::new();
+    for value in [
+        Concern::Broken,
+        Concern::Credentials,
+        Concern::Attention,
+        Concern::Note,
+    ] {
+        concern.insert(
+            value.label().into(),
+            json!({ "glyph": value.glyph(), "label": value.label() }),
+        );
+    }
     json!({
         "severity": severity,
+        "concern": concern,
         "surface": {
             "cli": entry(Surface::Cli.label()),
             "desktop": entry(Surface::Desktop.label()),

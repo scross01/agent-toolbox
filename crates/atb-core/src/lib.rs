@@ -48,7 +48,7 @@ mod tests {
     }
 
     #[test]
-    fn severity_ordering_puts_blockers_first() {
+    fn severity_ordering_puts_the_highest_rank_first() {
         let mut v = vec![Severity::Note, Severity::Blocker, Severity::Attention];
         v.sort();
         assert_eq!(
@@ -58,7 +58,7 @@ mod tests {
     }
 
     /// Regression: `Ord` sorts blocker first, so `max()` returned the *least*
-    /// severe finding and a scan with nine blockers exited 0.
+    /// severe finding and a scan with nine blocker findings exited 0.
     #[test]
     fn exit_code_follows_worst_not_sort_order() {
         let mut snap = Snapshot {
@@ -79,7 +79,8 @@ mod tests {
                 skills: 0,
                 findings: 2,
                 ignored: 0,
-                blockers: 1,
+                broken: 0,
+                credentials: 1,
                 attention: 1,
                 notes: 0,
             },

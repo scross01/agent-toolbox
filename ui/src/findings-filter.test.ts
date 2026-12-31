@@ -5,6 +5,7 @@ import type { Finding, Snapshot } from "./types";
 const finding = (overrides: Partial<Finding>): Finding => ({
   id: "F-0000a001",
   severity: "attention",
+  concern: "attention",
   kind: "config_unreadable",
   category: "mcp",
   also_in: [],
@@ -22,6 +23,7 @@ const rows = [
   finding({
     id: "F-2",
     severity: "blocker",
+    concern: "broken",
     category: "skill",
     also_in: ["provider"],
     title: "skill tabletop has diverged",
@@ -32,6 +34,7 @@ const rows = [
   finding({
     id: "F-3",
     severity: "note",
+    concern: "note",
     category: "agent",
     title: "Cursor is installed but has no recorded sessions",
     detail: "No sessions appear in Agents View for this agent.",
@@ -60,14 +63,14 @@ describe("filterFindings", () => {
     ).toEqual(["F-2"]);
   });
 
-  it("combines severity and category as AND", () => {
+  it("combines concern and category as AND", () => {
     expect(
-      filterFindings(rows, { ...NO_FILTER, category: "skill", severity: "blocker" }).map(
+      filterFindings(rows, { ...NO_FILTER, category: "skill", concern: "broken" }).map(
         (f) => f.id,
       ),
     ).toEqual(["F-2"]);
     expect(
-      filterFindings(rows, { ...NO_FILTER, category: "skill", severity: "note" }),
+      filterFindings(rows, { ...NO_FILTER, category: "skill", concern: "note" }),
     ).toEqual([]);
   });
 

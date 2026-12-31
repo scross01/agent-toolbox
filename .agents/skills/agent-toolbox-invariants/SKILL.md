@@ -25,12 +25,17 @@ stop and ask. Never edit a decision to make code fit.
 
 - Three values only: `blocker`, `attention`, `note`. A finding's severity is a
   property of its **kind**, never of the agent or the file it was found in.
+- A finding also carries one **concern**, assigned beside severity from the same
+  kind: `broken`, `credentials`, `attention`, `note`. `broken` and `credentials`
+  are both `blocker` severity and exit `2`. Group and filter by concern; never
+  derive it in a shell.
 - Assigned where the finding is constructed in Rust. The CLI, the Tauri commands
   and React may read it; none may set, escalate or suppress it.
 - Filters are presentation. A filter never changes the rail badge, the StateStrip
   counters, the Findings total, or an exit code.
-- Exit codes: `0` clean, `1` attention, `2` blocker, `3` scan could not complete.
-  `3` is a run outcome and is never attached to a finding.
+- Exit codes: `0` clean, `1` attention, `2` blocker (a `broken` or `credentials`
+  concern), `3` scan could not complete. `3` is a run outcome and is never
+  attached to a finding.
 - `--json` emits the **unfiltered** set the exit code was computed from, plus
   `"filtered": true` when a human-facing view was narrowed.
 - Verify with two tests: adding a `blocker` to a fixture exits `2`; applying a
@@ -58,7 +63,7 @@ stop and ask. Never edit a decision to make code fit.
 
 Render `—` and "unknown", never `0`. This applies to Usage counts, unreadable
 configs, and any agent whose sources could not be parsed. A vendor config that
-cannot be parsed or read is a `blocker` finding (`ConfigUnparseable`,
+cannot be parsed or read is a `Broken` finding (`ConfigUnparseable`,
 `ConfigUnreadable`, `ConfigUnrecognised`) with a path and an error — never an
 empty server list. The user's own `registry.toml` overlay is the exception:
 `RegistryUnparseable` / `RegistryEntryRefused` are `attention`, because the
@@ -163,8 +168,8 @@ on failure, and never rewrite a delegated command's exit code.
 
 ## Vocabulary you must not invent
 
-- Five lamps, four port states, three severities. A sixth state means changing
-  `DESIGN.md` first.
+- Five lamps, four port states, three severities, four concerns. A sixth state
+  means changing `DESIGN.md` first.
 - `●` is not a severity — it is the healthy state, on rows with no finding.
 - No per-vendor colour. Agent identity is name + glyph + position.
 - Primary action is ink-filled; there is no accent-blue button in this product.

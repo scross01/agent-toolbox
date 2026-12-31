@@ -22,7 +22,8 @@ const snapshot: Snapshot = {
     skills: 1,
     findings: 1,
     ignored: 0,
-    blockers: 0,
+    broken: 0,
+    credentials: 0,
     attention: 0,
     notes: 0,
   },
@@ -82,6 +83,7 @@ const snapshot: Snapshot = {
     {
       id: "F-0000abcd",
       severity: "note",
+      concern: "note",
       kind: "path_absent",
       category: "agent",
       also_in: [],

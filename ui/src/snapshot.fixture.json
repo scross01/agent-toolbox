@@ -16,7 +16,8 @@
     "skills": 1,
     "findings": 1,
     "ignored": 1,
-    "blockers": 1,
+    "broken": 1,
+    "credentials": 0,
     "attention": 0,
     "notes": 0
   },
@@ -247,6 +248,7 @@
       "id": "F-0123abc4",
       "ignored": true,
       "severity": "blocker",
+      "concern": "broken",
       "kind": "config_unreadable",
       "category": "mcp",
       "also_in": [

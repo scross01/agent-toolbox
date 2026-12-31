@@ -38,6 +38,7 @@ export function demoSnapshot(): Snapshot {
   const ignoredFinding = {
     id: "F-1a2b3c05",
     severity: "note" as const,
+    concern: "note" as const,
     kind: "unused_agent" as const,
     category: "agent" as const,
     also_in: [],
@@ -197,10 +198,10 @@ export function demoSnapshot(): Snapshot {
     plugins,
     hooks,
     findings: [
-      { id: "F-1a2b3c01", severity: "blocker" as const, kind: "secret_in_plaintext" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server" as const, agent: "codex", name: "context7", file: "~/.codex/config.toml" }, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml.", evidence: { file: "~/.codex/config.toml", line: 80 } },
-      { id: "F-1a2b3c02", severity: "attention" as const, kind: "skill_drift" as const, category: "skill" as const, also_in: [], target: { kind: "skill" as const, name: "tabletop" }, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
-      { id: "F-1a2b3c03", severity: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, id: "stdio:demo-solidcraft", name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
-      { id: "F-1a2b3c04", severity: "note" as const, kind: "unused_agent" as const, category: "agent" as const, also_in: [], target: { kind: "agent" as const, id: "cursor" }, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
+      { id: "F-1a2b3c01", severity: "blocker" as const, concern: "credentials" as const, kind: "secret_in_plaintext" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server" as const, agent: "codex", name: "context7", file: "~/.codex/config.toml" }, title: "context7 holds a plaintext credential", detail: "headers.Authorization in ~/.codex/config.toml.", evidence: { file: "~/.codex/config.toml", line: 80 } },
+      { id: "F-1a2b3c02", severity: "attention" as const, concern: "attention" as const, kind: "skill_drift" as const, category: "skill" as const, also_in: [], target: { kind: "skill" as const, name: "tabletop" }, title: "skill `tabletop` has diverged across agents", detail: "2 distinct copies with different content.", evidence: { file: "~/.agents/skills/tabletop" } },
+      { id: "F-1a2b3c03", severity: "attention" as const, concern: "attention" as const, kind: "mcp_divergent" as const, category: "mcp" as const, also_in: [], target: { kind: "mcp_server_overview" as const, id: "stdio:demo-solidcraft", name: "solidcraft" }, title: "solidcraft is defined differently across agents", detail: "Defined by codex, cursor; differs in command.", evidence: { file: "~/.codex/config.toml", line: 90 } },
+      { id: "F-1a2b3c04", severity: "note" as const, concern: "note" as const, kind: "unused_agent" as const, category: "agent" as const, also_in: [], target: { kind: "agent" as const, id: "cursor" }, title: "Cursor is installed but has no recorded sessions", detail: "No sessions appear in Agents View for this agent.", evidence: { file: "Cursor" } },
       ignoredFinding,
     ],
     // One entry per ignored row, named so the Ignored view can still show and
@@ -236,11 +237,11 @@ export function demoSnapshot(): Snapshot {
     rows.agents.filter((agent) =>
       agent.surfaces.some((entry) => entry.surface === surface && entry.state === "installed"),
     ).length;
-  // Ignored rows are not active: the counters and the severity groups describe
+  // Ignored rows are not active: the counters and the concern groups describe
   // what still needs attention, the ignored count is stated beside them.
   const active = rows.findings.filter((finding) => !finding.ignored);
-  const ofSeverity = (severity: string) =>
-    active.filter((finding) => finding.severity === severity).length;
+  const ofConcern = (concern: string) =>
+    active.filter((finding) => finding.concern === concern).length;
   const counters: Snapshot["counters"] = {
     agents: rows.agents.length,
     agents_installed: installed.length,
@@ -259,9 +260,10 @@ export function demoSnapshot(): Snapshot {
     skills: rows.skills.length,
     findings: active.length,
     ignored: rows.findings.length - active.length,
-    blockers: ofSeverity("blocker"),
-    attention: ofSeverity("attention"),
-    notes: ofSeverity("note"),
+    broken: ofConcern("broken"),
+    credentials: ofConcern("credentials"),
+    attention: ofConcern("attention"),
+    notes: ofConcern("note"),
   };
   // The fleet session total is the sum of the rows the daemon reported, so the
   // counter and the table cannot disagree.
