@@ -931,7 +931,7 @@ pub const HARNESSES: &[Harness] = &[
         linux_app: "Amp",
         discontinued: false,
         // Shared roots stay on the row above; this app-only root holds the
-        // Linux desktop runner's own state and logs.
+        // Linux desktop runner's own logs.
         desktop_roots: &[linux(".config/amp-desktop")],
         vendor_mcp_cli: None,
         usage_aliases: &[],
