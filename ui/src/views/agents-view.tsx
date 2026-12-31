@@ -168,6 +168,7 @@ export function AgentTable({
                   .filter(Boolean)
                   .join(" ")}
                 tabIndex={0}
+                aria-current={isSelected ? "true" : undefined}
                 onClick={() => onSelect({ kind: "agent", id: agent.id })}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {

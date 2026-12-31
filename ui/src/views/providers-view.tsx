@@ -204,7 +204,7 @@ export function ProvidersView({ snapshot, selection, onSelect, onNavigate }: Vie
                       ref={isSelected ? reveal : undefined}
                       className={isSelected ? "selected" : undefined}
                       tabIndex={0}
-                      aria-label={`${provider.name}, ${provider.endpoint ?? "no declared endpoint"}, configured in ${provider.agents.map(agentName).join(", ")}`}
+                      aria-current={isSelected ? "true" : undefined}
                       onClick={() => onSelect({ kind: "provider", key })}
                       onKeyDown={(event) => {
                         // Keys pressed on a nested mark button stay with it.

@@ -63,7 +63,7 @@ export function FilterBar({
         {STATUS_FILTERS.map(({ value, label }) => (
           <button
             type="button"
-            className="chip"
+            className={`chip ${filter.ignored === value ? "on" : ""}`}
             key={label}
             aria-pressed={filter.ignored === value}
             onClick={() =>
@@ -80,7 +80,7 @@ export function FilterBar({
             {CATEGORY_FILTERS.map(({ value, label }) => (
               <button
                 type="button"
-                className="chip"
+                className={`chip ${filter.category === value ? "on" : ""}`}
                 key={label}
                 aria-pressed={filter.category === value}
                 onClick={() => onChange({ ...filter, category: value })}
@@ -93,7 +93,7 @@ export function FilterBar({
             {SEVERITY_FILTERS.map(({ value, label }) => (
               <button
                 type="button"
-                className="chip"
+                className={`chip ${filter.severity === value ? "on" : ""}`}
                 key={label}
                 aria-pressed={filter.severity === value}
                 onClick={() => onChange({ ...filter, severity: value })}
@@ -158,7 +158,7 @@ export function IgnoredOrphans({
   return (
     <div>
       <div className="section-head">
-        <span className="title">No longer in this scan</span>
+        <h2 className="title">No longer in this scan</h2>
       </div>
       {entries.map((entry) => (
         <div className="finding" key={entry.id}>

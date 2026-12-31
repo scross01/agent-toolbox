@@ -158,10 +158,9 @@ export function Overview({
 
       <StateStrip counters={snapshot.counters} states={counts} />
 
+      {/* The provenance panel already states the scan time and probe count;
+          this line carries only the one fact it does not: the usage source. */}
       <p className="provenance-line">
-        Scanned <span className="mono">{snapshot.probes.length}</span> locations in{" "}
-        <span className="mono">{snapshot.duration_ms}ms</span> at{" "}
-        <span className="mono">{snapshot.generated_at}</span>.{" "}
         {snapshot.usage?.available ? (
           <>
             Usage read from <span className="mono">{snapshot.usage.endpoint}</span>.

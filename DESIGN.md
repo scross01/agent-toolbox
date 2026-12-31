@@ -9,11 +9,11 @@ colors:
   rule-strong: "#39443f"
   ink: "#e7e3d9"
   ink-muted: "#9ca69f"
-  ink-faint: "#828c87"
+  ink-faint: "#87918c"
   heading: "#aec3b4"
   lamp-ok: "#56b79c"
   lamp-attention: "#dfa23c"
-  lamp-broken: "#d5655c"
+  lamp-broken: "#dd6e65"
   lamp-disabled: "#7fa9c9"
   lamp-builtin: "#a795dc"
   selection: "#1f2a27"
@@ -138,7 +138,7 @@ components:
 
 <!-- impeccable:design-map -->
 Name: Agent Toolbox
-Colors: panel #121716, panel-raised #1a211f, panel-inset #0d1110, rule #27302d, rule-strong #39443f, ink #e7e3d9, ink-muted #9ca69f, ink-faint #828c87, heading #aec3b4, lamp-ok #56b79c, lamp-attention #dfa23c, lamp-broken #d5655c (+5 more in the frontmatter)
+Colors: panel #121716, panel-raised #1a211f, panel-inset #0d1110, rule #27302d, rule-strong #39443f, ink #e7e3d9, ink-muted #9ca69f, ink-faint #87918c, heading #aec3b4, lamp-ok #56b79c, lamp-attention #dfa23c, lamp-broken #dd6e65 (+5 more in the frontmatter)
 Fonts: Archivo (counter, page-title, section-title, body, table-cell, table-header, micro-label); Commit Mono (data, mono-table)
 Type sizes: counter 34px, page-title 26px, section-title 15px, body 13.5px, table-cell 12.5px, table-header 10.5px, micro-label 10px, data 12px, mono-table 11.5px
 Spacing: space-1 4px, space-2 8px, space-3 10px, space-4 12px, space-5 16px, space-6 20px, space-7 24px

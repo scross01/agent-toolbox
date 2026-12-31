@@ -167,74 +167,68 @@ export function FindingRow({
           : finding.remediation
             ? "Copy fix"
             : "Inspect";
-  // A row that contains an action cannot itself be a button: nested buttons are
-  // invalid HTML and fire twice. The row is a keyed div, the action a real one.
+  // The row is a container, not a button: ARIA makes descendants of a button
+  // presentational, so the actions (Copy, Ignore, Open file) and the error
+  // alert would be hidden from screen readers. The select control is one real
+  // button around the row's text; the actions are its siblings.
   return (
-    <div
-      className={`finding sev-${finding.severity} ${selected ? "selected" : ""}`}
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        // A key pressed on the nested action belongs to that button; acting
-        // here as well would swallow its activation.
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelect();
-        }
-      }}
-      aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.ignored ? "Ignored. " : ""}${finding.title}. ${categoryWord}. ${
-        agentNames ? `${agentNames}. ` : ""
-      }${finding.evidence.file}`}
-    >
-      <span className="glyph" aria-hidden="true">
-        {SEVERITY_GLYPH[finding.severity]}
-      </span>
-      <span className="titlerow">
-        <span className="title">{finding.title}</span>
-        {finding.ignored ? (
-          <span
-            className="stamp off"
-            title="Left out of the active counts and the exit code"
-          >
-            IGNORED
-          </span>
-        ) : null}
-        {finding.agents?.length ? (
-          <span className="finding-agents" title={agentNames}>
-            {finding.agents.slice(0, 6).map((id) => (
-              <AgentMark
-                key={id}
-                id={id}
-                size={12}
-                title={agents ? agentName(agents, id) : id}
-              />
-            ))}
-            {finding.agents.length > 6 ? (
-              <span className="micro finding-more">+{finding.agents.length - 6}</span>
-            ) : null}
-          </span>
-        ) : null}
-      </span>
-      <span className="path">
-        <span className="finding-category">{categoryWord}</span>
-        {finding.also_in.length ? (
-          <span className="finding-category" title={`also in ${alsoWords}`}>
-            {` +${finding.also_in.length}`}
-          </span>
-        ) : null}
-        {" · "}
-        {finding.evidence.file}
-        {finding.evidence.line ? `:${finding.evidence.line}` : ""}
-      </span>
+    <div className={`finding sev-${finding.severity} ${selected ? "selected" : ""}`}>
+      <button
+        type="button"
+        className="finding-open"
+        onClick={onSelect}
+        aria-current={selected ? "true" : undefined}
+        aria-label={`${showSeverityWord ? SEVERITY_WORD[finding.severity] + ": " : ""}${finding.ignored ? "Ignored. " : ""}${finding.title}. ${categoryWord}. ${
+          agentNames ? `${agentNames}. ` : ""
+        }${finding.evidence.file}`}
+      >
+        <span className="glyph" aria-hidden="true">
+          {SEVERITY_GLYPH[finding.severity]}
+        </span>
+        <span className="titlerow">
+          <span className="title">{finding.title}</span>
+          {finding.ignored ? (
+            <span
+              className="stamp off"
+              title="Left out of the active counts and the exit code"
+            >
+              IGNORED
+            </span>
+          ) : null}
+          {finding.agents?.length ? (
+            <span className="finding-agents" title={agentNames}>
+              {finding.agents.slice(0, 6).map((id) => (
+                <AgentMark
+                  key={id}
+                  id={id}
+                  size={12}
+                  title={agents ? agentName(agents, id) : id}
+                />
+              ))}
+              {finding.agents.length > 6 ? (
+                <span className="micro finding-more">+{finding.agents.length - 6}</span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+        <span className="path">
+          <span className="finding-category">{categoryWord}</span>
+          {finding.also_in.length ? (
+            <span className="finding-category" title={`also in ${alsoWords}`}>
+              {` +${finding.also_in.length}`}
+            </span>
+          ) : null}
+          {" · "}
+          {finding.evidence.file}
+          {finding.evidence.line ? `:${finding.evidence.line}` : ""}
+        </span>
+      </button>
       <div className="finding-actions">
         <button
           type="button"
           className="action"
           title={opensFile ? `Open ${finding.evidence.file}` : undefined}
-          onClick={(event) => {
-            event.stopPropagation();
+          onClick={() => {
             if (compares) {
               onCompare?.();
               return;
@@ -271,10 +265,7 @@ export function FindingRow({
                 ? `Un-ignore ${finding.title}`
                 : `Ignore ${finding.title}`
             }
-            onClick={(event) => {
-              event.stopPropagation();
-              onSetIgnored(ignoreTarget(finding), !finding.ignored);
-            }}
+            onClick={() => onSetIgnored(ignoreTarget(finding), !finding.ignored)}
           >
             {finding.ignored ? "Un-ignore" : "Ignore"}
           </button>
@@ -363,9 +354,9 @@ export function FindingList({
         return (
           <div className="finding-group" key={severity}>
             <div className="section-head mb-1">
-              <span className="title">
+              <h2 className="title">
                 {label} · {total}
-              </span>
+              </h2>
               {group.length < total ? (
                 <span className="micro meta">
                   showing {group.length}

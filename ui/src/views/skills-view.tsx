@@ -323,6 +323,7 @@ export function SkillsView({ snapshot, selection, onSelect }: ViewProps) {
                   ref={isSelected ? reveal : undefined}
                   className={isSelected ? "selected" : ""}
                   tabIndex={0}
+                  aria-current={isSelected ? "true" : undefined}
                   onClick={select}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {

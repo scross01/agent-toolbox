@@ -22,7 +22,14 @@ import { reveal } from "../reveal";
 import type { McpServer } from "../types";
 import { agentName as agentNameIn, type ViewProps } from "../view-shared";
 
-export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavigate }: ViewProps) {
+export function McpView({
+  snapshot,
+  selection,
+  onSelect,
+  onToggleServer,
+  onNavigate,
+  onRescan,
+}: ViewProps) {
   /// Every declaration one agent makes of one identity. A few agents list the
   /// same server in two files, and each declaration is its own target. The
   /// index is built once per snapshot; a cell is a lookup, not a scan.
@@ -205,7 +212,11 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
         <h1 className="page-title">MCP</h1>
         <EmptyState
           title="No MCP servers are configured"
-          action={<button className="btn">Add a harness</button>}
+          action={
+            <button type="button" className="btn" onClick={onRescan}>
+              Rescan
+            </button>
+          }
         >
           {snapshot.probes.length === 0 ? (
             <>No registry location resolved on this machine.</>
@@ -249,7 +260,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                   <button
                     type="button"
                     key={kind}
-                    className="chip"
+                    className={`chip ${transportOn[kind] ? "on" : ""}`}
                     aria-pressed={transportOn[kind]}
                     onClick={() => toggleTransport(kind)}
                   >
@@ -265,7 +276,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                 ) : null}
                 <button
                   type="button"
-                  className="chip"
+                  className={`chip ${hideConfigOnly ? "on" : ""}`}
                   aria-pressed={hideConfigOnly}
                   title="Hide agent columns that have config only and are not installed"
                   onClick={() => setHideConfigOnly((current) => !current)}
@@ -284,7 +295,7 @@ export function McpView({ snapshot, selection, onSelect, onToggleServer, onNavig
                 ) : null}
                 <button
                   type="button"
-                  className="chip"
+                  className={`chip ${hideEmpty ? "on" : ""}`}
                   aria-pressed={hideEmpty}
                   title="Hide agent columns with no MCP server in the current transport filter"
                   onClick={() => setHideEmpty((current) => !current)}

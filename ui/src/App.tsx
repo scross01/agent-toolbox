@@ -81,6 +81,19 @@ class Boundary extends Component<
 /// the search box names the key the platform actually has.
 const SEARCH_SHORTCUT = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
 
+/// The theme the app opens with: the user's saved choice, else the OS
+/// preference. A chosen theme persists across launches.
+const THEME_KEY = "atb.theme";
+function initialTheme(): "dark" | "light" {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    if (saved === "dark" || saved === "light") return saved;
+  } catch {
+    // Storage can be unavailable; fall back to the OS preference.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
 /// What the strip and the note call each source. `tauri` and `server` need no
 /// note; the rest must say where their rows came from, or that there are none.
 /// One map, so the word and its note cannot drift apart.
@@ -93,7 +106,7 @@ const SOURCE: Record<Loaded["source"], { word: string | null; note: string | nul
   },
   demo: {
     word: "Sample data",
-    note: "Sample data: no snapshot source answered. Run `atb serve` or open the desktop app for real files.",
+    note: "No snapshot source answered. Run `atb serve` or open the desktop app for real files.",
   },
   empty: {
     word: "No data",
@@ -111,7 +124,7 @@ export default function App() {
   const { view, selection, returnView, inspectorOpen } = nav;
   const [palette, setPalette] = useState(false);
   const [density, setDensity] = useState<"compact" | "comfortable">("compact");
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(initialTheme);
   const [scanning, setScanning] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [applying, setApplying] = useState(false);
@@ -193,7 +206,8 @@ export default function App() {
       );
     } catch (error) {
       if (mine !== scanGeneration.current) return;
-      setToast({ text: `Scan failed: ${String(error)}`, error: true });
+      const detail = error instanceof Error ? error.message : String(error);
+      setToast({ text: `Scan failed: ${detail}`, error: true });
     } finally {
       if (mine === scanGeneration.current) setScanning(false);
     }
@@ -205,6 +219,12 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Storage can be unavailable in a locked-down webview; the choice still
+      // applies for this session.
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -232,8 +252,10 @@ export default function App() {
       const next = await build();
       if (mine === planGeneration.current) setPlan(next);
     } catch (error) {
-      if (mine === planGeneration.current)
-        setToast({ text: `Cannot compute a diff: ${String(error)}`, error: true });
+      if (mine === planGeneration.current) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setToast({ text: `Cannot compute a diff: ${detail}`, error: true });
+      }
     }
   }, []);
 
@@ -705,13 +727,17 @@ function Rail({
       </nav>
       <div className="rail-foot">
         <span>{foot}</span>
-        <button
-          className={firstRun ? "iconbtn" : "iconbtn self-start pl-0"}
-          onClick={onRescan}
-          disabled={scanning}
-        >
-          {scanning ? "Scanning…" : firstRun ? "Retry" : "Rescan"}
-        </button>
+        {/* Only the first-run shell owns a Retry here; the normal shell's Rescan
+            is the primary control in the top strip, so it is not repeated. */}
+        {firstRun ? (
+          <button
+            className="iconbtn"
+            onClick={onRescan}
+            disabled={scanning}
+          >
+            {scanning ? "Scanning…" : "Retry"}
+          </button>
+        ) : null}
       </div>
     </aside>
   );
@@ -788,7 +814,7 @@ function TopStrip({
         aria-label="Theme"
         aria-pressed={theme === "light"}
       >
-        {theme === "dark" ? "Daylight" : "Night"}
+        {theme === "dark" ? "Dark" : "Light"}
       </button>
       <button className="btn primary" onClick={onRescan} disabled={scanning}>
         {scanning ? "Scanning…" : "Rescan"}
